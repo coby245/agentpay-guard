@@ -2,7 +2,8 @@
 //!
 //! The owner funds this contract (a vault) and sets hard limits:
 //! a per-transaction cap, a daily cap (UTC day window from ledger
-//! timestamp) and a merchant allowlist. The agent can only move money
+//! timestamp), a merchant allowlist, and optional per-merchant daily
+//! sub-caps inside the global caps. The agent can only move money
 //! by calling `spend`, and the chain itself rejects anything outside
 //! the allowance — even if the agent's host or prompt is compromised.
 //! The owner can pause, change limits, rotate/revoke the agent and
@@ -26,6 +27,11 @@ pub enum DataKey {
     /// (day_index, spent_that_day)
     Spent,
     Merchant(Address),
+    /// Per-merchant daily sub-cap in stroops; absent/0 = no sub-cap,
+    /// only the global per-tx/daily caps apply.
+    MerchantCap(Address),
+    /// (day_index, spent_that_day) for one merchant.
+    MerchantSpent(Address),
 }
 
 #[derive(Clone)]
@@ -54,6 +60,7 @@ pub enum Error {
     PerTxCapExceeded = 6,
     DailyCapExceeded = 7,
     InsufficientBalance = 8,
+    MerchantCapExceeded = 9,
 }
 
 #[contract]
@@ -139,6 +146,18 @@ impl AllowanceGuard {
         if spent_today + amount > daily_cap {
             return Err(Error::DailyCapExceeded);
         }
+        // Per-merchant daily sub-cap (0/absent = none). Tracked for
+        // every merchant, so a cap set mid-day counts earlier spends.
+        let merchant_cap: i128 = s
+            .get(&DataKey::MerchantCap(merchant.clone()))
+            .unwrap_or(0);
+        let (m_day, m_spent) = s
+            .get::<_, (u64, i128)>(&DataKey::MerchantSpent(merchant.clone()))
+            .unwrap_or((0, 0));
+        let merchant_spent_today = if m_day == today { m_spent } else { 0 };
+        if merchant_cap > 0 && merchant_spent_today + amount > merchant_cap {
+            return Err(Error::MerchantCapExceeded);
+        }
         let token_addr: Address = s.get(&DataKey::Token).unwrap();
         let token_client = token::Client::new(&env, &token_addr);
         if token_client.balance(&env.current_contract_address()) < amount {
@@ -147,6 +166,10 @@ impl AllowanceGuard {
 
         let new_spent = spent_today + amount;
         s.set(&DataKey::Spent, &(today, new_spent));
+        s.set(
+            &DataKey::MerchantSpent(merchant.clone()),
+            &(today, merchant_spent_today + amount),
+        );
         token_client.transfer(&env.current_contract_address(), &merchant, &amount);
         env.events().publish(
             (symbol_short!("spend"), agent, merchant),
@@ -199,6 +222,51 @@ impl AllowanceGuard {
         Ok(())
     }
 
+    /// Set (or clear, with `cap == 0`) one merchant's daily sub-cap.
+    /// The sub-cap sits inside the global caps: a spend must satisfy
+    /// per-tx, global daily, and this merchant's sub-cap. Clearing
+    /// does not erase today's tracked spend for the merchant.
+    pub fn set_merchant_cap(env: Env, merchant: Address, cap: i128) -> Result<(), Error> {
+        Self::require_owner(&env)?;
+        if cap < 0 {
+            return Err(Error::InvalidAmount);
+        }
+        let s = env.storage().instance();
+        if cap == 0 {
+            s.remove(&DataKey::MerchantCap(merchant.clone()));
+        } else {
+            s.set(&DataKey::MerchantCap(merchant.clone()), &cap);
+        }
+        env.events()
+            .publish((symbol_short!("mcap"), merchant), cap);
+        Ok(())
+    }
+
+    /// Allowlist a merchant and set its daily sub-cap in one call
+    /// (`cap == 0` = allowlisted with no sub-cap).
+    pub fn add_merchant_with_cap(
+        env: Env,
+        merchant: Address,
+        cap: i128,
+    ) -> Result<(), Error> {
+        Self::require_owner(&env)?;
+        if cap < 0 {
+            return Err(Error::InvalidAmount);
+        }
+        let s = env.storage().instance();
+        s.set(&DataKey::Merchant(merchant.clone()), &true);
+        if cap == 0 {
+            s.remove(&DataKey::MerchantCap(merchant.clone()));
+        } else {
+            s.set(&DataKey::MerchantCap(merchant.clone()), &cap);
+        }
+        env.events()
+            .publish((symbol_short!("allow"),), merchant.clone());
+        env.events()
+            .publish((symbol_short!("mcap"), merchant), cap);
+        Ok(())
+    }
+
     pub fn set_paused(env: Env, paused: bool) -> Result<(), Error> {
         Self::require_owner(&env)?;
         env.storage().instance().set(&DataKey::Paused, &paused);
@@ -229,6 +297,29 @@ impl AllowanceGuard {
             .instance()
             .get::<_, bool>(&DataKey::Merchant(merchant))
             .unwrap_or(false)
+    }
+
+    /// Merchant's daily sub-cap; 0 = no sub-cap (global caps only).
+    pub fn get_merchant_cap(env: Env, merchant: Address) -> i128 {
+        env.storage()
+            .instance()
+            .get(&DataKey::MerchantCap(merchant))
+            .unwrap_or(0)
+    }
+
+    /// Amount already spent to this merchant in the current UTC day.
+    pub fn get_merchant_spent_today(env: Env, merchant: Address) -> i128 {
+        let today = env.ledger().timestamp() / 86_400;
+        let (day, spent) = env
+            .storage()
+            .instance()
+            .get::<_, (u64, i128)>(&DataKey::MerchantSpent(merchant))
+            .unwrap_or((0, 0));
+        if day == today {
+            spent
+        } else {
+            0
+        }
     }
 
     pub fn get_state(env: Env) -> Result<GuardState, Error> {
@@ -361,5 +452,81 @@ mod test {
             .try_initialize(&owner, &agent, &token_id, &XLM, &XLM)
             .unwrap_err();
         assert_eq!(err, Ok(Error::AlreadyInitialized));
+    }
+
+    #[test]
+    fn merchant_sub_cap_blocks_even_when_global_allowance_remains() {
+        // Global: 10 XLM/tx, 25 XLM/day. This merchant: 3 XLM/day.
+        let (_env, client, _o, _a, merchant, _t) = setup();
+        client.set_merchant_cap(&merchant, &(3 * XLM));
+        assert_eq!(client.get_merchant_cap(&merchant), 3 * XLM);
+        client.spend(&merchant, &(2 * XLM));
+        assert_eq!(client.get_merchant_spent_today(&merchant), 2 * XLM);
+        // 2 + 2 > 3 sub-cap, although global spent (2) + 2 << 25.
+        let err = client.try_spend(&merchant, &(2 * XLM)).unwrap_err();
+        assert_eq!(err, Ok(Error::MerchantCapExceeded));
+        // Exactly up to the sub-cap is fine; one stroop over is not.
+        client.spend(&merchant, &XLM);
+        assert_eq!(client.get_merchant_spent_today(&merchant), 3 * XLM);
+        assert_eq!(client.get_state().spent_today, 3 * XLM);
+        let err = client.try_spend(&merchant, &1).unwrap_err();
+        assert_eq!(err, Ok(Error::MerchantCapExceeded));
+    }
+
+    #[test]
+    fn merchant_sub_cap_resets_next_day() {
+        let (env, client, _o, _a, merchant, _t) = setup();
+        client.set_merchant_cap(&merchant, &(3 * XLM));
+        client.spend(&merchant, &(3 * XLM));
+        let err = client.try_spend(&merchant, &XLM).unwrap_err();
+        assert_eq!(err, Ok(Error::MerchantCapExceeded));
+        env.ledger().set_timestamp(1_800_000_000 + 86_400);
+        assert_eq!(client.get_merchant_spent_today(&merchant), 0);
+        client.spend(&merchant, &(3 * XLM));
+        assert_eq!(client.get_merchant_spent_today(&merchant), 3 * XLM);
+    }
+
+    #[test]
+    fn merchant_without_sub_cap_spends_under_global_caps_only() {
+        let (_env, client, _o, _a, merchant, _t) = setup();
+        assert_eq!(client.get_merchant_cap(&merchant), 0);
+        client.spend(&merchant, &(10 * XLM));
+        client.spend(&merchant, &(10 * XLM));
+        // Spend is still tracked per merchant even without a sub-cap.
+        assert_eq!(client.get_merchant_spent_today(&merchant), 20 * XLM);
+    }
+
+    #[test]
+    fn setting_sub_cap_to_zero_removes_the_limit() {
+        let (_env, client, _o, _a, merchant, _t) = setup();
+        client.set_merchant_cap(&merchant, &(2 * XLM));
+        client.spend(&merchant, &(2 * XLM));
+        let err = client.try_spend(&merchant, &XLM).unwrap_err();
+        assert_eq!(err, Ok(Error::MerchantCapExceeded));
+        client.set_merchant_cap(&merchant, &0);
+        assert_eq!(client.get_merchant_cap(&merchant), 0);
+        client.spend(&merchant, &(5 * XLM));
+        assert_eq!(client.get_merchant_spent_today(&merchant), 7 * XLM);
+    }
+
+    #[test]
+    fn add_merchant_with_cap_allowlists_and_caps() {
+        let (env, client, _o, _a, _m, _t) = setup();
+        let merchant2 = Address::generate(&env);
+        client.add_merchant_with_cap(&merchant2, &(4 * XLM));
+        assert!(client.is_allowed(&merchant2));
+        assert_eq!(client.get_merchant_cap(&merchant2), 4 * XLM);
+        client.spend(&merchant2, &(4 * XLM));
+        let err = client.try_spend(&merchant2, &XLM).unwrap_err();
+        assert_eq!(err, Ok(Error::MerchantCapExceeded));
+        // Negative caps are rejected by both owner entry points.
+        let err = client
+            .try_set_merchant_cap(&merchant2, &-XLM)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::InvalidAmount));
+        let err = client
+            .try_add_merchant_with_cap(&merchant2, &-XLM)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::InvalidAmount));
     }
 }
