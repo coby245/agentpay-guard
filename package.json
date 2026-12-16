@@ -1,6 +1,6 @@
 {
   "name": "agentpay-guard",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "description": "On-chain purchase mandate for AI agents: canonical purchase commitment, invoice-only Soroban vault, buyer mandate, caps and per-merchant sub-caps",
   "type": "module",
   "license": "MIT",

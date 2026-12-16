@@ -112,3 +112,23 @@ the first prototype, contract, dashboard and videos were all created on
   check; demo settlement tx `74a76c3b…`.
 - MCP server (`mcp/server.mjs`): `guarded_fetch` + `mandate_status`.
 - Tests: 55 JS + 10 x402 + 20 contract.
+
+## v6 — 2026-12-16 (P0 hardening, no new features)
+
+- CI proof: `contract-tests` job (Rust + `cargo test`) in
+  `.github/workflows/ci.yml`; separate `judge-e2e.yml` workflow (manual +
+  push to main) runs `npm run judge` on testnet, summarizes
+  contract/txs/elapsed and uploads `judge-evidence.json`. README badges.
+- Purchase commitment v2: canonical query string bound into
+  `purpose_hash` (stable key sort, duplicate order preserved,
+  percent-encoding normalized, empty = ''); v1 descriptors already
+  registered on-chain still hash/verify byte-for-byte. New mandates
+  (demo descriptor, judge bootstrap) issue at v2.
+- MCP `guarded_fetch` enforcement: `mandateId` + commitment required,
+  mandate read on-chain and binding (purpose_hash/merchant/expiry +
+  URL origin/path/query) verified before any fetch/webhook; mismatch
+  rejects without calling the payment webhook.
+- x402 reservation recovery: 10-minute reservation expiry, startup
+  reconciliation releasing expired unconfirmed reservations, audit
+  lockfile against a second process.
+- Tests: 61 JS + 13 x402 + 20 contract.

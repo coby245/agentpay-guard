@@ -1,5 +1,8 @@
 # AgentPay Guard — on-chain purchase mandate for AI agents
 
+[![CI](https://github.com/coby245/agentpay-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/coby245/agentpay-guard/actions/workflows/ci.yml)
+[![Judge E2E (Stellar testnet)](https://github.com/coby245/agentpay-guard/actions/workflows/judge-e2e.yml/badge.svg)](https://github.com/coby245/agentpay-guard/actions/workflows/judge-e2e.yml)
+
 **Problem:** an AI agent that can pay needs a budget it cannot break — and a
 purpose it cannot invent. Hand it an unlimited wallet and one buggy loop or
 prompt injection can drain it; hand it only caps and it can still spend the
@@ -16,7 +19,7 @@ outside-mandate / replay rejects) — linked from the DoraHacks submission.
 
 1. Contract v4 (invoice-only): [`CDMV3TQY…LCZHDQ`](https://stellar.expert/explorer/testnet/contract/CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ)
    — owner registered a **buyer mandate** over a canonical purchase
-   commitment (network+asset+merchant+method+origin+path+SKU+amount
+   commitment (network+asset+merchant+method+origin+path+query+SKU+amount
    bound+expiry, max 20 XLM):
    [`4794708d…9c2`](https://stellar.expert/explorer/testnet/tx/4794708d8e16967b6c7c234a6ec40d5a7f95514652b444fe869da3993a1399c2)
 2. Agent pays a mandate-bound invoice:
@@ -35,6 +38,8 @@ outside-mandate / replay rejects) — linked from the DoraHacks submission.
 
 ```bash
 npm install && npm run judge   # fresh wallets -> deploy vault -> mandate -> proof, prints tx hashes
+# Same proof in CI: .github/workflows/judge-e2e.yml (manual + push to main,
+# uploads judge-evidence.json); unit + contract tests: .github/workflows/ci.yml
 npm start                      # dashboard at http://127.0.0.1:4020
 ```
 
@@ -58,10 +63,11 @@ Soroban vault contract plus a human-in-the-loop policy layer:
   `MandateExpired`; replay → `InvoiceAlreadyUsed`; tampered amount →
   `InvoiceMismatch`. Purpose is bound to *buyer* authority, not merchant
   or agent say-so.
-- **Canonical purchase commitment (v5)** — the mandate `purpose_hash` is
+- **Canonical purchase commitment (v2)** — the mandate `purpose_hash` is
   not a label hash: it commits to network, asset, merchant, method,
-  canonical origin, path, SKU/body hash, per-purchase amount bound and
-  expiry ([`docs/purchase-commitment.md`](docs/purchase-commitment.md),
+  canonical origin, path, canonical query string, SKU/body hash,
+  per-purchase amount bound and expiry (v1 descriptors already
+  registered on-chain still verify byte-for-byte) ([`docs/purchase-commitment.md`](docs/purchase-commitment.md),
   [`sdk/purchase-commitment.mjs`](sdk/purchase-commitment.mjs)). Same
   label, different endpoint/SKU/asset → different hash → invoice cannot
   register (`MandateMismatch`).
@@ -95,7 +101,9 @@ Soroban vault contract plus a human-in-the-loop policy layer:
   one function, `guardedFetch(url, { maxAmount, purpose, commitment, pay })`,
   returns allow/reject + receipt; over-budget 402 quotes are rejected
   before any payment is attempted. [`mcp/server.mjs`](mcp/README.md)
-  exposes `guarded_fetch` + `mandate_status` to Claude/Cursor-style hosts.
+  exposes `guarded_fetch` + `mandate_status` to Claude/Cursor-style hosts;
+  `guarded_fetch` requires `mandateId` + commitment and verifies them
+  against the on-chain mandate before any payment webhook is called.
 - **Live contract verifier** — `live/` reads the vault directly from Soroban
   RPC in the browser and simulates spends against live state. It is a
   verifier, not a hosted spending demo: no server, no keys, nothing signed.
@@ -183,7 +191,7 @@ USDC on Stellar without unrestricted wallet authority.
   guard works for USDC in production. The x402 flow in `x402/` shows the
   same policy gating real x402 settlement, and `guardedFetch` is the
   one-function surface agent developers actually call.
-- **Code quality (20)** — 20 Soroban contract unit tests + 55 JS unit tests + 10 x402 policy-gate tests (incl. security-audit regression tests),
+- **Code quality (20)** — 20 Soroban contract unit tests + 61 JS unit tests + 13 x402 policy-gate tests (incl. security-audit regression tests),
   small single-responsibility modules, one JS dependency, secrets only in
   gitignored `.env`, constructor-initialized contract (no front-run window),
   localhost-only token-guarded write API, honest limitations below.
@@ -213,7 +221,7 @@ USDC on Stellar without unrestricted wallet authority.
 | Revoked/expired mandate blocks payment | `revoked_or_expired_mandate_blocks_registration_and_payment` | `npm run test:contract` | reject `MandateRevoked`/`MandateExpired` | — (test only; demo mandate left live) |
 | Invoice pays exactly once; tamper/replay rejected | `invoice_bound_spend_pays_exactly_once`, `invoice_amount_or_merchant_tampering_is_rejected` | `npm run judge` steps 3–5 | pay tx, then reject `InvoiceAlreadyUsed` | paid [`dfcc6644…`](https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2); rejects `InvoiceMismatch` / `InvoiceAlreadyUsed` |
 | Caps + per-merchant sub-cap still stack on invoice spend | `invoice_spend_still_obeys_caps`, `merchant_sub_cap_*` | live verifier | caps 10/25, sub-cap 5/day shown from chain | live page reads caps from Soroban RPC |
-| x402 payment gated by vault policy + mandate before signing | `x402/policy-gate.test.mjs` (10 tests) | `cd x402 && npm run demo` | over-cap/mandate mismatch blocked pre-signing; $0.01 settles; replay 402 | settlement [`74a76c3b…`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
+| x402 payment gated by vault policy + mandate before signing | `x402/policy-gate.test.mjs` (13 tests) | `cd x402 && npm run demo` | over-cap/mandate mismatch blocked pre-signing; $0.01 settles; replay 402 | settlement [`74a76c3b…`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
 
 Rejected-at-simulation evidence (nothing signed/submitted, by design) is
 recorded in [`deployment.json`](deployment.json) /
@@ -261,9 +269,9 @@ npm start
 Other commands:
 
 ```bash
-npm test               # 55 JS unit tests (policy, merchant, agent loop, injection, audit fixes, guardedFetch, commitment, MCP)
+npm test               # 61 JS unit tests (policy, merchant, agent loop, injection, audit fixes, guardedFetch, commitment, MCP)
 npm run test:contract  # 20 Soroban contract unit tests (cargo test)
-cd x402 && npm test    # 10 x402 policy-gate unit tests
+cd x402 && npm test    # 13 x402 policy-gate unit tests
 npm run demo           # scripted end-to-end demo with real testnet transactions
 npm run live           # serve the live contract verifier locally
 npm run extend-ttl     # extend vault state TTL (~30 days; permissionless rent)
