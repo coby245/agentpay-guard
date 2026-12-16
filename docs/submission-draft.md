@@ -91,7 +91,7 @@ during the hackathon (see BUILD_LOG.md).
 - Market fit (25): agent operators buying API/data/compute get a mandate
   they control; merchants get amount-exact single-use intents; USDC-proven;
   x402-gated; guardedFetch SDK surface.
-- Code quality (20): 20 contract + 48 JS + 6 x402 tests (incl. security-audit
+- Code quality (20): 20 contract + 55 JS + 10 x402 tests (incl. security-audit
   regression tests), constructor init, localhost token-guarded write API,
   fully-bound merchant redeem, owner/agent key separation, TTL extend
   script, provenance-labelled audit, honest limitations.
