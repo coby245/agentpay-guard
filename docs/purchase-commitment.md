@@ -1,10 +1,17 @@
-# Canonical purchase commitment (v1)
+# Canonical purchase commitment (v2; v1 readable)
 
 The buyer mandate's on-chain `purpose_hash` is **not** a hash of a label
 like `"premium-market-signal"`. It is the sha256 of a canonical,
 domain-separated serialization of the whole purchase the buyer
 authorized, so the same label cannot be replayed for a different
-endpoint, SKU, asset, merchant, price bound or expiry.
+endpoint, query string, SKU, asset, merchant, price bound or expiry.
+
+**Versions.** v2 (current; new mandates, judge bootstrap) adds the
+canonical `query` field. v1 descriptors — no `version`, no `query`
+field, e.g. the mandates already registered in `deployment*.json` —
+still hash byte-for-byte as v1, so existing on-chain mandates keep
+verifying. The version line in the serialization means a v1 and a v2
+descriptor can never collide.
 
 Implementation: [`sdk/purchase-commitment.mjs`](../sdk/purchase-commitment.mjs)
 (`computePurchaseCommitment`, `verifyPurchaseCommitment`,
@@ -21,6 +28,7 @@ Implementation: [`sdk/purchase-commitment.mjs`](../sdk/purchase-commitment.mjs)
 | `method` | HTTP method of the purchase | `GET` |
 | `origin` | canonical merchant origin authorized by the buyer | `http://127.0.0.1:4020` (dashboard) / `http://localhost:4030` (x402) |
 | `path` | resource path | `/api/merchant/data` / `/api/premium-signal` |
+| `query` | canonical query string (v2 only) | `` (empty for the demo endpoints) |
 | `sku` | product/SKU identifier (or empty if `bodyHash` used) | `premium-market-signal` |
 | `bodyHash` | sha256 hex of the canonical request body, or empty | `` |
 | `amountBoundStroops` | per-purchase ceiling the buyer authorizes (actual price may be lower) | `30000000` (3 XLM) / `10000000` (1 USDC) |
@@ -30,13 +38,14 @@ Implementation: [`sdk/purchase-commitment.mjs`](../sdk/purchase-commitment.mjs)
 
 ```
 agentpay-guard/purchase-commitment
-version=1
+version=2
 network=<byteLen>:<value>
 asset=<byteLen>:<value>
 merchant=<byteLen>:<value>
 method=<byteLen>:<value>
 origin=<byteLen>:<value>
 path=<byteLen>:<value>
+query=<byteLen>:<value>
 sku=<byteLen>:<value>
 bodyHash=<byteLen>:<value>
 amountBoundStroops=<byteLen>:<value>
@@ -49,8 +58,31 @@ field boundaries unambiguous. Normalization: method upper-cased, origin
 reduced to `scheme://host[:port]` lower-cased, path forced to start
 with `/`. `purpose_hash = sha256(serialization)` hex.
 
-Test vector (premium signal, 3 XLM bound, expiry 7274430):
-`1c27098ceab4d61e4df71de12d3f60ff6610887012c19e138b857d0ce167fa34`.
+Test vectors (premium signal, 3 XLM bound, expiry 7274430):
+v2 (empty query) `1b6ff01ea7398ee35b7f9b6173b7e3c4a44308d857d30f254e202df3dad392df`;
+legacy v1 `1c27098ceab4d61e4df71de12d3f60ff6610887012c19e138b857d0ce167fa34`.
+
+## Canonical query string (v2)
+
+`canonicalizeQuery` in `sdk/purchase-commitment.mjs`:
+
+- Input: raw string (leading `?` optional), `URLSearchParams`, array of
+  `[key, value]` pairs, or a plain object (array values = repeated key).
+  A query embedded in `path` is lifted into the `query` field; a v1
+  descriptor whose path carries a query is rejected, never hashed.
+- Pairs split on `&`; empty segments dropped; a segment without `=`
+  means value `''`. Fragments (`#`) and malformed percent-encoding are
+  rejected.
+- Keys/values are percent-decoded (`+` = space, form-urlencoded) then
+  re-encoded `encodeURIComponent`-style (space → `%20`, never `+`):
+  `?a=+b` ≡ `?a=%20b`, but a literal plus `?a=%2Bb` stays distinct.
+- Pairs are **stable-sorted by decoded key**: distinct keys may be
+  reordered freely (`?b=2&a=1` ≡ `?a=1&b=2`), duplicate keys keep their
+  original relative order (`?a=1&a=2` ≢ `?a=2&a=1`).
+- Empty/missing query canonicalizes to `''`.
+
+Vectors for reorder/encoding/duplicate/empty/tampered query are in
+`test/purchase-commitment.test.mjs`.
 
 ## How it is enforced
 
@@ -65,8 +97,12 @@ Test vector (premium signal, 3 XLM bound, expiry 7274430):
    stored in `deployment-usdc.json`, compares it to the mandate's
    on-chain `purpose_hash`, and refuses to sign on mismatch or when the
    price exceeds `amountBoundStroops`.
-4. `guardedFetch` / the MCP `guarded_fetch` tool carry the commitment
-   hash into the payment callback and audit record.
+4. The MCP `guarded_fetch` tool requires `mandateId` + commitment,
+   reads the mandate on-chain, recomputes the commitment and rejects
+   (without calling the payment webhook) unless `purpose_hash`,
+   merchant and expiry match and the URL matches the committed
+   origin/path/query. `guardedFetch` carries the commitment hash into
+   the payment callback and audit record.
 
 Honest scope: the commitment binds the purchase *descriptor* the buyer
 authorized. It does not prove the merchant's off-chain data matches the
