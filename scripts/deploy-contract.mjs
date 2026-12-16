@@ -1,5 +1,5 @@
 // Deploy the Soroban allowance-guard to Stellar TESTNET and wire it up:
-// upload wasm -> create contract -> initialize(owner, agent, native SAC,
+// upload wasm -> create contract with constructor(owner, agent, native SAC,
 // 10 XLM per-tx / 25 XLM daily) -> allowlist merchant -> deposit 100 XLM.
 // Writes public deployment.json (contract ID + tx hashes, no secrets).
 // Prereq: build the wasm first:
@@ -59,19 +59,16 @@ console.log(`Native SAC (testnet): ${NATIVE_SAC}`);
 const upload = await submit(owner, StellarSdk.Operation.uploadContractWasm({ wasm }), 'upload wasm');
 
 const salt = crypto.randomBytes(32);
+// Constructor args set owner/agent/token/caps atomically at creation —
+// no uninitialized window for a front-runner to claim the vault.
 const create = await submit(owner, StellarSdk.Operation.createCustomContract({
   address: StellarSdk.Address.fromString(owner.publicKey()),
   wasmHash,
   salt,
-}), 'create contract');
+  constructorArgs: [addr(owner.publicKey()), addr(agent.publicKey()), addr(NATIVE_SAC), i128(10), i128(25)],
+}), 'create contract (constructor: owner/agent/caps)');
 const contractId = StellarSdk.scValToNative(create.returnValue);
 console.log(`Contract ID: ${contractId}`);
-
-const init = await invokeContract({
-  contractId, method: 'initialize', signer: owner,
-  args: [addr(owner.publicKey()), addr(agent.publicKey()), addr(NATIVE_SAC), i128(10), i128(25)],
-});
-console.log(`initialize: ${init.txHash}`);
 
 const allow = await invokeContract({
   contractId, method: 'add_merchant_with_cap', signer: owner, args: [addr(merchant.publicKey()), i128(5)],
@@ -93,7 +90,7 @@ const deployment = {
   owner: owner.publicKey(),
   agent: agent.publicKey(),
   merchant: merchant.publicKey(),
-  version: 2,
+  version: 3,
   perTxCapXLM: 10,
   dailyCapXLM: 25,
   merchantSubCapXLM: 5,
@@ -101,7 +98,6 @@ const deployment = {
   txs: {
     uploadWasm: upload.txHash,
     createContract: create.txHash,
-    initialize: init.txHash,
     addMerchantWithCap: allow.txHash,
     deposit: deposit.txHash,
   },

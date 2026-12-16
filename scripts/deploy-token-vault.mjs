@@ -106,14 +106,10 @@ const upload = await submit(owner, StellarSdk.Operation.uploadContractWasm({ was
 const create = await submit(owner, StellarSdk.Operation.createCustomContract({
   address: StellarSdk.Address.fromString(owner.publicKey()),
   wasmHash, salt: crypto.randomBytes(32),
-}), 'create APGUSD vault');
+  constructorArgs: [addr(owner.publicKey()), addr(agent.publicKey()), addr(USDC_SAC), i128(10), i128(25)],
+}), 'create APGUSD vault (constructor)');
 const contractId = StellarSdk.scValToNative(create.returnValue);
 console.log(`APGUSD vault contract: ${contractId}`);
-
-const init = await invokeContract({
-  contractId, method: 'initialize', signer: owner,
-  args: [addr(owner.publicKey()), addr(agent.publicKey()), addr(USDC_SAC), i128(10), i128(25)],
-});
 const allow = await invokeContract({
   contractId, method: 'add_merchant_with_cap', signer: owner,
   args: [addr(merchant.publicKey()), i128(5)],
@@ -136,7 +132,7 @@ const deployment = {
   perTxCapUSDC: 10, dailyCapUSDC: 25, merchantSubCapUSDC: 5, initialDepositUSDC: depositUSDC,
   txs: {
     trustlineOwner: trustlineTxs.owner, trustlineMerchant: trustlineTxs.merchant,
-    uploadWasm: upload.txHash, createContract: create.txHash, initialize: init.txHash,
+    uploadWasm: upload.txHash, createContract: create.txHash,
     addMerchantWithCap: allow.txHash, deposit: deposit.txHash,
     demoSpend2USDC: spend.txHash || null,
   },

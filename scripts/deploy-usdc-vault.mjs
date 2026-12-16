@@ -1,5 +1,5 @@
 // Deploy a second allowance-guard vault denominated in Circle testnet USDC.
-// Same wasm, token = USDC SAC. Testnet USDC comes from Friendbot's asset
+// Same wasm (v3, constructor-initialized), token = USDC SAC. Testnet USDC comes from Friendbot's asset
 // parameter (https://friendbot.stellar.org/?addr=...&asset=USDC:<issuer>)
 // after the account exists; if that yields nothing, use faucet.circle.com.
 // Writes deployment-usdc.json. Testnet only, no real funds.
@@ -55,7 +55,7 @@ if (balance <= 0) {
   console.error('No testnet USDC obtained. Get some at https://faucet.circle.com (Stellar testnet), then re-run.');
   process.exit(2);
 }
-const depositUSDC = Math.min(20, balance);
+const depositUSDC = Math.min(10, balance); // deposit part, keep the rest in the owner wallet
 
 const wasmPath = 'contracts/target/wasm32v1-none/release/allowance_guard.wasm';
 const wasm = fs.readFileSync(path.resolve(process.cwd(), wasmPath));
@@ -85,14 +85,10 @@ const upload = await submit(owner, StellarSdk.Operation.uploadContractWasm({ was
 const create = await submit(owner, StellarSdk.Operation.createCustomContract({
   address: StellarSdk.Address.fromString(owner.publicKey()),
   wasmHash, salt: crypto.randomBytes(32),
-}), 'create USDC vault');
+  constructorArgs: [addr(owner.publicKey()), addr(agent.publicKey()), addr(USDC_SAC), i128(5), i128(10)],
+}), 'create USDC vault (constructor: owner/agent/caps)');
 const contractId = StellarSdk.scValToNative(create.returnValue);
 console.log(`USDC vault contract: ${contractId}`);
-
-const init = await invokeContract({
-  contractId, method: 'initialize', signer: owner,
-  args: [addr(owner.publicKey()), addr(agent.publicKey()), addr(USDC_SAC), i128(10), i128(25)],
-});
 const allow = await invokeContract({
   contractId, method: 'add_merchant_with_cap', signer: owner,
   args: [addr(merchant.publicKey()), i128(5)],
@@ -112,10 +108,10 @@ const deployment = {
   network: 'testnet', asset: 'USDC', issuer: USDC_ISSUER, tokenSac: USDC_SAC,
   contractId, wasmHash: wasmHash.toString('hex'),
   owner: owner.publicKey(), agent: agent.publicKey(), merchant: merchant.publicKey(),
-  perTxCapUSDC: 10, dailyCapUSDC: 25, merchantSubCapUSDC: 5, initialDepositUSDC: depositUSDC,
+  perTxCapUSDC: 5, dailyCapUSDC: 10, merchantSubCapUSDC: 5, initialDepositUSDC: depositUSDC,
   txs: {
     trustlineOwner: trustlineTxs.owner, trustlineMerchant: trustlineTxs.merchant,
-    uploadWasm: upload.txHash, createContract: create.txHash, initialize: init.txHash,
+    uploadWasm: upload.txHash, createContract: create.txHash,
     addMerchantWithCap: allow.txHash, deposit: deposit.txHash,
     demoSpend2USDC: spend.txHash || null,
   },
