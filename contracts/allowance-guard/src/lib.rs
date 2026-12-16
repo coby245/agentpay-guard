@@ -11,8 +11,10 @@
 //! for audit.
 #![no_std]
 
+use soroban_sdk::xdr::ToXdr;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, symbol_short, token, Address, Env,
+    contract, contracterror, contractimpl, contracttype, symbol_short, token, Address, Bytes,
+    BytesN, Env,
 };
 
 #[derive(Clone)]
@@ -32,6 +34,21 @@ pub enum DataKey {
     MerchantCap(Address),
     /// (day_index, spent_that_day) for one merchant.
     MerchantSpent(Address),
+    /// Intent-bound invoice, keyed by its on-chain invoice id (sha256).
+    Invoice(BytesN<32>),
+}
+
+/// A merchant-issued, intent-bound invoice. The agent may only pay
+/// exactly this merchant, exactly this amount, before `expiry_ledger`,
+/// and only once — the contract stores the invoice and marks it used.
+#[derive(Clone)]
+#[contracttype]
+pub struct Invoice {
+    pub merchant: Address,
+    pub amount: i128,
+    pub purpose_hash: BytesN<32>,
+    pub expiry_ledger: u32,
+    pub used: bool,
 }
 
 #[derive(Clone)]
@@ -61,6 +78,11 @@ pub enum Error {
     DailyCapExceeded = 7,
     InsufficientBalance = 8,
     MerchantCapExceeded = 9,
+    InvoiceAlreadyUsed = 10,
+    InvoiceExpired = 11,
+    InvoiceMismatch = 12,
+    InvoiceAlreadyRegistered = 13,
+    InvoiceNotFound = 14,
 }
 
 #[contract]
@@ -68,21 +90,19 @@ pub struct AllowanceGuard;
 
 #[contractimpl]
 impl AllowanceGuard {
-    /// One-time setup. `token` is the Stellar Asset Contract address
-    /// (native XLM SAC on testnet/mainnet, or any SEP-41 token).
-    pub fn initialize(
+    /// Constructor: owner/agent/token/caps are set atomically at
+    /// contract creation, so there is no uninitialized window for a
+    /// front-runner to claim ownership between deploy and initialize.
+    pub fn __constructor(
         env: Env,
         owner: Address,
         agent: Address,
         token: Address,
         per_tx_cap: i128,
         daily_cap: i128,
-    ) -> Result<(), Error> {
-        if env.storage().instance().has(&DataKey::Owner) {
-            return Err(Error::AlreadyInitialized);
-        }
+    ) {
         if per_tx_cap <= 0 || daily_cap <= 0 {
-            return Err(Error::InvalidAmount);
+            panic!("caps must be positive");
         }
         let s = env.storage().instance();
         s.set(&DataKey::Owner, &owner);
@@ -94,7 +114,6 @@ impl AllowanceGuard {
         s.set(&DataKey::Spent, &(0u64, 0i128));
         env.events()
             .publish((symbol_short!("init"), owner), (agent, per_tx_cap, daily_cap));
-        Ok(())
     }
 
     /// Owner (or anyone) tops up the agent's allowance vault.
@@ -118,7 +137,11 @@ impl AllowanceGuard {
     /// The agent pays an allowlisted merchant within its allowance.
     /// This is the only way the agent can move funds.
     pub fn spend(env: Env, merchant: Address, amount: i128) -> Result<i128, Error> {
-        Self::require_init(&env)?;
+        Self::spend_inner(&env, merchant, amount)
+    }
+
+    fn spend_inner(env: &Env, merchant: Address, amount: i128) -> Result<i128, Error> {
+        Self::require_init(env)?;
         let s = env.storage().instance();
         let agent: Address = s.get(&DataKey::Agent).unwrap();
         agent.require_auth();
@@ -176,6 +199,104 @@ impl AllowanceGuard {
             (amount, new_spent, daily_cap - new_spent),
         );
         Ok(daily_cap - new_spent)
+    }
+
+
+    /// Merchant issues an intent-bound invoice on-chain. Only an
+    /// allowlisted merchant can register, and it must authorize the
+    /// call, so an invoice cryptographically binds merchant + amount
+    /// + purpose + expiry + nonce. Returns the invoice id.
+    pub fn register_invoice(
+        env: Env,
+        merchant: Address,
+        amount: i128,
+        purpose_hash: BytesN<32>,
+        expiry_ledger: u32,
+        nonce: u64,
+    ) -> Result<BytesN<32>, Error> {
+        Self::require_init(&env)?;
+        merchant.require_auth();
+        let s = env.storage().instance();
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        if !s
+            .get::<_, bool>(&DataKey::Merchant(merchant.clone()))
+            .unwrap_or(false)
+        {
+            return Err(Error::MerchantNotAllowed);
+        }
+        if expiry_ledger <= env.ledger().sequence() {
+            return Err(Error::InvoiceExpired);
+        }
+        let mut preimage = Bytes::new(&env);
+        preimage.append(&merchant.clone().to_xdr(&env));
+        preimage.append(&amount.to_xdr(&env));
+        preimage.append(&Bytes::from_array(&env, &purpose_hash.to_array()));
+        preimage.append(&expiry_ledger.to_xdr(&env));
+        preimage.append(&nonce.to_xdr(&env));
+        preimage.append(&env.current_contract_address().to_xdr(&env));
+        let invoice_id: BytesN<32> = env.crypto().sha256(&preimage).into();
+        if s.has(&DataKey::Invoice(invoice_id.clone())) {
+            return Err(Error::InvoiceAlreadyRegistered);
+        }
+        s.set(
+            &DataKey::Invoice(invoice_id.clone()),
+            &Invoice {
+                merchant: merchant.clone(),
+                amount,
+                purpose_hash,
+                expiry_ledger,
+                used: false,
+            },
+        );
+        env.events().publish(
+            (symbol_short!("invoice"), merchant),
+            (invoice_id.clone(), amount, expiry_ledger),
+        );
+        Ok(invoice_id)
+    }
+
+    /// Agent pays exactly one registered invoice. Merchant and amount
+    /// must match the registered intent, the invoice must be unexpired
+    /// and unused, and all allowance caps still apply. The invoice is
+    /// marked used on-chain before funds move, so replay is rejected
+    /// by the contract itself.
+    pub fn spend_invoice(
+        env: Env,
+        invoice_id: BytesN<32>,
+        merchant: Address,
+        amount: i128,
+    ) -> Result<i128, Error> {
+        Self::require_init(&env)?;
+        let s = env.storage().instance();
+        let mut invoice: Invoice = s
+            .get(&DataKey::Invoice(invoice_id.clone()))
+            .ok_or(Error::InvoiceNotFound)?;
+        if invoice.used {
+            return Err(Error::InvoiceAlreadyUsed);
+        }
+        if env.ledger().sequence() > invoice.expiry_ledger {
+            return Err(Error::InvoiceExpired);
+        }
+        if invoice.merchant != merchant || invoice.amount != amount {
+            return Err(Error::InvoiceMismatch);
+        }
+        // Mark used first; if the spend checks below fail the whole
+        // transaction reverts, so this cannot burn a valid invoice.
+        invoice.used = true;
+        s.set(&DataKey::Invoice(invoice_id.clone()), &invoice);
+        let remaining = Self::spend_inner(&env, merchant.clone(), amount)?;
+        env.events().publish(
+            (symbol_short!("inv_paid"), merchant),
+            (invoice_id, amount),
+        );
+        Ok(remaining)
+    }
+
+    /// Read a registered invoice (None if unknown id).
+    pub fn get_invoice(env: Env, invoice_id: BytesN<32>) -> Option<Invoice> {
+        env.storage().instance().get(&DataKey::Invoice(invoice_id))
     }
 
     // ---- Owner controls -------------------------------------------------
@@ -384,9 +505,11 @@ mod test {
         let merchant = Address::generate(&env);
         let token_id = env.register_stellar_asset_contract_v2(owner.clone()).address();
         StellarAssetClient::new(&env, &token_id).mint(&owner, &(1_000 * XLM));
-        let contract_id = env.register(AllowanceGuard, ());
+        let contract_id = env.register(
+            AllowanceGuard,
+            (owner.clone(), agent.clone(), token_id.clone(), 10 * XLM, 25 * XLM),
+        );
         let client = AllowanceGuardClient::new(&env, &contract_id);
-        client.initialize(&owner, &agent, &token_id, &(10 * XLM), &(25 * XLM));
         client.add_merchant(&merchant);
         client.deposit(&owner, &(100 * XLM));
         (env, client, owner, agent, merchant, token_id)
@@ -444,14 +567,16 @@ mod test {
     }
 
     #[test]
-    fn owner_can_withdraw_and_double_init_fails() {
-        let (env, client, owner, agent, _m, token_id) = setup();
+    fn owner_can_withdraw_and_constructor_sets_owner_atomically() {
+        let (_env, client, owner, agent, _m, token_id) = setup();
         client.withdraw(&owner, &(40 * XLM));
-        assert_eq!(client.get_state().balance, 60 * XLM);
-        let err = client
-            .try_initialize(&owner, &agent, &token_id, &XLM, &XLM)
-            .unwrap_err();
-        assert_eq!(err, Ok(Error::AlreadyInitialized));
+        let state = client.get_state();
+        assert_eq!(state.balance, 60 * XLM);
+        // Owner/agent/token come from the constructor: there is no
+        // initialize step a front-runner could race after deploy.
+        assert_eq!(state.owner, owner);
+        assert_eq!(state.agent, agent);
+        assert_eq!(state.token, token_id);
     }
 
     #[test]
@@ -528,5 +653,91 @@ mod test {
             .try_add_merchant_with_cap(&merchant2, &-XLM)
             .unwrap_err();
         assert_eq!(err, Ok(Error::InvalidAmount));
+    }
+    fn purpose(env: &Env) -> BytesN<32> {
+        BytesN::from_array(env, &[7u8; 32])
+    }
+
+    #[test]
+    fn invoice_bound_spend_pays_exactly_once() {
+        let (env, client, _o, _a, merchant, token_id) = setup();
+        let expiry = env.ledger().sequence() + 100;
+        let id = client.register_invoice(&merchant, &(2 * XLM), &purpose(&env), &expiry, &42);
+        let stored = client.get_invoice(&id).unwrap();
+        assert_eq!(stored.merchant, merchant);
+        assert_eq!(stored.amount, 2 * XLM);
+        assert!(!stored.used);
+        let remaining = client.spend_invoice(&id, &merchant, &(2 * XLM));
+        assert_eq!(remaining, 23 * XLM);
+        assert_eq!(TokenClient::new(&env, &token_id).balance(&merchant), 2 * XLM);
+        assert!(client.get_invoice(&id).unwrap().used);
+        // Replay of the same invoice is rejected on-chain.
+        let err = client.try_spend_invoice(&id, &merchant, &(2 * XLM)).unwrap_err();
+        assert_eq!(err, Ok(Error::InvoiceAlreadyUsed));
+    }
+
+    #[test]
+    fn invoice_amount_or_merchant_tampering_is_rejected() {
+        let (env, client, _o, _a, merchant, _t) = setup();
+        let expiry = env.ledger().sequence() + 100;
+        let id = client.register_invoice(&merchant, &(2 * XLM), &purpose(&env), &expiry, &43);
+        // Agent (or an injector) tries to pay a different amount.
+        let err = client.try_spend_invoice(&id, &merchant, &(9 * XLM)).unwrap_err();
+        assert_eq!(err, Ok(Error::InvoiceMismatch));
+        // Or redirect the same invoice to a stranger.
+        let stranger = Address::generate(&env);
+        let err = client.try_spend_invoice(&id, &stranger, &(2 * XLM)).unwrap_err();
+        assert_eq!(err, Ok(Error::InvoiceMismatch));
+        // Failed attempts do not burn the invoice.
+        assert!(!client.get_invoice(&id).unwrap().used);
+        client.spend_invoice(&id, &merchant, &(2 * XLM));
+    }
+
+    #[test]
+    fn expired_and_unknown_invoices_are_rejected() {
+        let (env, client, _o, _a, merchant, _t) = setup();
+        let expiry = env.ledger().sequence() + 5;
+        let id = client.register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &44);
+        env.ledger().set_sequence_number(expiry + 1);
+        let err = client.try_spend_invoice(&id, &merchant, &XLM).unwrap_err();
+        assert_eq!(err, Ok(Error::InvoiceExpired));
+        let unknown = BytesN::from_array(&env, &[9u8; 32]);
+        let err = client.try_spend_invoice(&unknown, &merchant, &XLM).unwrap_err();
+        assert_eq!(err, Ok(Error::InvoiceNotFound));
+        // Registering an already-expired invoice is rejected too.
+        let err = client
+            .try_register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &45)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::InvoiceExpired));
+    }
+
+    #[test]
+    fn invoice_registration_is_merchant_bound_and_unique() {
+        let (env, client, _o, _a, merchant, _t) = setup();
+        let expiry = env.ledger().sequence() + 100;
+        // A non-allowlisted stranger cannot issue invoices.
+        let stranger = Address::generate(&env);
+        let err = client
+            .try_register_invoice(&stranger, &XLM, &purpose(&env), &expiry, &46)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::MerchantNotAllowed));
+        // Same intent + nonce cannot be registered twice.
+        client.register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &47);
+        let err = client
+            .try_register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &47)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::InvoiceAlreadyRegistered));
+    }
+
+    #[test]
+    fn invoice_spend_still_obeys_caps() {
+        let (env, client, _o, _a, merchant, _t) = setup();
+        client.set_merchant_cap(&merchant, &(3 * XLM));
+        let expiry = env.ledger().sequence() + 100;
+        let id = client.register_invoice(&merchant, &(5 * XLM), &purpose(&env), &expiry, &48);
+        // Invoice is valid intent, but 5 > 3 XLM merchant sub-cap.
+        let err = client.try_spend_invoice(&id, &merchant, &(5 * XLM)).unwrap_err();
+        assert_eq!(err, Ok(Error::MerchantCapExceeded));
+        assert!(!client.get_invoice(&id).unwrap().used);
     }
 }
