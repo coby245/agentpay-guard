@@ -15,6 +15,8 @@
 // gate inside `pay`. It exists so agent code has exactly one place
 // where budget + purpose are declared.
 
+import { computePurchaseCommitment } from './purchase-commitment.mjs';
+
 function parseQuote(res, body) {
   // x402 v2: base64 JSON in the payment-required header.
   const header = res.headers?.get?.('payment-required') || res.headers?.get?.('x-payment-required');
@@ -48,7 +50,8 @@ async function readBody(res) {
  * @param {function} [opts.fetchImpl]
  * @param {function} [opts.audit]  receives every decision
  */
-export async function guardedFetch(url, { maxAmount, purpose, pay, fetchImpl = globalThis.fetch, audit } = {}) {
+export async function guardedFetch(url, { maxAmount, purpose, pay, commitment, fetchImpl = globalThis.fetch, audit } = {}) {
+  const commitmentHash = commitment ? computePurchaseCommitment(commitment) : null;
   if (!url || !(Number(maxAmount) > 0) || !purpose || typeof pay !== 'function') {
     throw new TypeError('guardedFetch(url, { maxAmount>0, purpose, pay }) required');
   }
@@ -77,7 +80,7 @@ export async function guardedFetch(url, { maxAmount, purpose, pay, fetchImpl = g
 
   let paid;
   try {
-    paid = await pay({ url, amount: quote.amount, purpose, quote: quote.raw });
+    paid = await pay({ url, amount: quote.amount, purpose, commitment, commitmentHash, quote: quote.raw });
   } catch (err) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, reason: String(err?.message || err) });
     return { decision: 'reject', amount: quote.amount, purpose, receipt: null, data: null, status: 402, reason: `payment blocked: ${err?.message || err}` };
@@ -88,7 +91,7 @@ export async function guardedFetch(url, { maxAmount, purpose, pay, fetchImpl = g
   const ok = retry.status === 200;
   log({ type: 'guarded-fetch', url, purpose, decision: ok ? 'allow' : 'reject', amount: quote.amount, receipt: paid?.receipt ?? null });
   return {
-    decision: ok ? 'allow' : 'reject', amount: quote.amount, purpose,
+    decision: ok ? 'allow' : 'reject', amount: quote.amount, purpose, commitmentHash,
     receipt: paid?.receipt ?? null, data, status: retry.status,
     ...(ok ? {} : { reason: `paid but merchant returned HTTP ${retry.status}` }),
   };
