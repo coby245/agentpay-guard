@@ -1,24 +1,28 @@
 # Rules check — Stellar Hacks: Full Orbit + Race Updates
 
-## OFFICIAL rules (read on DoraHacks in a logged-in browser, 2026-12-16)
+## OFFICIAL rules (DoraHacks Details + RULES, re-read directly 2026-12-16)
 
-These supersede the mirror-based findings further down where they differ:
+Correction note: an earlier same-day reading of this page recorded the
+rubric backwards (5×20%, video required). The text below is the corrected
+reading, cross-checked against the official pages; GPT Pro review caught it.
 
 - **Vietnam is NOT excluded** — eligible to participate.
-- **Deadline: 30 Dec 2026, 03:00 Vietnam time** (29 Dec 20:00 UTC).
-- **Submission MUST include:** a **frontend** AND a **Soroban smart contract
-  OR smart wallet**, a **public GitHub repo**, a README with run instructions
-  + deployed contract info (testnet/mainnet), and a **demo video ≤ 3 minutes
-  (required, not optional)**.
-- **Judging: 5 criteria × 20%** — real-world utility · implementation quality ·
-  creativity · presentation/demo · UI/UX. (Mirrors' 30/25/25/20 split was wrong.)
-- Account status 16/12: DoraHacks @cobyfarmer created and **registered** for
-  Stellar Hacks; GitHub coby245 with public repo `agentpay-guard` created
-  (push pending); nothing submitted yet. Target: submit early ~27 Dec.
-- Compliance response: this repo now ships a Soroban `allowance-guard`
-  contract (contracts/allowance-guard) deployed on testnet — see
-  `deployment.json` and README "Live testnet evidence" for the contract ID
-  and tx hashes. Frontend = dashboard in `public/` + `src/server.mjs`.
+- **Deadline: 29 Dec 2026 20:00 UTC = 30 Dec 2026, 03:00 Vietnam time.**
+- **Judging (100 pts): Working product 30 · Innovation 25 · Market fit 25 ·
+  Code quality 20.** "What actually runs counts for more than what's claimed,
+  and only work done during the hackathon is scored."
+- **Demo video is optional** (no length limit stated). We ship one anyway.
+- **Submission must include:** public repo with a clear README (what it does,
+  who for, how to run); something running on Stellar testnet/mainnet with
+  contract IDs or tx hashes for verification; clear run instructions or a
+  live link. "No required theme, no required tech" — frontend and
+  Soroban/smart wallet are not mandatory (we ship both anyway).
+- Account status 16/12: DoraHacks @cobyfarmer registered for Stellar Hacks;
+  GitHub coby245 public repo `agentpay-guard` live with Pages verifier;
+  nothing submitted yet. Target: submit early ~27 Dec.
+- Compliance: Soroban `allowance-guard` v3 on testnet
+  (`CAW4O222CUZUNNJNDYOMVD5E5QFUVDGSQIQEBPE4AE4PFPC53X2OCXBH`) + Circle USDC
+  vault; see `deployment.json`, `deployment-usdc.json`, `BUILD_LOG.md`.
 
 ---
 
@@ -32,8 +36,8 @@ These supersede the mirror-based findings further down where they differ:
 | Prize pool | $10,000 paid in XLM to top 10: $3,000 / $2,000 / $1,250 / $1,000 / $750 / $400×5. XLM at market rate on payment day; one prize per project; if fewer than 10 eligible projects, remaining prizes not awarded. | DevGrants Daily, MoonHub |
 | Repo requirement | Public open-source repo (GitHub/GitLab/Bitbucket) with full source + clear README (what it does, who for, how to run). Honest WIP preferred over polished mystery. | MoonHub/HackathonRadar mirror of official text |
 | Deployment requirement | Something running on Stellar **testnet or mainnet**; include contract IDs or transaction hashes for verification. Clear run instructions — judges clone and run it; env vars listed without secrets. | MoonHub mirror, Lumen Loop |
-| Judging (mirror, WRONG) | ~~Working product 30 · Innovation 25 · Market fit 25 · Code quality 20~~ → official: 5×20% (see top). Only work done during the hackathon is scored. Gaming the judging = disqualification. | MoonHub mirror, DevGrants Daily |
-| Demo video | ~~Optional~~ → official: **required, ≤3 min** (see top). | ad-hoc-news summary |
+| Judging | Working product 30 · Innovation 25 · Market fit 25 · Code quality 20 (confirmed on official pages, see top). Only work done during the hackathon is scored. | Official Details/RULES + mirrors |
+| Demo video | Optional (official Details + RULES). | Official pages |
 | Ownership | Entrants keep their project and choose its licence (we use MIT). | DevGrants Daily |
 | Eligibility | ⚠️ Mirrors say "online and worldwide", "individuals and teams aged 18+ and of legal age where they live". No source found excluding Vietnam, but the official excluded-countries list (sanctioned jurisdictions etc.) could not be read directly — **verify on the official rules page before submitting**. | Hack123, DevGrants Daily |
 | Winner verification / payout | ⚠️ Per DevGrants Daily's summary of the official rules: the payee passes an ID + selfie check via Didit and sends a W-9 or **W-8BEN** (non-US) tax form within 14 days. Payout in XLM. Verify exact process/deadline on official rules. | DevGrants Daily |

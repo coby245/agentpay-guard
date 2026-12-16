@@ -37,7 +37,7 @@ sub-cap 3/5. Click "Try 50 XLM" → PerTxCapExceeded.
 read live from chain. The owner can pause or revoke the agent anytime."
 
 ## 2:10–2:40 — Token-generic + live page
-**On screen:** README evidence table / APGUSD vault tx; public-live page
+**On screen:** README evidence table / APGUSD vault tx; live contract verifier page
 simulating a rejected spend.
 **VO:** "The same contract runs a second vault denominated in a stablecoin
 asset — Circle USDC is a drop-in. And this read-only page reads the vault
