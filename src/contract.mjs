@@ -17,7 +17,7 @@ export const fromStroops = (v) => Number(BigInt(v)) / 1e7;
 const CONTRACT_ERRORS = {
   1: 'AlreadyInitialized', 2: 'NotInitialized', 3: 'Paused',
   4: 'InvalidAmount', 5: 'MerchantNotAllowed', 6: 'PerTxCapExceeded',
-  7: 'DailyCapExceeded', 8: 'InsufficientBalance',
+  7: 'DailyCapExceeded', 8: 'InsufficientBalance', 9: 'MerchantCapExceeded',
 };
 
 export function loadDeployment() {
@@ -26,16 +26,18 @@ export function loadDeployment() {
   try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; }
 }
 
-function buildTx(sourceAccount, operation) {
-  return new StellarSdk.TransactionBuilder(sourceAccount, {
+function buildTx(sourceAccount, operation, memo) {
+  const b = new StellarSdk.TransactionBuilder(sourceAccount, {
     fee: '1000000', // simulation adjusts the resource fee on prepare
     networkPassphrase: StellarSdk.Networks.TESTNET,
-  }).addOperation(operation).setTimeout(120).build();
+  }).addOperation(operation).setTimeout(120);
+  if (memo) b.addMemo(StellarSdk.Memo.text(String(memo).slice(0, 28)));
+  return b.build();
 }
 
-async function simulate(sourcePub, operation) {
+async function simulate(sourcePub, operation, memo) {
   const account = await rpc.getAccount(sourcePub);
-  const tx = buildTx(account, operation);
+  const tx = buildTx(account, operation, memo);
   const sim = await rpc.simulateTransaction(tx);
   return { tx, sim };
 }
@@ -76,14 +78,14 @@ export async function readContractState(contractId, sourcePub) {
  * { ok:false, blockedBy:'contract', error } when the contract rejects
  * during simulation (nothing is signed or submitted in that case).
  */
-export async function contractSpend({ contractId, agentKeypair, merchant, amountXLM }) {
+export async function contractSpend({ contractId, agentKeypair, merchant, amountXLM, memo }) {
   const contract = new StellarSdk.Contract(contractId);
   const op = contract.call(
     'spend',
     StellarSdk.nativeToScVal(merchant, { type: 'address' }),
     StellarSdk.nativeToScVal(toStroops(amountXLM), { type: 'i128' }),
   );
-  const { tx, sim } = await simulate(agentKeypair.publicKey(), op);
+  const { tx, sim } = await simulate(agentKeypair.publicKey(), op, memo);
   if (StellarSdk.rpc.Api.isSimulationError(sim)) {
     return { ok: false, blockedBy: 'soroban-contract', error: parseContractError(sim) || 'SimulationError' };
   }
@@ -128,3 +130,19 @@ export async function invokeContract({ contractId, method, args = [], signer }) 
 
 export const addr = (a) => StellarSdk.nativeToScVal(a, { type: 'address' });
 export const i128 = (xlm) => StellarSdk.nativeToScVal(toStroops(xlm), { type: 'i128' });
+
+/** Per-merchant sub-cap views (contract v2). Simulation only. */
+export async function readMerchantCap(contractId, sourcePub, merchant) {
+  const contract = new StellarSdk.Contract(contractId);
+  const arg = StellarSdk.nativeToScVal(merchant, { type: 'address' });
+  const capSim = (await simulate(sourcePub, contract.call('get_merchant_cap', arg))).sim;
+  const spentSim = (await simulate(sourcePub, contract.call('get_merchant_spent_today', arg))).sim;
+  if (StellarSdk.rpc.Api.isSimulationError(capSim) || StellarSdk.rpc.Api.isSimulationError(spentSim)) {
+    return { merchant, subCapXLM: null, spentTodayXLM: null, note: 'contract v1 (no per-merchant sub-cap)' };
+  }
+  return {
+    merchant,
+    subCapXLM: fromStroops(StellarSdk.scValToNative(capSim.result.retval)),
+    spentTodayXLM: fromStroops(StellarSdk.scValToNative(spentSim.result.retval)),
+  };
+}

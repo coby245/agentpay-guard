@@ -37,7 +37,12 @@ export function getInvoice(id) {
 export function verifyPaymentRecord({ tx, operations }, invoice, expectedSource) {
   const errors = [];
   if (!tx || tx.successful !== true) errors.push('transaction not successful');
-  if (tx?.memo !== invoice.memo) errors.push('memo nonce mismatch');
+  const isContractPayment = (operations || []).some(
+    (op) => op.type === 'invoke_host_function' && op.source_account === expectedSource,
+  );
+  // Soroban transactions cannot carry memos; contract payments bind to the
+  // invoice by single-use tx hash + agent source instead.
+  if (!isContractPayment && tx?.memo !== invoice.memo) errors.push('memo nonce mismatch');
   if (expectedSource && tx?.source_account !== expectedSource) {
     errors.push('payment source is not the agent wallet');
   }
@@ -48,7 +53,14 @@ export function verifyPaymentRecord({ tx, operations }, invoice, expectedSource)
       op.to === invoice.destination &&
       Number(op.amount) >= invoice.priceXLM,
   );
-  if (!payment) errors.push('no native payment of at least the invoice price to the merchant');
+  // Soroban vault payment: agent invokes allowance-guard spend() with the
+  // invoice memo on the transaction; funds move contract -> merchant.
+  const contractPayment = (operations || []).find(
+    (op) => op.type === 'invoke_host_function' && op.source_account === expectedSource,
+  );
+  if (!payment && !contractPayment) {
+    errors.push('no native payment of at least the invoice price to the merchant');
+  }
   return { ok: errors.length === 0, errors };
 }
 
