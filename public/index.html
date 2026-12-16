@@ -7,7 +7,7 @@
 <style>
   :root{--bg:#070b16;--panel:#0e1526;--panel2:#111a30;--line:#1e2a47;--text:#eaf0ff;--muted:#93a4c8;
         --accent:#7c5cff;--accent2:#2dd4bf;--ok:#34d399;--bad:#fb7185;--warn:#fbbf24}
-  *{box-sizing:border-box} body{margin:0;color:var(--text);background:
+  *{box-sizing:border-box} body{margin:0;font-size:15px;color:var(--text);background:
     radial-gradient(1100px 520px at 85% -10%,rgba(124,92,255,.35),transparent 60%),
     radial-gradient(800px 420px at -10% 10%,rgba(45,212,191,.16),transparent 55%),var(--bg);
     font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -22,9 +22,9 @@
         border-radius:18px;padding:20px;box-shadow:0 14px 34px rgba(0,0,0,.28)}
   .span4{grid-column:span 4}.span6{grid-column:span 6}.span8{grid-column:span 8}.span12{grid-column:span 12}
   @media(max-width:900px){.span4,.span6,.span8{grid-column:span 12}h1{font-size:32px}}
-  .label{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.14em;font-weight:700}
+  .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.1em;font-weight:700}
   .big{font-size:36px;font-weight:800;margin:8px 0 2px;letter-spacing:-.5px}
-  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;word-break:break-all;color:var(--muted)}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;word-break:break-all;color:var(--muted)}
   .row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px dashed var(--line)}
   .row:last-child{border-bottom:none}
   .bar{height:12px;background:#0a1120;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:10px 0 4px}
@@ -34,7 +34,7 @@
   button:hover{filter:brightness(1.13)} button:disabled{opacity:.55;cursor:wait}
   button.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
   button.danger{background:linear-gradient(90deg,#e11d48,#fb7185)}
-  .scenario p,.muted{color:var(--muted);font-size:13.5px;line-height:1.55}
+  .scenario p,.muted{color:var(--muted);font-size:14.5px;line-height:1.55}
   textarea{width:100%;background:#0a1120;color:var(--text);border:1px solid var(--line);border-radius:12px;
            padding:12px;font:inherit;min-height:64px;resize:vertical}
   input{width:92px;background:#0a1120;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
@@ -47,7 +47,7 @@
   .step .phase{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:700}
   .alert{border:1px solid var(--bad);background:rgba(251,113,133,.1);border-radius:12px;padding:12px;margin-top:12px}
   .okbox{border:1px solid rgba(52,211,153,.5);background:rgba(52,211,153,.08);border-radius:12px;padding:12px;margin-top:12px}
-  table{width:100%;border-collapse:collapse;font-size:13px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
   th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
   th{color:var(--muted)}
   .pill{padding:2px 9px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap}
@@ -60,6 +60,14 @@
   .pending{border:1px solid var(--warn);border-radius:12px;padding:12px;margin-top:10px}
   .live{color:var(--ok);font-weight:800}.live::before{content:"● ";animation:pulse 1.6s infinite}
   @keyframes pulse{50%{opacity:.3}}
+  .rail{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .rail span{border:1px solid var(--line);background:rgba(45,212,191,.07);border-radius:999px;
+    padding:5px 12px;font-size:12.5px;font-weight:700;color:var(--text)}
+  .rail span b{color:var(--accent2)}
+  .prov{font-size:10.5px;font-weight:800;letter-spacing:.06em;padding:2px 7px;border-radius:6px;white-space:nowrap}
+  .prov-ON-CHAIN{background:rgba(52,211,153,.18);color:var(--ok)}
+  .prov-SIMULATION{background:rgba(251,191,36,.16);color:var(--warn)}
+  .prov-OFF-CHAIN{background:rgba(147,164,200,.18);color:var(--muted)}
 </style>
 </head>
 <body>
@@ -68,16 +76,21 @@
   <h1>AgentPay <span>Guard</span></h1>
   <p class="sub">Give an AI agent an <strong>allowance, not a wallet</strong>. The agent plans and pays
   autonomously, but a Soroban vault enforces per-transaction caps, a daily cap, per-merchant
-  sub-caps and an allowlist <strong>on-chain</strong> — even a prompt-injected agent cannot break them.</p>
+  sub-caps, an allowlist and <strong>intent-bound invoices</strong> <strong>on-chain</strong> — limiting the
+  financial damage even if the agent is prompt-injected or its host is compromised.</p>
+  <div class="rail" id="proofRail"><span><b>TESTNET</b> verified</span><span>Contract <b>v3</b></span>
+  <span>Caps <b>10 / 25 XLM</b></span><span>Merchant sub-cap <b>5 XLM/day</b></span>
+  <span>Intent-bound invoices</span><span id="railRefresh">reading chain…</span></div>
 </header>
 <main>
   <section class="card span8">
     <div class="label">🤖 Agent console · planner: <span id="planner">…</span></div>
     <p class="muted">Give the agent a task in natural language. It requests a 402 quote, decides
-    against your budget, pays through the Soroban vault and reports back with a reasoning trace.</p>
+    against your budget, pays the exact merchant-registered invoice through the Soroban vault and reports back with a decision trace.</p>
     <textarea id="task">Buy the premium XLM market signal for my report, budget max 3 XLM</textarea>
     <button onclick="runAgent(this)">▶ Run agent task (real testnet payment)</button>
     <button class="danger" onclick="runInjection(this)">☠ Prompt-injection demo: poisoned merchant data</button>
+    <button class="ghost" onclick="run('/api/demo/invoice-flow',this)">🧾 Intent-bound invoice: register → tamper ✗ → pay ✓ → replay ✗</button>
     <div id="agentOut"></div>
   </section>
 
@@ -127,12 +140,13 @@
 
   <section class="card span12">
     <div class="label">Audit timeline — every attempt, approved or blocked</div>
-    <table><thead><tr><th>Time</th><th>Purpose</th><th>Amount</th><th>Decision</th><th>Reason</th><th>Tx</th></tr></thead>
+    <table><thead><tr><th>Time</th><th>Proof</th><th>Purpose</th><th>Amount</th><th>Decision</th><th>Reason</th><th>Tx</th></tr></thead>
     <tbody id="auditBody"></tbody></table>
   </section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
+const APG_TOKEN='__APG_TOKEN__';
 let explorerBase='https://stellar.expert/explorer/testnet/tx/';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -157,12 +171,14 @@ async function refresh(){
   $('pendingBox').innerHTML=s.pending.map(p=>`<div class="pending"><strong>Approval needed:</strong> ${p.amountXLM} XLM
     <div class="mono">${esc(p.destination)}</div>
     <button onclick="approve('${p.id}',this)">Approve &amp; pay</button></div>`).join('');
+  $('railRefresh').innerHTML='last refreshed <b>'+new Date().toLocaleTimeString()+' UTC'+(s.contract&&s.contract.latestLedger?' · ledger '+s.contract.latestLedger:'')+'</b>';
   $('auditBody').innerHTML=s.audit.map(a=>`<tr><td>${new Date(a.ts).toLocaleTimeString()}</td>
+    <td><span class="prov prov-${esc(a.provenance||'OFF-CHAIN')}">${esc(a.provenance||'OFF-CHAIN')}</span></td>
     <td>${esc(a.purpose)}</td><td>${a.amountXLM} XLM</td>
     <td><span class="pill ${esc(a.decision)}">${esc(a.decision)}</span></td>
     <td>${esc((a.reasons||[]).join('; '))}</td>
     <td>${a.txHash?`<a target="_blank" href="${explorerBase}${a.txHash}">${a.txHash.slice(0,10)}…</a>`:'—'}</td></tr>`).join('')
-    ||'<tr><td colspan="6">No activity yet.</td></tr>';
+    ||'<tr><td colspan="7">No attempts yet — run the agent task or a guardrail scenario.</td></tr>';
 }
 function renderTrace(r){
   const steps=(r.trace||[]).map((t,i)=>`<div class="step ${/block|reject|inject|warn/i.test(t.phase+' '+t.message)?'bad':''}">
@@ -176,7 +192,7 @@ function renderTrace(r){
 }
 async function post(path,body,btn){
   btn.disabled=true;
-  try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+  try{const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','x-apg-token':APG_TOKEN},body:JSON.stringify(body||{})});
     const j=await r.json();$('result').textContent='HTTP '+r.status+'\n'+JSON.stringify(j,null,2);return j;
   }catch(e){$('result').textContent='Error: '+e.message;return null;}
   finally{btn.disabled=false;refresh();}
