@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computePurchaseCommitment, serializePurchaseCommitment,
-  verifyPurchaseCommitment, premiumSignalCommitment,
+  verifyPurchaseCommitment, premiumSignalCommitment, canonicalizeQuery,
+  normalizePurchaseDescriptor,
 } from '../sdk/purchase-commitment.mjs';
 
 const base = premiumSignalCommitment({
@@ -12,8 +13,11 @@ const base = premiumSignalCommitment({
   expiryLedger: '7274430',
 });
 
-test('test vector: canonical serialization + hash are stable', () => {
-  assert.equal(serializePurchaseCommitment(base), [
+test('v1 backward compat: legacy descriptor (no version/query) hashes as registered on-chain', () => {
+  const legacy = { ...base };
+  delete legacy.version; delete legacy.query;
+  assert.equal(normalizePurchaseDescriptor(legacy).version, 1);
+  assert.equal(serializePurchaseCommitment(legacy), [
     'agentpay-guard/purchase-commitment',
     'version=1',
     'network=15:stellar:testnet',
@@ -29,8 +33,94 @@ test('test vector: canonical serialization + hash are stable', () => {
     '',
   ].join('\n'));
   assert.equal(
-    computePurchaseCommitment(base),
+    computePurchaseCommitment(legacy),
     '1c27098ceab4d61e4df71de12d3f60ff6610887012c19e138b857d0ce167fa34',
+  );
+  assert.equal(verifyPurchaseCommitment(legacy,
+    '1c27098ceab4d61e4df71de12d3f60ff6610887012c19e138b857d0ce167fa34').version, 1);
+  // v1 path carrying a query is rejected, never silently hashed.
+  assert.throws(
+    () => computePurchaseCommitment({ ...legacy, path: '/api/merchant/data?tier=pro' }),
+    /v1 descriptor path must not contain a query/,
+  );
+});
+
+test('v2 test vector: new mandates bind canonical query (empty here)', () => {
+  assert.equal(base.version, 2);
+  assert.equal(serializePurchaseCommitment(base), [
+    'agentpay-guard/purchase-commitment',
+    'version=2',
+    'network=15:stellar:testnet',
+    'asset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
+    'merchant=56:GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q',
+    'method=3:GET',
+    'origin=21:http://127.0.0.1:4020',
+    'path=18:/api/merchant/data',
+    'query=0:',
+    'sku=21:premium-market-signal',
+    'bodyHash=0:',
+    'amountBoundStroops=8:30000000',
+    'expiryLedger=7:7274430',
+    '',
+  ].join('\n'));
+  assert.equal(
+    computePurchaseCommitment(base),
+    '1b6ff01ea7398ee35b7f9b6173b7e3c4a44308d857d30f254e202df3dad392df',
+  );
+});
+
+test('v2 query canonicalization: reorder, encoding, duplicates, empty', () => {
+  // Reorder of distinct keys: same canonical form, same hash.
+  assert.equal(canonicalizeQuery('b=2&a=1'), 'a=1&b=2');
+  assert.equal(canonicalizeQuery('?a=1&b=2'), 'a=1&b=2');
+  assert.equal(
+    computePurchaseCommitment({ ...base, query: 'tier=pro&region=eu' }),
+    computePurchaseCommitment({ ...base, query: 'region=eu&tier=pro' }),
+  );
+  // Encoding: '+', '%20' and literal space are the same value; '%2B' is not.
+  assert.equal(canonicalizeQuery('a=+b'), 'a=%20b');
+  assert.equal(canonicalizeQuery('a=%20b'), 'a=%20b');
+  assert.equal(canonicalizeQuery('a=%2Bb'), 'a=%2Bb');
+  assert.equal(canonicalizeQuery('a=%7Euser'), 'a=~user');
+  assert.notEqual(
+    computePurchaseCommitment({ ...base, query: 'a=+b' }),
+    computePurchaseCommitment({ ...base, query: 'a=%2Bb' }),
+  );
+  // Duplicate keys: stable order preserved, so swapping values differs.
+  assert.equal(canonicalizeQuery('a=1&b=9&a=2'), 'a=1&a=2&b=9');
+  assert.notEqual(
+    computePurchaseCommitment({ ...base, query: 'a=1&a=2' }),
+    computePurchaseCommitment({ ...base, query: 'a=2&a=1' }),
+  );
+  // Empty forms all canonicalize to '' and hash like the base descriptor.
+  for (const q of ['', '?', null, undefined, new URLSearchParams()]) {
+    assert.equal(canonicalizeQuery(q), '');
+  }
+  assert.equal(computePurchaseCommitment({ ...base, query: '?' }), computePurchaseCommitment(base));
+  // Bare key, object and pair-array inputs.
+  assert.equal(canonicalizeQuery('flag&x=1'), 'flag=&x=1');
+  assert.equal(canonicalizeQuery({ b: '2', a: ['1', '2'] }), 'a=1&a=2&b=2');
+  assert.equal(canonicalizeQuery([['b', '2'], ['a', '1']]), 'a=1&b=2');
+  // Malformed encoding / fragment rejected.
+  assert.throws(() => canonicalizeQuery('a=%zz'), /malformed percent-encoding/);
+  assert.throws(() => canonicalizeQuery('a=1#frag'), /fragment/);
+});
+
+test('v2 tampered query -> different hash; path query lifted into field', () => {
+  const mandated = { ...base, query: 'tier=basic' };
+  const h = computePurchaseCommitment(mandated);
+  for (const q of ['tier=pro', 'tier=basic&extra=1', '', 'tier=basic&tier=pro']) {
+    assert.notEqual(computePurchaseCommitment({ ...base, query: q }), h, q);
+    assert.equal(verifyPurchaseCommitment({ ...base, query: q }, h).ok, false);
+  }
+  // Query embedded in path hashes identically to the explicit field.
+  assert.equal(
+    computePurchaseCommitment({ ...base, path: '/api/merchant/data?tier=basic', query: undefined }),
+    h,
+  );
+  assert.throws(
+    () => computePurchaseCommitment({ ...base, path: '/api/merchant/data?tier=pro', query: 'tier=basic' }),
+    /disagree/,
   );
 });
 
