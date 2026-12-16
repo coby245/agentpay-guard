@@ -1,0 +1,67 @@
+name: Judge E2E (Stellar testnet)
+# Live-network proof, kept separate from CI so testnet/Friendbot flakiness
+# never blocks the unit-test signal. Runs the exact judge bootstrap a
+# human would: fresh wallets -> deploy invoice-only vault -> buyer
+# mandate over a v2 purchase commitment -> direct-spend / tampered-SKU /
+# replay rejects + exact invoice payment, all on Stellar testnet.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+concurrency:
+  group: judge-e2e
+  cancel-in-progress: false
+jobs:
+  judge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install (root)
+        run: npm ci
+      - name: Judge bootstrap (testnet, fresh wallets, no secrets)
+        run: npm run judge
+      - name: Summarize evidence (contract / txs / elapsed)
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            if (!fs.existsSync("judge-evidence.json")) {
+              console.log("judge-evidence.json not produced (bootstrap failed early)");
+              process.exit(0);
+            }
+            const e = JSON.parse(fs.readFileSync("judge-evidence.json", "utf8"));
+            const lines = [
+              "## Judge E2E evidence (Stellar testnet)",
+              "",
+              `- Contract: \`${e.contractId}\``,
+              `- Mandate: \`${e.mandateId}\``,
+              `- Commitment: \`${e.purposeHashHex}\``,
+              `- Elapsed: ${e.seconds}s`,
+              "",
+              "| step | tx |",
+              "|---|---|",
+              ...Object.entries(e.txs).map(([k, v]) =>
+                `| ${k} | ${v ? `[${v.slice(0, 12)}…](https://stellar.expert/explorer/testnet/tx/${v})` : "—"} |`),
+              "",
+              `Rejects: direct spend = ${e.rejects.directSpend}, tampered SKU = ${e.rejects.tamperedSkuInvoice}, replay = ${e.rejects.replay}`,
+              "",
+              ...e.checks.map((c) => `- ${c.pass ? "PASS" : "FAIL"} ${c.label}`),
+            ];
+            const out = lines.join("\n") + "\n";
+            console.log(out);
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out);
+            }
+          '
+      - name: Upload judge evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: judge-evidence
+          path: judge-evidence.json
+          if-no-files-found: warn
