@@ -190,8 +190,10 @@ export async function readMandate(contractId, sourcePub, mandateIdHex) {
   if (StellarSdk.rpc.Api.isSimulationError(sim)) throw new Error(`get_mandate failed: ${parseContractError(sim) || sim.error}`);
   const raw = StellarSdk.scValToNative(sim.result.retval);
   if (!raw) return null;
+  let latestLedgerSeq = null;
+  try { latestLedgerSeq = (await rpc.getLatestLedger()).sequence; } catch {}
   return {
-    mandateId: mandateIdHex, merchant: raw.merchant,
+    mandateId: mandateIdHex, merchant: raw.merchant, latestLedger: latestLedgerSeq,
     purposeHashHex: Buffer.from(raw.purpose_hash).toString('hex'),
     maxAmount: fromStroops(raw.max_amount), spent: fromStroops(raw.spent),
     remaining: fromStroops(raw.max_amount - raw.spent),
