@@ -1,13 +1,14 @@
 {
   "name": "agentpay-guard-x402",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Real x402 (exact scheme, USDC) pay-per-call flow on Stellar testnet for AgentPay Guard",
   "scripts": {
     "merchant": "node merchant.mjs",
     "agent": "node agent.mjs",
-    "demo": "node demo.mjs"
+    "demo": "node demo.mjs",
+    "test": "node --test policy-gate.test.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",

@@ -1,31 +1,57 @@
-// One-command demo: boots the x402 merchant, runs a happy-path USDC payment,
-// then replays the exact same payment header to prove the facilitator rejects reuse.
+// One-command demo:
+//  1. Over-cap merchant ($6 > vault per-tx cap 5 USDC): policy gate refuses
+//     to sign — no payment payload, no transaction.
+//  2. Normal merchant ($0.01): gate approves against on-chain vault policy,
+//     agent pays real USDC via x402, merchant returns the signal.
+//  3. Replay of the exact same payment header is rejected by the facilitator.
 import { createMerchantApp, ROUTE_PATH } from "./merchant.mjs";
 import { payOnce } from "./agent.mjs";
+import { PolicyBlockedError } from "./policy-gate.mjs";
 
-const server = createMerchantApp().listen(0);
-await new Promise((r) => server.once("listening", r));
-const base = `http://localhost:${server.address().port}`;
-console.log(`merchant up at ${base}${ROUTE_PATH}`);
-
-try {
-  const r = await payOnce(base);
-  console.log(`\n[1] unpaid request  -> HTTP ${r.unpaidStatus} (402 expected)`);
-  console.log(`[2] paid request    -> HTTP ${r.status}`);
-  console.log(`    body: ${r.body}`);
-  console.log(`    settlement: ${JSON.stringify(r.settle)}`);
-  const txHash = r.settle?.transaction;
-  if (txHash) console.log(`    explorer: https://stellar.expert/explorer/testnet/tx/${txHash}`);
-
-  // Replay: same signed payment header again — auth entry already consumed on-chain.
-  const replay = await fetch(new URL(ROUTE_PATH, base), { headers: r.headers });
-  const replayBody = await replay.text();
-  console.log(`\n[3] replay same payment header -> HTTP ${replay.status} (402/rejection expected)`);
-  console.log(`    body: ${replayBody.slice(0, 400)}`);
-
-  const ok = r.unpaidStatus === 402 && r.status === 200 && replay.status !== 200;
-  console.log(`\nRESULT: ${ok ? "PASS" : "FAIL"}`);
-  if (!ok) process.exitCode = 1;
-} finally {
-  server.close();
+async function withMerchant(opts, fn) {
+  const server = createMerchantApp(opts).listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  try {
+    return await fn(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    server.close();
+  }
 }
+
+let blocked = false;
+await withMerchant({ price: "$6.00" }, async (base) => {
+  console.log(`[1] over-cap merchant $6.00 at ${base}${ROUTE_PATH}`);
+  try {
+    await payOnce(base);
+    console.log("    UNEXPECTED: payment was not blocked");
+  } catch (e) {
+    if (e instanceof PolicyBlockedError) {
+      blocked = true;
+      console.log(`    policy gate BLOCKED before signing: ${e.reasons.join("; ")}`);
+      console.log("    no payment payload created, no transaction submitted");
+    } else throw e;
+  }
+});
+
+const r = await withMerchant({}, async (base) => {
+  console.log(`\n[2] normal merchant $0.01 at ${base}${ROUTE_PATH}`);
+  const res = await payOnce(base);
+  console.log(`    unpaid request -> HTTP ${res.unpaidStatus} (402 expected)`);
+  console.log(
+    `    policy gate allowed: vault ${res.policy.contractId} per-tx cap ${res.policy.perTxCap} stroops, remaining today ${res.policy.remainingToday}`,
+  );
+  console.log(`    paid request   -> HTTP ${res.status}`);
+  console.log(`    body: ${res.body}`);
+  console.log(`    settlement: ${JSON.stringify(res.settle)}`);
+  if (res.settle?.transaction) {
+    console.log(`    explorer: https://stellar.expert/explorer/testnet/tx/${res.settle.transaction}`);
+  }
+  const replay = await fetch(new URL(ROUTE_PATH, base), { headers: res.headers });
+  console.log(`\n[3] replay same payment header -> HTTP ${replay.status} (402/rejection expected)`);
+  console.log(`    body: ${(await replay.text()).slice(0, 400)}`);
+  return { ...res, replayStatus: replay.status };
+});
+
+const ok = blocked && r.unpaidStatus === 402 && r.status === 200 && r.replayStatus !== 200;
+console.log(`\nRESULT: ${ok ? "PASS" : "FAIL"}`);
+if (!ok) process.exitCode = 1;

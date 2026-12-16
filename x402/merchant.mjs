@@ -16,16 +16,16 @@ export const FACILITATOR_URL =
   process.env.X402_FACILITATOR_URL || "https://www.x402.org/facilitator";
 export const ROUTE_PATH = "/api/premium-signal";
 
-export function createMerchantApp() {
+export function createMerchantApp({ price = PRICE, payTo = PAY_TO } = {}) {
   const app = express();
   app.get("/", (_, res) =>
-    res.json({ route: ROUTE_PATH, price: PRICE, network: NETWORK, payTo: PAY_TO, facilitator: FACILITATOR_URL }),
+    res.json({ route: ROUTE_PATH, price, network: NETWORK, payTo, facilitator: FACILITATOR_URL }),
   );
   app.use(
     paymentMiddlewareFromConfig(
       {
         [`GET ${ROUTE_PATH}`]: {
-          accepts: { scheme: "exact", price: PRICE, network: NETWORK, payTo: PAY_TO },
+          accepts: { scheme: "exact", price, network: NETWORK, payTo },
           description: "Premium XLM market signal (AgentPay Guard x402 demo)",
         },
       },
