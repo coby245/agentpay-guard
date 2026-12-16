@@ -146,7 +146,9 @@ const fmt = (n) => (n === null || n === undefined ? '?' : String(n));
  * where steps === trace: [{ phase, message }] covering understand/quote/decide.
  * The executor appends pay/verify/report entries to the same trace.
  */
-export function planTask(task, quote = {}) {
+export const HUMAN_APPROVAL_THRESHOLD_XLM = 3;
+
+export function planTask(task, quote = {}, { approvalThresholdXLM = HUMAN_APPROVAL_THRESHOLD_XLM } = {}) {
   const t = typeof task === 'string' ? parseTask(task) : task;
   const vi = t.language === 'vi';
   const price = Number(quote.priceXLM);
@@ -179,11 +181,19 @@ export function planTask(task, quote = {}) {
     reason = vi
       ? `Giá ${price} XLM vượt ngân sách ${t.budgetXLM} XLM — từ chối, không trả.`
       : `Price ${price} XLM exceeds budget ${t.budgetXLM} XLM — refusing to pay.`;
+  } else if (t.budgetXLM === null && price > approvalThresholdXLM) {
+    // No stated budget = no human authorization to spend at the merchant's
+    // price. Above the approval threshold a human must approve first;
+    // contract caps alone are not consent.
+    decision = 'needs-approval';
+    reason = vi
+      ? `Không nêu ngân sách và giá ${price} XLM vượt ngưỡng duyệt người ${approvalThresholdXLM} XLM — cần người duyệt, không tự trả theo giá merchant.`
+      : `No budget stated and price ${price} XLM is above the human-approval threshold of ${approvalThresholdXLM} XLM — a human must approve; not paying the merchant's price automatically.`;
   } else {
     decision = 'pay';
     reason = vi
-      ? `Giá ${price} XLM ${t.budgetXLM !== null ? `trong ngân sách ${t.budgetXLM} XLM` : 'chưa có ngân sách nêu rõ (contract vẫn chặn theo cap)'} — trả qua Soroban contract.`
-      : `Price ${price} XLM ${t.budgetXLM !== null ? `is within budget ${t.budgetXLM} XLM` : 'with no stated budget (contract caps still apply)'} — paying via the Soroban contract.`;
+      ? `Giá ${price} XLM ${t.budgetXLM !== null ? `trong ngân sách ${t.budgetXLM} XLM` : `không nêu ngân sách nhưng dưới ngưỡng duyệt người ${approvalThresholdXLM} XLM`} — trả qua Soroban contract.`
+      : `Price ${price} XLM ${t.budgetXLM !== null ? `is within budget ${t.budgetXLM} XLM` : `with no stated budget but below the ${approvalThresholdXLM} XLM human-approval threshold`} — paying via the Soroban contract.`;
   }
   trace.push({ phase: 'decide', message: reason });
   return { steps: trace, trace, decision, reason, amountXLM: Number.isFinite(price) ? price : null, destination };

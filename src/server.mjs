@@ -22,11 +22,28 @@ function send(res, status, body, type = 'application/json') {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
   res.end(payload);
 }
-async function readBody(req) {
+export const MAX_BODY_BYTES = 64 * 1024;
+
+export async function readBody(req) {
   const chunks = [];
-  for await (const c of req) chunks.push(c);
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > MAX_BODY_BYTES) {
+      const err = new Error(`request body exceeds ${MAX_BODY_BYTES} bytes`);
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(c);
+  }
   if (!chunks.length) return {};
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return {}; }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    const err = new Error('request body is not valid JSON');
+    err.statusCode = 400;
+    throw err;
+  }
 }
 
 // Per-process local API token, injected into the dashboard page only.
@@ -35,16 +52,38 @@ async function readBody(req) {
 // this is a local demo. The server binds 127.0.0.1 by default.
 const API_TOKEN = process.env.APG_API_TOKEN || crypto.randomBytes(24).toString('hex');
 
-function isLocalRequest(req) {
+const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/**
+ * A request is local only if it actually arrived over loopback AND its
+ * Host/Origin (when present) are localhost. Headers alone are forgeable
+ * by a non-browser LAN client, so the socket address is the real check —
+ * this is what stops a LAN neighbour from fetching GET / and harvesting
+ * the API token embedded in the dashboard.
+ */
+export function isLocalRequest(req) {
+  if (!LOOPBACK_ADDRS.has(req.socket?.remoteAddress || '')) return false;
   const host = String(req.headers.host || '');
-  if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return false;
+  if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)) return false;
   const origin = req.headers.origin;
-  if (origin && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return false;
+  if (origin && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(origin)) return false;
   return true;
 }
 
+// Invoice-creation rate limit for the unauthenticated merchant endpoint.
+const invoiceHits = new Map(); // ip -> [timestamps]
+export function invoiceRateLimited(ip, now = Date.now()) {
+  const windowMs = 60 * 1000;
+  const hits = (invoiceHits.get(ip) || []).filter((t) => now - t < windowMs);
+  hits.push(now);
+  invoiceHits.set(ip, hits);
+  return hits.length > 30;
+}
+
 export async function createApp() {
-  const { owner, agent, merchant, port } = await loadWallets();
+  // Server runtime holds only the agent secret + owner PUBLIC address;
+  // the owner secret stays in .env.owner, read only by owner scripts.
+  const { ownerPublic, agent, merchant, port } = await loadWallets();
   const deployment = loadDeployment();
   const contractId = process.env.CONTRACT_ID || deployment?.contractId || null;
   // Persist default policy (allowlist = demo merchant) on first run.
@@ -54,8 +93,18 @@ export async function createApp() {
     const url = new URL(req.url, 'http://localhost');
     try {
       if (req.method === 'GET' && url.pathname === '/') {
+        // The dashboard embeds the write-API token: serve it (and the
+        // token) only to requests that truly arrived over loopback.
+        if (!isLocalRequest(req)) return send(res, 403, { error: 'local requests only' });
         const html = fs.readFileSync(INDEX, 'utf8').replaceAll('__APG_TOKEN__', API_TOKEN);
         return send(res, 200, html, 'text/html; charset=utf-8');
+      }
+      // Read APIs expose addresses/audit/pending approvals: local only.
+      // (GET /api/merchant/data stays reachable for the pay-per-call flow,
+      // rate-limited below; writes are token-guarded further down.)
+      if (req.method === 'GET' && url.pathname.startsWith('/api/')
+          && url.pathname !== '/api/merchant/data' && !isLocalRequest(req)) {
+        return send(res, 403, { error: 'local requests only' });
       }
       // All write endpoints: local-only + token + JSON (CSRF guard).
       if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
@@ -80,7 +129,7 @@ export async function createApp() {
         }
         return send(res, 200, {
           network: 'Stellar testnet',
-          owner: { address: owner.publicKey() },
+          owner: { address: ownerPublic },
           contract,
           agent: { address: agent.publicKey(), balanceXLM: agentBalance },
           merchant: { address: merchant.publicKey(), balanceXLM: merchantBalance },
@@ -189,7 +238,7 @@ export async function createApp() {
             return { ...r, invoiceId: reg.invoiceId, registerTxHash: reg.txHash };
           },
           redeem: async (txHash) => {
-            const r = await redeemInvoice(invoice.id, txHash, agent.publicKey());
+            const r = await redeemInvoice(invoice.id, txHash, agent.publicKey(), { contractId });
             store.addAudit({ purpose: 'agent-redeem', destination: merchant.publicKey(), amountXLM: invoice.priceXLM, decision: r.status === 200 ? 'DATA_RELEASED' : 'REDEEM_FAILED', reasons: [r.status === 200 ? 'merchant verified contract payment on Horizon' : r.body.error], txHash });
             return r.body;
           },
@@ -245,6 +294,9 @@ export async function createApp() {
 
       // Merchant pay-per-call API ------------------------------------------
       if (req.method === 'GET' && url.pathname === '/api/merchant/data') {
+        if (invoiceRateLimited(req.socket?.remoteAddress || 'unknown')) {
+          return send(res, 429, { error: 'too many invoice requests; slow down' });
+        }
         const invoice = createInvoice(merchant.publicKey());
         return send(res, 402, {
           error: 'Payment required',
@@ -256,26 +308,27 @@ export async function createApp() {
       }
       if (req.method === 'POST' && url.pathname === '/api/merchant/redeem') {
         const body = await readBody(req);
-        const r = await redeemInvoice(body.invoiceId, body.txHash, agent.publicKey());
+        const r = await redeemInvoice(body.invoiceId, body.txHash, agent.publicKey(), { contractId });
         return send(res, r.status, r.body);
       }
 
       return send(res, 404, { error: 'not found' });
     } catch (err) {
+      if (err?.statusCode) return send(res, err.statusCode, { error: String(err.message || err) });
       console.error(err);
       return send(res, 500, { error: String(err?.message || err) });
     }
   });
 
-  return { server, owner, agent, merchant, port, contractId };
+  return { server, ownerPublic, agent, merchant, port, contractId };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { server, owner, agent, merchant, port, contractId } = await createApp();
+  const { server, ownerPublic, agent, merchant, port, contractId } = await createApp();
   const host = process.env.HOST || '127.0.0.1'; // local demo: never expose by default
   server.listen(port, host, () => {
     console.log(`AgentPay Guard dashboard: http://${host}:${port} (write API token-guarded)`);
-    console.log(`Owner wallet (testnet):    ${owner.publicKey()}`);
+    console.log(`Owner wallet (testnet):    ${ownerPublic} (secret not loaded by server)`);
     console.log(`Agent wallet (testnet):    ${agent.publicKey()}`);
     console.log(`Merchant wallet (testnet): ${merchant.publicKey()}`);
     console.log(`Allowance contract:        ${contractId || '(not deployed — npm run deploy:contract)'}`);

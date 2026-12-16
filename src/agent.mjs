@@ -52,8 +52,25 @@ export async function attemptPayment({ agent, merchant, destination, amountXLM, 
     };
   }
 
-  const result = await payXLM({ fromKeypair: agent, destination, amountXLM, memo });
-  store.addSpend(amountXLM);
+  // Reserve against the daily cap synchronously BEFORE signing, so two
+  // concurrent payments cannot both pass the check-then-spend race.
+  const reserve = store.reserveSpend(amountXLM, effective.dailyCapXLM);
+  if (!reserve.ok) {
+    const blocked = {
+      ...base, decision: Decision.BLOCKED,
+      reasons: [`daily cap would be exceeded (${reserve.spentTodayXLM} + ${amountXLM} > ${effective.dailyCapXLM} XLM)`],
+    };
+    store.addAudit({ ...blocked, txHash: null });
+    return { status: 403, body: { ...blocked, message: 'Blocked by policy. Nothing was signed.' } };
+  }
+  let result;
+  try {
+    result = await payXLM({ fromKeypair: agent, destination, amountXLM, memo });
+  } catch (err) {
+    store.releaseSpend(amountXLM); // payment never submitted: give the cap back
+    store.addAudit({ ...base, decision: 'PAYMENT_FAILED', reasons: [String(err?.message || err)], txHash: null });
+    return { status: 502, body: { ...base, message: `Payment submission failed: ${err?.message || err}` } };
+  }
   const entry = store.addAudit({ ...base, txHash: result.hash, ledger: result.ledger });
   return {
     status: 200,
@@ -69,10 +86,9 @@ export async function attemptPayment({ agent, merchant, destination, amountXLM, 
 }
 
 export async function approvePending({ agent, merchant, pendingId }) {
-  const list = store.pending();
-  const item = list.find((p) => p.id === pendingId);
+  // Atomic claim: a second concurrent approve of the same id gets 404.
+  const item = store.claimPending(pendingId);
   if (!item) return { status: 404, body: { error: 'pending approval not found' } };
-  store.savePending(list.filter((p) => p.id !== pendingId));
   return attemptPayment({
     agent,
     merchant,
