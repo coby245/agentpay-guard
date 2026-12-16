@@ -1,0 +1,114 @@
+{
+  "release": "6.1.0",
+  "baseCommit": "1242d5112092f6a48fefd8085100fb10fc66be3b",
+  "date": "2026-12-16",
+  "network": "Stellar testnet",
+  "simulation": {
+    "method": "register_invoice",
+    "signed": false,
+    "submitted": false,
+    "contract": "CCMHNV3TLJK6LL77VZNALOZUX637XE5RZA6PYTTT7DNSNSSC6LS57KQD",
+    "merchant": "GAWZBGUSQIBENBJSAFESBBLLI272OWDHOB3UYOD5XBFGJLIVXFO36DCM",
+    "mandate": "8760f99eb749914b9503f993ca3ae7027b775d9846906d62777714cb13a51c64",
+    "nonce": 16122026,
+    "amountStroops": 15000000,
+    "invoiceExpiry": 6276348,
+    "results": [
+      {
+        "name": "approved",
+        "hash": "ce7da7c588f92a4455617b81b2a67b2dc09c4f60fa32f764cc19aad278465dbe",
+        "ledger": 6276148,
+        "verdict": "ACCEPT"
+      },
+      {
+        "name": "only query changed",
+        "hash": "47b26d1a369a0403e7d65c578a13a2ac805a5475c73af7cfb91636d1c1c4e19f",
+        "ledger": 6276148,
+        "verdict": "MandateMismatch (#16)"
+      },
+      {
+        "name": "only SKU changed",
+        "hash": "6e6eea1dc1b7e38a9ca8dc4dec0355fc69287fb213a48bcafac0435c0b850799",
+        "ledger": 6276148,
+        "verdict": "MandateMismatch (#16)"
+      }
+    ]
+  },
+  "earlierTransactions": [
+    {
+      "hash": "c30d8d96636e5c479a036269d4b2c2ea1af23d97c98e454834231d535d724a34",
+      "successful": true,
+      "ledger": 6275846,
+      "contract": "CCMHNV3TLJK6LL77VZNALOZUX637XE5RZA6PYTTT7DNSNSSC6LS57KQD",
+      "method": "register_mandate",
+      "args": [
+        "GAWZBGUSQIBENBJSAFESBBLLI272OWDHOB3UYOD5XBFGJLIVXFO36DCM",
+        "ce7da7c588f92a4455617b81b2a67b2dc09c4f60fa32f764cc19aad278465dbe",
+        "200000000",
+        7275845,
+        "1266416051"
+      ],
+      "movements": null
+    },
+    {
+      "hash": "a6953d110a4628f352641b35d39a70f0228ef042621c31ca726751ffbb7dfef5",
+      "successful": true,
+      "ledger": 6275848,
+      "contract": "CCMHNV3TLJK6LL77VZNALOZUX637XE5RZA6PYTTT7DNSNSSC6LS57KQD",
+      "method": "register_invoice",
+      "args": [
+        "GAWZBGUSQIBENBJSAFESBBLLI272OWDHOB3UYOD5XBFGJLIVXFO36DCM",
+        "15000000",
+        "ce7da7c588f92a4455617b81b2a67b2dc09c4f60fa32f764cc19aad278465dbe",
+        6276046,
+        "78705974",
+        "8760f99eb749914b9503f993ca3ae7027b775d9846906d62777714cb13a51c64"
+      ],
+      "movements": null
+    },
+    {
+      "hash": "79f0a8ef62e948e999d03d930181983060f5127bb938df60dd21f26a7df05e21",
+      "successful": true,
+      "ledger": 6275849,
+      "contract": "CCMHNV3TLJK6LL77VZNALOZUX637XE5RZA6PYTTT7DNSNSSC6LS57KQD",
+      "method": "spend_invoice",
+      "args": [
+        "6f03f1885b11419b9260faaa468aa43c6ac50a2894fc87aabf8dfb468d16999b",
+        "GAWZBGUSQIBENBJSAFESBBLLI272OWDHOB3UYOD5XBFGJLIVXFO36DCM",
+        "15000000"
+      ],
+      "movements": [
+        {
+          "asset_type": "native",
+          "type": "transfer",
+          "from": "CCMHNV3TLJK6LL77VZNALOZUX637XE5RZA6PYTTT7DNSNSSC6LS57KQD",
+          "to": "GAWZBGUSQIBENBJSAFESBBLLI272OWDHOB3UYOD5XBFGJLIVXFO36DCM",
+          "amount": "1.5000000"
+        }
+      ]
+    },
+    {
+      "hash": "74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683",
+      "successful": true,
+      "ledger": 6274863,
+      "contract": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "method": "transfer",
+      "args": [
+        "GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ",
+        "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
+        "100000"
+      ],
+      "movements": [
+        {
+          "asset_type": "credit_alphanum4",
+          "asset_code": "USDC",
+          "asset_issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
+          "type": "transfer",
+          "from": "GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ",
+          "to": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
+          "amount": "0.0100000"
+        }
+      ]
+    }
+  ]
+}

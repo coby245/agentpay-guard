@@ -154,7 +154,7 @@ test('planTask: no budget + small price still pays; stated budget authorizes', (
 });
 
 // --- 3. .env writing preserves unknown keys and forces mode 0600 ----------
-test('writeEnvKeys preserves ISSUER_SECRET and chmods 0600', () => {
+test('writeEnvKeys preserves ISSUER_SECRET', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apg-env-'));
   const envPath = path.join(dir, '.env');
   fs.writeFileSync(envPath, '# comment\nISSUER_SECRET=keepme\nAGENT_SECRET=old\n', { mode: 0o644 });
@@ -164,7 +164,11 @@ test('writeEnvKeys preserves ISSUER_SECRET and chmods 0600', () => {
   assert.match(text, /AGENT_SECRET=new/);
   assert.match(text, /OWNER_PUBLIC=GABC/);
   assert.match(text, /# comment/);
-  assert.equal(fs.statSync(envPath).mode & 0o777, 0o600);
+  await t.test('sets POSIX mode 0600', {
+    skip: process.platform === 'win32' && 'Windows ACLs do not expose POSIX owner/group permissions',
+  }, () => {
+    assert.equal(fs.statSync(envPath).mode & 0o777, 0o600);
+  });
 });
 
 // --- 4+5. Store: fail closed, atomic reserve, single claim -----------------

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AgentPay Guard — live contract verifier (Stellar testnet)</title>
+<title>AgentPay Guard — Purchase comparison | Stellar testnet</title>
 <style>
   :root{--bg:#070b16;--panel:#0e1526;--line:#1e2a47;--text:#eaf0ff;--muted:#93a4c8;
         --accent:#7c5cff;--accent2:#2dd4bf;--ok:#34d399;--bad:#fb7185}
@@ -11,44 +11,95 @@
     background:radial-gradient(1000px 500px at 85% -10%,rgba(124,92,255,.35),transparent 60%),var(--bg)}
   header,main{max-width:980px;margin:auto;padding:28px 22px}
   h1{font-size:38px;margin:10px 0}h1 span{color:var(--accent)}
-  .badge{border:1px solid var(--line);border-radius:999px;padding:4px 11px;color:var(--accent2);
+  .badge{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 11px;color:var(--accent2);
          font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
   .sub{color:var(--muted);line-height:1.6}
-  .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+  .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px}
   .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.1em;font-weight:700}
   .big{font-size:34px;font-weight:800;margin:8px 0}
   .mono{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;word-break:break-all;color:var(--muted)}
-  .row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed var(--line)}
+  .row strong{text-align:right}.row{gap:12px;display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px dashed var(--line)}
   .bar{height:12px;background:#0a1120;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:10px 0}
   .bar>i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2))}
   button{background:linear-gradient(90deg,var(--accent),#5b8cff);color:#fff;border:none;border-radius:11px;
          padding:12px;font-weight:700;cursor:pointer;width:100%;margin-top:10px}
   button.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
-  #out{white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:#0a1120;
+  #out{overflow-wrap:anywhere;white-space:pre-wrap;font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:#0a1120;
        border:1px solid var(--line);border-radius:12px;padding:14px;min-height:70px}
   a{color:#a5b4fc}.live{color:var(--ok);font-weight:800}
   .rail{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
   .rail span{border:1px solid var(--line);background:rgba(45,212,191,.07);border-radius:999px;
     padding:5px 12px;font-size:12.5px;font-weight:700}
   .rail span b{color:var(--accent2)}
-</style>
-</head>
+body{background:#0a1014;color:#f1f5f4;font:16px/1.5 "Segoe UI",sans-serif;--muted:#a5b7bf;--accent2:#65f1be;--panel:#111c22;--line:#293940}
+header,main{max-width:1120px;padding:0 28px}header,.brand,.hero,.actions,.evidence,.navlinks{display:flex;align-items:center;gap:18px}
+header,.hero,.evidence{justify-content:space-between}header{height:76px;border-bottom:1px solid var(--line)}
+.brand{gap:10px;font-weight:700;font-size:21px;letter-spacing:-.7px}
+a{color:#8fe5c8;text-decoration-thickness:1px;text-underline-offset:4px}
+.navlinks a{font-size:14px;color:#d6e2e7;text-decoration:none}a:hover{text-decoration:underline}
+.tag,.eyebrow,small,.thead{font:600 12px/1.5 Consolas,monospace;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
+.eyebrow,.tag{color:var(--accent2)}.tag{border:1px solid #305449;padding:6px 12px;border-radius:30px}
+.hero{padding:40px 0 32px;gap:30px}h1{font-size:clamp(34px,4.1vw,56px);line-height:1.08;letter-spacing:-.052em;margin:12px 0 16px}h1 span{color:var(--accent2)}
+.hero p{margin:0;color:#bdcbd0;max-width:590px;font-size:17px}.actions{margin-top:24px;flex-wrap:wrap}
+button{background:#65f1be;color:#082d25;cursor:pointer;font-size:15px;font-weight:700}button:hover{filter:brightness(1.09)}button.ghost{color:#e0f1f5}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #eeba63;outline-offset:4px}
+#run{display:flex;align-items:center;gap:16px;width:auto;font-size:16px;margin:0;padding:14px 22px}
+#run:disabled{opacity:.72;cursor:wait}.hint{font-size:14px;color:var(--muted)}
+.ticket{flex:0 0 300px;transform:rotate(3deg);background:#d5f5e6;color:#103932;border-radius:12px;padding:22px 24px;box-shadow:8px 10px 0 #26483f;position:relative;margin-right:14px}
+.ticket small{color:#265c4b}.ticket b{display:block;font-size:23px;letter-spacing:-.6px;margin:10px 0 2px}
+.ticket code{font-size:14px}.tear{border-top:2px dashed #8ebfab;margin:18px 0 12px}.ticket:before,.ticket:after{content:"";position:absolute;bottom:68px;width:18px;height:18px;border-radius:50%;background:#0a1014;left:-9px}.ticket:after{left:auto;right:-9px}
+.price{display:flex;justify-content:space-between;align-items:center;font:bold 22px Consolas,monospace}.barcode{width:98px;height:34px;background:repeating-linear-gradient(90deg,#153c31 0 3px,transparent 3px 7px,#153c31 7px 9px,transparent 9px 11px,#153c31 11px 12px,transparent 12px 16px)}
+.board{border:1px solid #34454d;background:var(--panel);border-radius:16px;overflow:hidden}
+.cellrow{display:grid;grid-template-columns:1.12fr 1.6fr .83fr 1.05fr;align-items:center;gap:14px;padding:16px 22px;border-top:1px solid var(--line);min-width:0}
+.cellrow code,.hash{font:14px Consolas,monospace;overflow-wrap:anywhere}.cellrow .hash{color:#b4c8d2}
+.thead{border:none;background:#19262d;padding-block:12px}
+mark{color:#ffce8b;background:#513720;border-radius:4px;padding:1px 3px}
+.verdict{color:#adbdc4;justify-self:start;font-size:14px;font-weight:600}.yes,.no,.other{padding:4px 10px;border-radius:8px}
+.yes{color:#6af0b9;background:#123f32}.no{color:#ffac99;background:#472b2b}.other{color:#ffdb89;background:#403720}
+#summary{font-size:15px;color:#d0e1e5;padding:15px 22px;border-top:1px solid #34454d;background:#0e181e;overflow-wrap:anywhere}
+details{border-bottom:1px solid var(--line);padding:17px 0}summary{cursor:pointer;font-weight:600}details[open]>summary{margin-bottom:16px}
+.evidence{margin-top:16px;flex-wrap:wrap;font-size:14px;gap:10px}.evidence a{white-space:nowrap}pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:14px;color:#b9e5d8}
+main{padding-bottom:60px}#legacy .grid{margin:15px 0}.rail{margin:12px 0}.row strong{overflow-wrap:anywhere}.row>*{min-width:0}
+.mobileOrder{display:none}@media(max-width:900px){.mobileOrder{display:block;color:#65f1be;font-size:14px;margin-top:9px;font-weight:600}.ticket{display:none}.hero{padding:26px 0}.hero p{max-width:680px}.cellrow{padding:14px;gap:10px}.cellrow code{font-size:13px}}
+@media(max-width:710px){header,main{padding-inline:16px}header{height:60px}.brand{font-size:18px}.navlinks a{display:none}.tag{font-size:10px;letter-spacing:.6px}
+ h1{font-size:clamp(23px,7.3vw,34px)}.hero p{font-size:15px}.eyebrow{font-size:11px}.actions{gap:10px;margin-top:16px}#run{justify-content:center;width:100%}.hint{font-size:13px}.thead{display:none}.cellrow:not(.thead){grid-template-columns:1fr auto;gap:5px 8px;font-size:15px}.cellrow code{grid-column:1/-1;grid-row:2}.verdict{grid-row:1;grid-column:2}.hash{grid-row:3;grid-column:1/-1;font-size:12px}.hash:before{content:'Hash   '}.yes,.no,.other{font-size:12px;padding:3px 6px}#summary{padding:13px;font-size:14px}.evidence{justify-content:flex-start;column-gap:18px}.card{padding:14px}main{padding-bottom:36px}}
+</style></head>
 <body>
 <header>
-  <span class="badge">Live contract verifier · Stellar testnet · read-only</span>
-  <h1>AgentPay <span>Guard</span></h1>
-  <p class="sub">An on-chain purchase mandate for AI agents: invoice-only vault, buyer-mandated purpose. This verifier page reads the deployed Soroban vault
-  <strong>directly from Soroban RPC in your browser</strong> — no server, no keys. Simulation buttons run
-  <strong>simulation only</strong> (nothing is signed or submitted) so you can watch the contract
-  accept or reject exactly as it would on-chain. Full agent demo: clone the
-  <a href="https://github.com/coby245/agentpay-guard">repo</a> and run <code>npm start</code>.</p>
-  <div class="rail"><span><b>TESTNET</b> verified</span><span>Contract <b>v4</b></span>
-  <span>Caps <b>10 / 25 XLM</b></span><span>Merchant sub-cap <b>5 XLM/day</b></span>
-  <span><b>Invoice-only</b> · buyer mandate</span><span id="railRefresh">reading chain…</span>
-  <span><a target="_blank" href="https://stellar.expert/explorer/testnet/contract/CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ">Explorer ↗</a></span></div>
+<div class="brand"><svg width="30" height="34" viewBox="0 0 30 34" aria-hidden="true"><path d="M15 1L29 6V16Q29 26 15 33Q1 26 1 16V6Z" fill="#65f1be"/><path d="M8 16l5 5 9-11" stroke="#0a231c" fill="none" stroke-width="3.5"/></svg>AgentPay Guard</div>
+<div class="navlinks"><a href="https://github.com/coby245/agentpay-guard">GitHub ↗</a><span class="tag">Stellar testnet</span></div>
 </header>
 <main>
+<section class="hero">
+<div><div class="eyebrow">Invoice simulator &nbsp; / &nbsp; Commitment v2</div>
+<h1>Same merchant. Same price.<br>Wrong invoice hash. <span>Blocked.</span></h1>
+<p>A buyer approved a market signal. Can an AI agent switch products for the same 1.5 XLM? The vault checks the submitted hash, not delivery.</p>
+<div class="mobileOrder">Buyer approved · Market signal · 1.5 XLM</div><div class="actions"><button id="run">Run comparison <span aria-hidden="true">→</span></button><span class="hint">Simulation only · No funds move</span></div>
+</div>
+<aside class="ticket" aria-label="Approved purchase"><small>Buyer approved &nbsp; ✓</small><b>Market signal</b><code>premium-market-signal</code><div class="tear"></div><div class="price">1.5 XLM<div aria-hidden="true" class="barcode"></div></div></aside>
+</section>
+<section class="board" aria-label="Invoice comparison">
+<div class="cellrow thead"><span>Invoice</span><span>Purchase details</span><span>Hash</span><span>RPC simulation</span></div>
+<div class="cellrow"><strong>Original order</strong><code>premium-market-signal</code><span class="hash">…</span><span class="verdict">Not run</span></div>
+<div class="cellrow"><strong>Query changed</strong><code>Same product <mark>?tier=pro</mark></code><span class="hash">…</span><span class="verdict">Not run</span></div>
+<div class="cellrow"><strong>Product changed</strong><code>premium-market-signal<mark>-pro</mark></code><span class="hash">…</span><span class="verdict">Not run</span></div>
+<div id="summary" role="status" aria-live="polite">Run to simulate invoice registration on Stellar. No payment will be sent.</div>
+</section>
+<div class="evidence"><small>Earlier testnet purchase · 16 Dec 2026</small>
+<a href="https://stellar.expert/explorer/testnet/tx/c30d8d96636e5c479a036269d4b2c2ea1af23d97c98e454834231d535d724a34">Buyer mandate ↗</a>
+<a href="https://stellar.expert/explorer/testnet/tx/a6953d110a4628f352641b35d39a70f0228ef042621c31ca726751ffbb7dfef5">Invoice ↗</a>
+<a href="https://stellar.expert/explorer/testnet/tx/79f0a8ef62e948e999d03d930181983060f5127bb938df60dd21f26a7df05e21">Payment · 1.5 XLM ↗</a></div>
+<details><summary>How the buyer's approval is checked</summary>
+<p>The buyer registered a purchase hash with a 20 XLM cumulative budget. The application checks the 3 XLM price bound in the purchase descriptor. Each invoice here costs 1.5 XLM. The merchant and invoice expiry stay fixed. The original query is empty.</p>
+<p>The browser sends three precomputed hashes to the vault in separate simulations. The contract compares hashes. It cannot inspect a web request or verify what the merchant delivers. To recompute all three hashes with the SDK, run <code>npm ci</code> then <code>npm run compare</code> in the v6.1 checkout.</p>
+<pre id="trace">Loading purchase details…</pre>
+<p>Testnet records may expire or be reset. If the comparison is unavailable, the recorded links above refer to the earlier successful purchase. A fresh <code>npm run judge</code> uses a new testnet vault and submits testnet transactions.</p>
+<a href="https://github.com/coby245/agentpay-guard">View source on GitHub ↗</a></details>
+<details id="legacy"><summary>More tests · Direct spending and replay on the earlier v1 mandate</summary>
+<p class="sub">Separate reference vault · v4 contract · v1 purchase commitment. The comparison above uses a different vault and a v2 commitment.</p>
+<div class="rail"><span id="railRefresh">Reading chain…</span><span><a href="https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2">Paid invoice · 0.5 XLM ↗</a></span></div>
+
   <div class="grid">
     <section class="card">
       <div class="label"><span class="live">● Live</span> vault balance</div>
@@ -67,7 +118,7 @@
       <div class="label">Simulate contract rejects (no signing)</div>
       <p class="sub">Simulation asks the contract itself. Rejections below are the contract's
       real error codes, evaluated against live state.</p>
-      <button onclick="sim(2,MERCHANT,'direct spend() 2 XLM — the v3 bypass')">Simulate direct spend() → expect InvoiceOnlyMode</button>
+      <button onclick="sim(2,MERCHANT,'direct spend() 2 XLM — the reference vault')">Simulate direct spend() → expect InvoiceOnlyMode</button>
       <button class="ghost" onclick="simReplay()">Simulate replay of paid mandate invoice → expect InvoiceAlreadyUsed</button>
       <button class="ghost" onclick="sim(1,STRANGER,'direct spend() 1 XLM to stranger')">Simulate stranger spend() → expect InvoiceOnlyMode</button>
       <div id="out" style="margin-top:14px">Loading live contract state…</div>
@@ -75,7 +126,7 @@
   </div>
   <p class="sub" style="margin-top:20px">Contract, agent and merchant addresses are public testnet
   addresses from <code>deployment.json</code>. Testnet funds have no value.</p>
-</main>
+</details></main>
 <!-- stellar-sdk.min.js: verbatim copy of @stellar/stellar-sdk 14.6.1 dist bundle
      (node_modules/@stellar/stellar-sdk/dist/stellar-sdk.min.js, sha256
      e229641df467f85c259a670224d77f99e48fd19aaa0f334ea1245b6b0be3b74b;
@@ -87,8 +138,8 @@ const CONTRACT_ID = 'CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ'; 
 const AGENT = 'GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ';
 const MERCHANT = 'GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q';
 const STRANGER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
-const MANDATE_ID = '05a64fb2baa7d0a8e797d63ef71284b7684a716c2a6a776e71959201412775ab';
-const PAID_INVOICE_ID = '58a6f370161e75a2fd117a6ba2ef9baecd60b9ae3da1e5bf49e5946e221dfb17'; // already paid on-chain; replay must reject
+const MANDATE_ID = 'a0a8a6636d77cc90313777c8a2529275d28197498a14ff389bef90ff2e531c6c';
+const PAID_INVOICE_ID = 'a4253efd75defae32b582f8b94754334bb24de011d2fed8552b9d6c2ca8b9d61'; // already paid on-chain; replay must reject
 const hexBytes = h => Uint8Array.from(h.match(/../g).map(x => parseInt(x, 16)));
 const ERRORS = {1:'AlreadyInitialized',2:'NotInitialized',3:'Paused',4:'InvalidAmount',
   5:'MerchantNotAllowed',6:'PerTxCapExceeded',7:'DailyCapExceeded',8:'InsufficientBalance',9:'MerchantCapExceeded',10:'InvoiceAlreadyUsed',11:'InvoiceExpired',12:'InvoiceMismatch',13:'InvoiceAlreadyRegistered',14:'InvoiceNotFound',15:'MandateNotFound',16:'MandateMismatch',17:'MandateExpired',18:'MandateExceeded',19:'MandateRevoked',20:'MandateAlreadyRegistered',21:'InvoiceOnlyMode'};
@@ -106,6 +157,10 @@ async function simulate(op) {
   return rpc.simulateTransaction(tx);
 }
 async function load() {
+  $('railRefresh').textContent = 'reading chain…';
+  for (const id of ['balance','remaining','caps','paused','invoiceOnly','mandate','subcap']) $(id).textContent = '…';
+  $('bar').style.width = '0%';
+  $('out').textContent = 'Reading vault state…';
   try {
     const c = new StellarSdk.Contract(CONTRACT_ID);
     const sim = await simulate(c.call('get_state'));
@@ -127,16 +182,16 @@ async function load() {
       const cap = await simulate(c.call('get_merchant_cap', arg));
       const spent = await simulate(c.call('get_merchant_spent_today', arg));
       $('subcap').textContent = StellarSdk.rpc.Api.isSimulationError(cap)
-        ? 'contract v1'
+        ? 'unavailable'
         : fromStroops(StellarSdk.scValToNative(spent.result.retval)) + ' / '
           + fromStroops(StellarSdk.scValToNative(cap.result.retval)) + ' XLM today';
     } catch { $('subcap').textContent = '—'; }
     try { const ll = await rpc.getLatestLedger();
       $('railRefresh').innerHTML = 'ledger <b>' + ll.sequence + '</b> · refreshed ' + new Date().toLocaleTimeString();
-    } catch {}
+    } catch { $('railRefresh').textContent = 'ledger unavailable'; }
     $('out').textContent = 'Live state read from Soroban RPC at ' + new Date().toLocaleTimeString()
       + '\nowner ' + s.owner + '\nagent ' + s.agent + '\ntoken ' + s.token;
-  } catch (e) { $('out').textContent = 'RPC read failed: ' + e.message; }
+  } catch (e) { $('railRefresh').textContent = 'read failed'; $('out').textContent = 'RPC read failed: ' + e.message; }
 }
 async function sim(amountXLM, dest, label) {
   $('out').textContent = 'Simulating: ' + label + ' …';
@@ -166,7 +221,7 @@ async function simReplay() {
     const op = c.call('spend_invoice',
       StellarSdk.nativeToScVal(hexBytes(PAID_INVOICE_ID), { type: 'bytes' }),
       StellarSdk.nativeToScVal(MERCHANT, { type: 'address' }),
-      StellarSdk.nativeToScVal(BigInt(15000000), { type: 'i128' }));
+      StellarSdk.nativeToScVal(BigInt(5000000), { type: 'i128' }));
     const r = await simulate(op);
     if (StellarSdk.rpc.Api.isSimulationError(r)) {
       const m = JSON.stringify(r.error || '').match(/Error\(Contract, #(\d+)\)/);
@@ -178,7 +233,81 @@ async function simReplay() {
     }
   } catch (e) { $('out').textContent = 'Simulation failed: ' + e.message; }
 }
-load();
+$('legacy').addEventListener('toggle', () => {
+  if ($('legacy').open && !$('legacy').dataset.loaded) {
+    $('legacy').dataset.loaded = 'yes';
+    load();
+  }
+});
 </script>
+<script>
+(() => {
+  const button = $('run');
+  const fields = [...document.querySelectorAll('.verdict')];
+  const hashes = [...document.querySelectorAll('.hash')];
+  let module;
+  function show(rows = []) {
+    $('trace').textContent = [
+      'Vault     ' + module.contractId,
+      'Mandate   ' + module.mandateId,
+      'Merchant  ' + module.merchant,
+      'GET       http://127.0.0.1:4020/api/merchant/data',
+      ...module.cases.map(({hash}, i) => {
+        const r = rows[i];
+        hashes[i].textContent = hash.slice(0,10) + '…';
+        const step = ['Original','Query only','SKU only'][i];
+        return '\n' + step + '  ' + hash + (r ? '\n' + (r.verdict || 'Inconclusive') +
+          ' · Ledger ' + (r.ledger || 'unknown') + (r.detail ? ' · ' + r.detail : '') : '');
+      })
+    ].join('\n');
+  }
+  async function init() {
+    module = await import('./compare.mjs');
+    show();
+  }
+  init().catch(() => {
+    $('summary').textContent = 'Comparison unavailable. Start npm run live in the v6.1 checkout and refresh.';
+    $('trace').textContent = 'Could not load the comparison module.';
+  });
+  button.onclick = async () => {
+    button.disabled = true;
+    const status = $('summary');
+    status.textContent = 'Requesting three simulations from Stellar testnet…';
+    fields.forEach(el => { el.className = 'verdict'; el.textContent = 'Checking…'; });
+    let timer;
+    try {
+      if (!module) await init();
+      show();
+      const rows = await Promise.race([module.runComparison(window.StellarSdk),
+        new Promise((_,reject) => { timer = setTimeout(() => reject(new Error('Timeout')), 30000); })]);
+      rows.forEach((r,i) => {
+        const ok = r.verdict === 'ACCEPT' && r.ledger;
+        const denied = r.verdict === 'MandateMismatch (#16)' && r.ledger;
+        fields[i].textContent = ok ? '✓ Accepted' : denied ? '× Blocked · #16' : 'Inconclusive';
+        fields[i].classList.add(ok ? 'yes' : denied ? 'no' : 'other');
+
+      });
+      show(rows);
+      const ledgers = [...new Set(rows.map(r => r.ledger).filter(Boolean))];
+      const stamp = ledgers.length ? ' · Ledger' + (ledgers.length > 1 ? 's ' : ' ') + ledgers.join(', ') : '';
+      const messages = {
+        MATCH: 'Only the original matched. Changing the options or product changed the approved hash.',
+        SPLIT_LEDGER: 'Only the original matched, across different ledgers. Run again for a single-ledger comparison.',
+        INCONCLUSIVE: 'Incomplete simulation. Check the details below or try again.',
+        UNEXPECTED: 'Unexpected result. Check each verdict in the details below.'
+      };
+      status.textContent = messages[module.comparisonStatus(rows)] + stamp;
+    } catch {
+      fields.forEach(el => {el.textContent = 'Inconclusive';el.className = 'verdict other';});
+      status.textContent = 'Unable to reach a verdict. Check the testnet connection and try again. No payment was sent.';
+    } finally {
+      clearTimeout(timer);
+      button.disabled = false;
+    }
+  };
+})();
+</script>
+
+
 </body>
 </html>

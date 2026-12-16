@@ -132,3 +132,15 @@ the first prototype, contract, dashboard and videos were all created on
   reconciliation releasing expired unconfirmed reservations, audit
   lockfile against a second process.
 - Tests: 61 JS + 13 x402 + 20 contract.
+
+## 2026-12-16 · v6.1 comparison
+
+- Browser and CLI simulate three invoice registrations with one approved
+  purchase, one query change and one SKU change. All three use 1.5 XLM.
+  The browser supplies fixed hashes. The CLI recomputes them with the SDK.
+- [Public evidence](docs/evidence-v61.json) contains unsigned results from
+  ledger 6276148 plus earlier successful testnet transactions. Only the
+  historical invoice payment moved 1.5 XLM. A separate x402 payer transferred
+  0.01 testnet USDC. No contract changes or new x402 settlement in this update.
+- [Pilot protocol](docs/pilot.md) awaits external participants. Local QA used
+  automated browser tests. The published CI badges describe the remote branch.

@@ -5,3 +5,7 @@ data/
 *.log
 contracts/target/
 target/
+judge-evidence.json
+policy-audit.jsonl
+contracts/allowance-guard/test_snapshots/
+/AgentPay-Guard-v6.1.html

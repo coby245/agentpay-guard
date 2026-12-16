@@ -1,6 +1,6 @@
 {
   "name": "agentpay-guard",
-  "version": "6.0.0",
+  "version": "6.1.0",
   "description": "On-chain purchase mandate for AI agents: canonical purchase commitment, invoice-only Soroban vault, buyer mandate, caps and per-merchant sub-caps",
   "type": "module",
   "license": "MIT",
@@ -13,7 +13,8 @@
     "test:contract": "cd contracts && cargo test",
     "deploy:token-vault": "node scripts/deploy-token-vault.mjs",
     "deploy:usdc-vault": "node scripts/deploy-usdc-vault.mjs",
-    "live": "python3 -m http.server 4021 --directory public-live",
+    "live": "node scripts/serve-live.mjs",
+    "compare": "node scripts/compare.mjs",
     "extend-ttl": "node scripts/extend-ttl.mjs",
     "demo:mandate": "node scripts/demo-mandate.mjs",
     "judge": "node scripts/judge.mjs",
