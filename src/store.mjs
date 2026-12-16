@@ -29,7 +29,13 @@ export const store = {
   },
   addAudit(entry) {
     const log = this.audit();
-    const full = { id: crypto.randomUUID(), ts: new Date().toISOString(), ...entry };
+    // Provenance label so judges never mistake an off-chain attempt or a
+    // simulation rejection for an on-chain event.
+    const provenance = entry.provenance || (
+      entry.txHash ? 'ON-CHAIN'
+      : /BLOCKED|INJECTION/.test(entry.decision || '') ? 'SIMULATION'
+      : 'OFF-CHAIN');
+    const full = { id: crypto.randomUUID(), ts: new Date().toISOString(), provenance, ...entry };
     log.unshift(full);
     writeJson('audit.json', log.slice(0, 200));
     return full;

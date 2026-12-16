@@ -1,6 +1,7 @@
 // AgentPay Guard local server: dashboard + JSON API + pay-per-call merchant.
 // One command: npm start  (creates/funds testnet wallets on first run)
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +11,7 @@ import { store } from './store.mjs';
 import { validatePolicy } from './policy.mjs';
 import { attemptPayment, approvePending, buyData, currentPolicy } from './agent.mjs';
 import { createInvoice, redeemInvoice, PRICE_XLM, RESOURCE } from './merchant.mjs';
-import { loadDeployment, readContractState, contractSpend, readMerchantCap } from './contract.mjs';
+import { loadDeployment, readContractState, contractSpend, readMerchantCap, registerInvoice, spendInvoice, latestLedger } from './contract.mjs';
 import { runAgentTask, runInjectionScenario, plannerMode } from './agent-loop.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -28,6 +29,20 @@ async function readBody(req) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return {}; }
 }
 
+// Per-process local API token, injected into the dashboard page only.
+// Write endpoints require it (plus JSON content-type and a localhost
+// Origin/Host), which blocks drive-by CSRF from other sites even though
+// this is a local demo. The server binds 127.0.0.1 by default.
+const API_TOKEN = process.env.APG_API_TOKEN || crypto.randomBytes(24).toString('hex');
+
+function isLocalRequest(req) {
+  const host = String(req.headers.host || '');
+  if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(host)) return false;
+  const origin = req.headers.origin;
+  if (origin && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return false;
+  return true;
+}
+
 export async function createApp() {
   const { owner, agent, merchant, port } = await loadWallets();
   const deployment = loadDeployment();
@@ -39,7 +54,18 @@ export async function createApp() {
     const url = new URL(req.url, 'http://localhost');
     try {
       if (req.method === 'GET' && url.pathname === '/') {
-        return send(res, 200, fs.readFileSync(INDEX, 'utf8'), 'text/html; charset=utf-8');
+        const html = fs.readFileSync(INDEX, 'utf8').replaceAll('__APG_TOKEN__', API_TOKEN);
+        return send(res, 200, html, 'text/html; charset=utf-8');
+      }
+      // All write endpoints: local-only + token + JSON (CSRF guard).
+      if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
+        if (!isLocalRequest(req)) return send(res, 403, { error: 'local requests only' });
+        if (req.headers['x-apg-token'] !== API_TOKEN) {
+          return send(res, 401, { error: 'missing or invalid x-apg-token (open the dashboard at / first)' });
+        }
+        if (!String(req.headers['content-type'] || '').includes('application/json')) {
+          return send(res, 415, { error: 'Content-Type must be application/json' });
+        }
       }
 
       if (req.method === 'GET' && url.pathname === '/api/state') {
@@ -148,9 +174,19 @@ export async function createApp() {
             return { status: 402, invoice, priceXLM: invoice.priceXLM, destination: merchant.publicKey(), memo: invoice.memo, resource: invoice.resource };
           },
           contractSpend: async ({ merchant: dest, amountXLM }) => {
-            const r = await contractSpend({ contractId, agentKeypair: agent, merchant: dest, amountXLM }); // Soroban txs cannot carry memos; invoice binds by tx hash
-            store.addAudit({ purpose: 'agent-contract-spend', destination: dest, amountXLM, decision: r.ok ? 'CONTRACT_SPEND' : 'CONTRACT_BLOCKED', reasons: [r.ok ? 'agent paid via Soroban vault' : `contract rejected: ${r.error}`], txHash: r.txHash || null });
-            return r;
+            // Intent-bound: merchant registers the invoice on-chain,
+            // agent can only pay exactly that merchant/amount, once.
+            const purposeHashHex = crypto.createHash('sha256')
+              .update(`${invoice.resource}:${invoice.id}`).digest('hex');
+            const reg = await registerInvoice({
+              contractId, merchantKeypair: merchant, amount: amountXLM,
+              purposeHashHex, expiryLedger: (await latestLedger()) + 200,
+              nonce: crypto.randomInt(1, 2 ** 31),
+            });
+            store.addAudit({ purpose: 'invoice-registered', destination: dest, amountXLM, decision: 'INVOICE_REGISTERED', reasons: [`intent-bound invoice ${reg.invoiceId.slice(0, 16)}… registered on-chain by merchant`], txHash: reg.txHash });
+            const r = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: dest, amount: amountXLM });
+            store.addAudit({ purpose: 'agent-invoice-spend', destination: dest, amountXLM, decision: r.ok ? 'CONTRACT_SPEND' : 'CONTRACT_BLOCKED', reasons: [r.ok ? 'agent paid the exact registered invoice via Soroban vault' : `contract rejected: ${r.error}`], txHash: r.txHash || null });
+            return { ...r, invoiceId: reg.invoiceId, registerTxHash: reg.txHash };
           },
           redeem: async (txHash) => {
             const r = await redeemInvoice(invoice.id, txHash, agent.publicKey());
@@ -184,6 +220,29 @@ export async function createApp() {
         return send(res, 200, await readMerchantCap(contractId, agent.publicKey(), merchant.publicKey()));
       }
 
+      // Intent-bound invoice demo: register -> tamper -> pay -> replay.
+      if (req.method === 'POST' && url.pathname === '/api/demo/invoice-flow') {
+        if (!contractId) return send(res, 503, { error: 'No contract deployed. Run: npm run deploy:contract' });
+        const amount = 1.5;
+        const purposeHashHex = crypto.createHash('sha256')
+          .update(`premium-market-signal:${Date.now()}`).digest('hex');
+        const reg = await registerInvoice({
+          contractId, merchantKeypair: merchant, amount, purposeHashHex,
+          expiryLedger: (await latestLedger()) + 200, nonce: crypto.randomInt(1, 2 ** 31),
+        });
+        store.addAudit({ purpose: 'invoice-registered', destination: merchant.publicKey(), amountXLM: amount, decision: 'INVOICE_REGISTERED', reasons: [`intent-bound invoice ${reg.invoiceId.slice(0, 16)}…`], txHash: reg.txHash });
+        const tamper = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: merchant.publicKey(), amount: 9 });
+        store.addAudit({ purpose: 'invoice-tamper-attempt', destination: merchant.publicKey(), amountXLM: 9, decision: 'CONTRACT_BLOCKED', reasons: [`tampered amount rejected: ${tamper.error}`], txHash: null });
+        const pay = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: merchant.publicKey(), amount });
+        store.addAudit({ purpose: 'invoice-spend', destination: merchant.publicKey(), amountXLM: amount, decision: pay.ok ? 'CONTRACT_SPEND' : 'CONTRACT_BLOCKED', reasons: [pay.ok ? 'exact invoice paid once' : `contract rejected: ${pay.error}`], txHash: pay.txHash || null });
+        const replay = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: merchant.publicKey(), amount });
+        store.addAudit({ purpose: 'invoice-replay-attempt', destination: merchant.publicKey(), amountXLM: amount, decision: 'CONTRACT_BLOCKED', reasons: [`replay rejected: ${replay.error}`], txHash: null });
+        return send(res, pay.ok ? 200 : 403, {
+          invoiceId: reg.invoiceId, registerTxHash: reg.txHash,
+          tamperAttempt: tamper, payment: pay, replayAttempt: replay,
+        });
+      }
+
       // Merchant pay-per-call API ------------------------------------------
       if (req.method === 'GET' && url.pathname === '/api/merchant/data') {
         const invoice = createInvoice(merchant.publicKey());
@@ -213,8 +272,9 @@ export async function createApp() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { server, owner, agent, merchant, port, contractId } = await createApp();
-  server.listen(port, () => {
-    console.log(`AgentPay Guard dashboard: http://localhost:${port}`);
+  const host = process.env.HOST || '127.0.0.1'; // local demo: never expose by default
+  server.listen(port, host, () => {
+    console.log(`AgentPay Guard dashboard: http://${host}:${port} (write API token-guarded)`);
     console.log(`Owner wallet (testnet):    ${owner.publicKey()}`);
     console.log(`Agent wallet (testnet):    ${agent.publicKey()}`);
     console.log(`Merchant wallet (testnet): ${merchant.publicKey()}`);

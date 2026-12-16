@@ -1,5 +1,5 @@
 // Agent loop: natural-language task -> plan -> decide -> pay via the Soroban
-// allowance-guard contract -> redeem data -> report, with a reasoning trace.
+// allowance-guard contract -> redeem data -> report, with a decision trace.
 //
 // Design split:
 //   * Pure planner (parseTask / planTask / detectInjection): no I/O, fully
