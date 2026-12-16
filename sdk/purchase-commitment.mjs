@@ -1,52 +1,154 @@
-// Canonical purchase commitment (v1) — the value stored on-chain as a
+// Canonical purchase commitment — the value stored on-chain as a
 // mandate's `purpose_hash`.
 //
 // A bare label hash (sha256("premium-market-signal")) binds nothing: the
 // same string could be replayed for a different endpoint, SKU, asset or
 // price. This module canonicalizes the *whole purchase* the buyer
 // authorized — network, asset, merchant, HTTP method, canonical origin,
-// path, SKU / request-body hash, per-purchase amount bound and mandate
-// expiry — into one domain-separated, versioned, length-prefixed byte
-// string, then sha256s it. The result is what register_mandate stores;
+// path, canonical query string (v2), SKU / request-body hash,
+// per-purchase amount bound and mandate expiry — into one
+// domain-separated, versioned, length-prefixed byte string, then
+// sha256s it. The result is what register_mandate stores;
 // register_invoice must present the identical hash or the contract
-// rejects with MandateMismatch. Changing any field (endpoint, SKU,
-// asset, merchant, bound, expiry…) changes the hash.
+// rejects with MandateMismatch. Changing any field (endpoint, query,
+// SKU, asset, merchant, bound, expiry…) changes the hash.
+//
+// Versions:
+//   v1 — original field set, no query. Kept readable forever: a
+//        descriptor with no `version` and no `query` field hashes as v1,
+//        so mandates already registered on-chain (deployment*.json)
+//        still verify byte-for-byte.
+//   v2 — adds the canonical `query` field after `path`. New mandates
+//        (premiumSignalCommitment, judge bootstrap) are v2. A v1
+//        descriptor can never collide with a v2 one: the version line
+//        differs and v2 carries an extra length-prefixed field.
 //
 // Spec: docs/purchase-commitment.md. No dependencies, no keys.
 import crypto from 'node:crypto';
 
 export const COMMITMENT_DOMAIN = 'agentpay-guard/purchase-commitment';
-export const COMMITMENT_VERSION = 1;
+export const COMMITMENT_VERSION = 2; // version new mandates are issued at
+export const SUPPORTED_COMMITMENT_VERSIONS = [1, 2];
 
-// Fixed field order. Serialization: for each field, `name=<byteLen>:<value>\n`
-// preceded by domain + version lines. Length-prefixing makes field
-// boundaries unambiguous (no concatenation attacks between fields).
-const FIELDS = [
+const FIELDS_V1 = [
   'network', 'asset', 'merchant', 'method', 'origin', 'path',
   'sku', 'bodyHash', 'amountBoundStroops', 'expiryLedger',
 ];
+const FIELDS_V2 = [
+  'network', 'asset', 'merchant', 'method', 'origin', 'path', 'query',
+  'sku', 'bodyHash', 'amountBoundStroops', 'expiryLedger',
+];
+const FIELDS_BY_VERSION = { 1: FIELDS_V1, 2: FIELDS_V2 };
+
+// --- canonical query string (v2) ----------------------------------------
+// Rules (docs/purchase-commitment.md):
+//   * input: raw string (leading '?' optional), URLSearchParams, array of
+//     [key, value] pairs, or a plain object (values may be arrays).
+//   * pairs split on '&'; empty segments dropped; segment without '='
+//     means value ''.
+//   * keys/values percent-decoded ('+' = space, form-urlencoded) then
+//     re-encoded encodeURIComponent-style (space -> %20, never '+'), so
+//     '?a=%20b', '?a=+b', '?a= b' canonicalize identically while a
+//     literal '+' ('%2B') stays distinct.
+//   * stable sort by decoded key: duplicate keys keep original relative
+//     order, so '?a=1&a=2' != '?a=2&a=1' but '?b=2&a=1' == '?a=1&b=2'.
+//   * empty / missing query canonicalizes to ''.
+function decodeComponent(s) {
+  try {
+    return decodeURIComponent(String(s).replace(/\+/g, ' '));
+  } catch {
+    throw new TypeError(`purchase commitment: malformed percent-encoding in query component "${s}"`);
+  }
+}
+
+export function canonicalizeQuery(query) {
+  if (query == null || query === '') return '';
+  let pairs;
+  if (typeof query === 'string') {
+    const raw = query.startsWith('?') ? query.slice(1) : query;
+    if (raw.includes('#')) {
+      throw new TypeError('purchase commitment: query must not contain a fragment (#)');
+    }
+    if (raw === '') return '';
+    pairs = raw.split('&').filter((seg) => seg !== '').map((seg) => {
+      const eq = seg.indexOf('=');
+      return eq === -1
+        ? [decodeComponent(seg), '']
+        : [decodeComponent(seg.slice(0, eq)), decodeComponent(seg.slice(eq + 1))];
+    });
+  } else if (query instanceof URLSearchParams) {
+    pairs = [...query.entries()];
+  } else if (Array.isArray(query)) {
+    pairs = query.map((p) => {
+      if (!Array.isArray(p) || p.length !== 2) {
+        throw new TypeError('purchase commitment: query pairs must be [key, value] arrays');
+      }
+      return [String(p[0]), String(p[1])];
+    });
+  } else if (typeof query === 'object') {
+    pairs = [];
+    for (const [k, v] of Object.entries(query)) {
+      if (Array.isArray(v)) for (const item of v) pairs.push([k, String(item)]);
+      else pairs.push([k, String(v)]);
+    }
+  } else {
+    throw new TypeError('purchase commitment: query must be a string, URLSearchParams, pair array or object');
+  }
+  const sorted = pairs
+    .map((pair, i) => [pair, i])
+    .sort((a, b) => (a[0][0] < b[0][0] ? -1 : a[0][0] > b[0][0] ? 1 : a[1] - b[1]))
+    .map(([pair]) => pair);
+  return sorted
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+    .join('&');
+}
+
+function descriptorVersion(d) {
+  if (d.version != null) {
+    const v = Number(d.version);
+    if (!SUPPORTED_COMMITMENT_VERSIONS.includes(v)) {
+      throw new TypeError(`purchase commitment: unsupported version "${d.version}"`);
+    }
+    return v;
+  }
+  // Backward compat: pre-v2 descriptors carry neither version nor query
+  // and must keep hashing exactly as the mandates registered on-chain.
+  return d.query !== undefined ? 2 : 1;
+}
 
 function normalize(descriptor = {}) {
   const d = { ...descriptor };
-  // Convenience: accept a raw request body instead of its hash.
+  const version = descriptorVersion(d);
   if (d.body != null && !d.bodyHash) {
     d.bodyHash = crypto.createHash('sha256').update(String(d.body)).digest('hex');
   }
   delete d.body;
-  const out = {};
-  for (const f of FIELDS) {
+  if (typeof d.path === 'string' && d.path.includes('?')) {
+    const idx = d.path.indexOf('?');
+    const p = d.path.slice(0, idx);
+    const q = d.path.slice(idx + 1);
+    if (version === 1) {
+      throw new TypeError('purchase commitment: v1 descriptor path must not contain a query string (use version 2)');
+    }
+    if (d.query !== undefined && canonicalizeQuery(d.query) !== canonicalizeQuery(q)) {
+      throw new TypeError('purchase commitment: query field and path query disagree');
+    }
+    d.path = p;
+    d.query = q;
+  }
+  const out = { version };
+  for (const f of FIELDS_BY_VERSION[version]) {
     let v = d[f];
     if (v == null || v === '') {
-      if (f === 'sku' || f === 'bodyHash') v = ''; // one of sku/bodyHash may be empty
+      if (f === 'sku' || f === 'bodyHash' || f === 'query') v = '';
       else throw new TypeError(`purchase commitment: missing field "${f}"`);
     }
-    out[f] = String(v);
+    out[f] = f === 'query' ? canonicalizeQuery(v) : String(v);
   }
   if (!out.sku && !out.bodyHash) {
     throw new TypeError('purchase commitment: sku or bodyHash is required');
   }
   out.method = out.method.toUpperCase();
-  // Canonical origin: scheme://host[:port], no trailing slash, lowercase host.
   const u = new URL(out.origin);
   out.origin = `${u.protocol}//${u.host}`.toLowerCase();
   if (!out.path.startsWith('/')) out.path = `/${out.path}`;
@@ -62,11 +164,16 @@ function normalize(descriptor = {}) {
   return out;
 }
 
+/** Normalized descriptor (version + canonical fields) actually hashed. */
+export function normalizePurchaseDescriptor(descriptor) {
+  return normalize(descriptor);
+}
+
 /** Canonical serialization (string) of a purchase descriptor. */
 export function serializePurchaseCommitment(descriptor) {
   const d = normalize(descriptor);
-  const lines = [`${COMMITMENT_DOMAIN}`, `version=${COMMITMENT_VERSION}`];
-  for (const f of FIELDS) {
+  const lines = [`${COMMITMENT_DOMAIN}`, `version=${d.version}`];
+  for (const f of FIELDS_BY_VERSION[d.version]) {
     lines.push(`${f}=${Buffer.byteLength(d[f], 'utf8')}:${d[f]}`);
   }
   return lines.join('\n') + '\n';
@@ -81,16 +188,19 @@ export function computePurchaseCommitment(descriptor) {
 
 /**
  * Verify a descriptor against an expected commitment hash, and (when
- * amountStroops is given) that the actual price is within the bound the
- * buyer committed to. Returns { ok, commitmentHash, reasons[] }.
+ * amountStroops is given) that the actual price is within the bound.
+ * Works for v1 and v2 descriptors.
+ * Returns { ok, commitmentHash, version, reasons[] }.
  */
 export function verifyPurchaseCommitment(descriptor, expectedHashHex, { amountStroops } = {}) {
   const reasons = [];
   let commitmentHash = null;
+  let version = null;
   try {
+    version = normalize(descriptor).version;
     commitmentHash = computePurchaseCommitment(descriptor);
   } catch (e) {
-    return { ok: false, commitmentHash: null, reasons: [String(e?.message || e)] };
+    return { ok: false, commitmentHash: null, version, reasons: [String(e?.message || e)] };
   }
   if (commitmentHash !== String(expectedHashHex).toLowerCase()) {
     reasons.push('commitment hash mismatch: purchase differs from the buyer-mandated purchase');
@@ -98,25 +208,26 @@ export function verifyPurchaseCommitment(descriptor, expectedHashHex, { amountSt
   if (amountStroops != null && BigInt(amountStroops) > BigInt(descriptor.amountBoundStroops)) {
     reasons.push(`amount ${amountStroops} exceeds committed bound ${descriptor.amountBoundStroops}`);
   }
-  return { ok: reasons.length === 0, commitmentHash, reasons };
+  return { ok: reasons.length === 0, commitmentHash, version, reasons };
 }
 
 /**
  * The demo purchase: premium market signal from the demo merchant.
- * `asset` is the token contract (SAC) id, `amountBoundStroops` the
- * per-purchase ceiling the buyer authorizes (actual price may be lower),
- * `expiryLedger` must equal the mandate expiry registered on-chain.
+ * New mandates are issued at commitment v2 (canonical query bound, ''
+ * for this endpoint).
  */
 export function premiumSignalCommitment({
   merchant, asset, amountBoundStroops, expiryLedger,
   network = 'stellar:testnet',
   origin = 'http://127.0.0.1:4020',
   path = '/api/merchant/data',
+  query = '',
   sku = 'premium-market-signal',
   method = 'GET',
 } = {}) {
   return {
-    network, asset, merchant, method, origin, path, sku,
+    version: COMMITMENT_VERSION,
+    network, asset, merchant, method, origin, path, query, sku,
     bodyHash: '', amountBoundStroops: String(amountBoundStroops),
     expiryLedger: String(expiryLedger),
   };
