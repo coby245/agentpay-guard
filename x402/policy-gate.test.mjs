@@ -2,11 +2,12 @@
 // Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, existsSync, utimesSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   evaluatePolicy, parseAudit, approvedTodayFromEvents, approvedTodayFromAudit,
+  reconcileReservations, acquireAuditLock,
 } from "./policy-gate.mjs";
 import { premiumSignalCommitment, computePurchaseCommitment } from "../sdk/purchase-commitment.mjs";
 
@@ -121,4 +122,70 @@ test("corrupt audit log fails closed", () => {
   const path = join(dir, "policy-audit.jsonl");
   writeFileSync(path, '{"at":"x","decision":"allowed"}\n{broken\n');
   assert.throws(() => approvedTodayFromAudit(MERCHANT, new Date(), path), /fail closed/);
+});
+
+// --- reservation recovery: expiry, reconciliation, lockfile ---
+
+function auditFixture(lines) {
+  const dir = mkdtempSync(join(tmpdir(), "apg-recovery-"));
+  const path = join(dir, "policy-audit.jsonl");
+  writeFileSync(path, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return path;
+}
+
+test("expired unconfirmed reservation stops counting; confirmed still counts", () => {
+  const now = new Date();
+  const past = new Date(now.getTime() - 60_000).toISOString();
+  const future = new Date(now.getTime() + 60_000).toISOString();
+  const events = [
+    { at: now.toISOString(), decision: "reserved", reservationId: "dead", amountStroops: "4000000", payTo: MERCHANT, expiresAt: past },
+    { at: now.toISOString(), decision: "reserved", reservationId: "live", amountStroops: "1000000", payTo: MERCHANT, expiresAt: future },
+    { at: now.toISOString(), decision: "reserved", reservationId: "settled-late", amountStroops: "2000000", payTo: MERCHANT, expiresAt: past },
+    { at: now.toISOString(), decision: "confirmed", reservationId: "settled-late" },
+  ];
+  const sums = approvedTodayFromEvents(events, MERCHANT, now);
+  assert.equal(sums.total, 3_000_000n); // live 1 + settled-late 2, dead 4 excluded
+});
+
+test("startup reconciliation releases expired reservations once (restart)", () => {
+  const now = new Date();
+  const past = new Date(now.getTime() - 60_000).toISOString();
+  const future = new Date(now.getTime() + 60_000).toISOString();
+  const path = auditFixture([
+    { at: now.toISOString(), decision: "reserved", reservationId: "dead", amountStroops: "4000000", payTo: MERCHANT, expiresAt: past },
+    { at: now.toISOString(), decision: "reserved", reservationId: "live", amountStroops: "1000000", payTo: MERCHANT, expiresAt: future },
+    { at: now.toISOString(), decision: "reserved", reservationId: "done", amountStroops: "2000000", payTo: MERCHANT, expiresAt: past },
+    { at: now.toISOString(), decision: "confirmed", reservationId: "done" },
+  ]);
+  // Simulated restart: fresh reconcile over the on-disk audit log.
+  assert.deepEqual(reconcileReservations(path, now), ["dead"]);
+  assert.deepEqual(reconcileReservations(path, now), []); // idempotent
+  const sums = approvedTodayFromAudit(MERCHANT, now, path);
+  assert.equal(sums.total, 3_000_000n); // live 1 + done 2
+  assert.match(
+    // recovery is explicit in the audit trail
+    JSON.stringify(parseAudit(readFileSync(path, "utf8"))),
+    /reservation-expired-reconciled/,
+  );
+});
+
+
+test("lockfile: second process blocked, stale lock stolen, release frees", async () => {
+  const path = auditFixture([]);
+  const release = await acquireAuditLock(path, { timeoutMs: 100 });
+  await assert.rejects(
+    acquireAuditLock(path, { timeoutMs: 120, pollMs: 10 }),
+    /held by another process; refusing to gate/,
+  );
+  release();
+  const release2 = await acquireAuditLock(path, { timeoutMs: 100 });
+  release2();
+  assert.equal(existsSync(`${path}.lock`), false);
+  // Stale lock from a dead process is taken over.
+  writeFileSync(`${path}.lock`, JSON.stringify({ pid: 999999 }) + "\n");
+  const old = new Date(Date.now() - 10 * 60_000);
+  utimesSync(`${path}.lock`, old, old);
+  const release3 = await acquireAuditLock(path, { timeoutMs: 100, staleMs: 60_000 });
+  release3();
+  assert.equal(existsSync(`${path}.lock`), false);
 });

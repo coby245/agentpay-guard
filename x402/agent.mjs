@@ -12,7 +12,7 @@ import { createEd25519Signer, getNetworkPassphrase } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { fileURLToPath } from "node:url";
 import { NETWORK, ROUTE_PATH } from "./merchant.mjs";
-import { gatePayment, confirmReservation, releaseReservation } from "./policy-gate.mjs";
+import { gatePayment, confirmReservation, releaseReservation, reconcileReservations } from "./policy-gate.mjs";
 import { readFileSync } from "node:fs";
 
 // Buyer mandate + canonical purchase commitment the gate verifies against
@@ -43,6 +43,9 @@ export function createAgentClient(secret = process.env.AGENT_SECRET) {
 // rejects the payment. Returns { payer, unpaidStatus, paymentRequired,
 // policy, headers, status, body, settle }.
 export async function payOnce(baseUrl) {
+  // Startup reconciliation: release reservations a previous (crashed)
+  // process left expired-but-unsettled before accounting new payments.
+  reconcileReservations();
   const url = new URL(ROUTE_PATH, baseUrl).toString();
   const { signer, client, httpClient } = createAgentClient();
 

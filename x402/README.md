@@ -27,7 +27,12 @@ allowlist, pause flag, asset/network, payer balance, or the buyer mandate
 per-purchase bound). Allowed payments take a reservation under a mutex
 before signing (confirmed/released after settlement), so parallel
 payments cannot race past a cap; a corrupt audit log fails closed.
-Decisions are appended to `policy-audit.jsonl` (gitignored).
+Reservations expire after 10 minutes (`X402_RESERVATION_TTL_MS`): if the
+process dies between reserve and confirm/release, startup reconciliation
+releases the expired reservation (explicit audit event) so caps are not
+wedged, and a lockfile next to the audit log serializes gate sections
+across processes. Decisions are appended to `policy-audit.jsonl`
+(gitignored).
 
 ## Run it (one command)
 
@@ -86,7 +91,7 @@ PayTo: `GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q`
 - `merchant.mjs` — Express merchant, `@x402/express` payment middleware +
   `ExactStellarScheme` server, Coinbase facilitator client.
 - `demo.mjs` — over-cap block + happy path + replay rejection, one command.
-- `policy-gate.test.mjs` — unit tests for the pure policy evaluation.
+- `policy-gate.test.mjs` — unit tests: policy evaluation, audit accounting, reservation expiry/reconciliation, lockfile.
 - `fund-agent.mjs` — one-time owner setup (trustline + 1 USDC to agent).
 
 Config via env: `X402_PAY_TO`, `X402_FACILITATOR_URL`, `X402_PORT`,
