@@ -3,11 +3,17 @@
 Thin stdio MCP server (no dependencies, holds no keys, moves no money
 itself). Tools:
 
-- `guarded_fetch(url, maxAmount, purpose, commitment?)` — fetch a
-  pay-per-call URL under a declared budget + buyer purpose. Free (200)
-  returns data; a 402 quote above `maxAmount` is rejected **before** any
-  payment. Within budget, payment is delegated to `APG_PAY_WEBHOOK`
-  (`POST {url, amount, purpose, commitmentHash, quote}` →
+- `guarded_fetch(url, maxAmount, purpose, mandateId, commitment)` —
+  fetch a pay-per-call URL under a declared budget, **bound to an
+  on-chain buyer mandate**. `mandateId` and the canonical purchase
+  `commitment` descriptor are required: before any fetch or payment the
+  server reads the mandate from the vault (simulation only), recomputes
+  the commitment and rejects — without calling the payment webhook —
+  unless `purpose_hash`, merchant and expiry match the mandate and the
+  URL matches the committed origin/path/query. Free (200) returns data;
+  a 402 quote above `maxAmount` is rejected **before** any payment.
+  Within budget, payment is delegated to `APG_PAY_WEBHOOK`
+  (`POST {url, amount, purpose, mandateId, commitmentHash, quote}` →
   `{receipt, headers}`); with no webhook configured it rejects honestly
   instead of paying. Wire the webhook to the mandate-invoice flow
   (`src/`) or the x402 policy gate (`x402/`) in your agent host.
