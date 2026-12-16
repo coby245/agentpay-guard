@@ -13,6 +13,7 @@ import { attemptPayment, approvePending, buyData, currentPolicy } from './agent.
 import { createInvoice, redeemInvoice, PRICE_XLM, RESOURCE } from './merchant.mjs';
 import { loadDeployment, readContractState, contractSpend, readMerchantCap, registerInvoice, spendInvoice, latestLedger } from './contract.mjs';
 import { runAgentTask, runInjectionScenario, plannerMode } from './agent-loop.mjs';
+import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX = path.join(__dirname, '..', 'public', 'index.html');
@@ -90,6 +91,13 @@ export async function createApp() {
   // server never holds the owner secret, so it cannot create mandates;
   // it can only ask the merchant to invoice against this one.
   const demoMandate = deployment?.demoMandate || null;
+  // v5: mandate purpose_hash is the canonical purchase commitment hash
+  // (network+asset+merchant+method+origin+path+SKU+bound+expiry), not a
+  // bare label hash. Recompute from the stored descriptor; fall back to
+  // the stored hash for pre-v5 deployments.
+  const mandatePurposeHash = demoMandate?.commitment
+    ? computePurchaseCommitment(demoMandate.commitment)
+    : demoMandate?.purposeHashHex;
   // Persist default policy (allowlist = demo merchant) on first run.
   if (!store.policy(null)) store.savePolicy(currentPolicy(merchant.publicKey()));
 
@@ -232,7 +240,7 @@ export async function createApp() {
             if (!demoMandate) return { ok: false, error: 'NoBuyerMandateDeployed' };
             const reg = await registerInvoice({
               contractId, merchantKeypair: merchant, amount: amountXLM,
-              purposeHashHex: demoMandate.purposeHashHex,
+              purposeHashHex: mandatePurposeHash,
               expiryLedger: Math.min((await latestLedger()) + 200, demoMandate.expiryLedger),
               nonce: crypto.randomInt(1, 2 ** 31),
               mandateId: demoMandate.mandateId,
@@ -289,14 +297,16 @@ export async function createApp() {
         // 2) Merchant invents a purpose the buyer never mandated.
         const outside = await registerInvoice({
           contractId, merchantKeypair: merchant, amount,
-          purposeHashHex: crypto.createHash('sha256').update('unmandated-purpose').digest('hex'),
+          purposeHashHex: demoMandate.commitment
+            ? computePurchaseCommitment({ ...demoMandate.commitment, sku: 'premium-market-signal-pro', path: '/api/merchant/premium-plus' })
+            : crypto.createHash('sha256').update('unmandated-purpose').digest('hex'),
           expiryLedger, nonce: crypto.randomInt(1, 2 ** 31), mandateId: demoMandate.mandateId,
         });
         store.addAudit({ purpose: 'outside-mandate-invoice', destination: merchant.publicKey(), amountXLM: amount, decision: outside.ok ? 'INVOICE_REGISTERED' : 'CONTRACT_BLOCKED', reasons: [`outside-mandate invoice ${outside.ok ? 'registered?!' : 'rejected: ' + outside.error}`], txHash: outside.txHash || null });
         // 3) Legit invoice against the mandate.
         const reg = await registerInvoice({
           contractId, merchantKeypair: merchant, amount,
-          purposeHashHex: demoMandate.purposeHashHex,
+          purposeHashHex: mandatePurposeHash,
           expiryLedger, nonce: crypto.randomInt(1, 2 ** 31), mandateId: demoMandate.mandateId,
         });
         if (!reg.ok) return send(res, 403, { mandateId: demoMandate.mandateId, directSpendAttempt: direct, outsideMandateAttempt: outside, register: reg });
