@@ -64,8 +64,8 @@ during the hackathon (see BUILD_LOG.md).
   https://stellar.expert/explorer/testnet/contract/CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ
 - Circle USDC vault v4:
   https://stellar.expert/explorer/testnet/contract/CAF7RTARTHVYZLGNF2OQESPPDLVUZLEODFSZ6KBW24K5EML6TF7XPDC4
-- Demo video (optional item, 92s v2; v4 flow in README proof matrix):
-  [upload agentpay-guard-demo-v2.mp4 or paste hosted link]
+- Demo video (optional item, 80s v4 mandate flow):
+  [upload agentpay-guard-demo-v4.mp4 or paste hosted link]
 
 ## Evidence transactions (testnet)
 
