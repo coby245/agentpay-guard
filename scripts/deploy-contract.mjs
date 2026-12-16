@@ -74,15 +74,17 @@ const init = await invokeContract({
 console.log(`initialize: ${init.txHash}`);
 
 const allow = await invokeContract({
-  contractId, method: 'add_merchant', signer: owner, args: [addr(merchant.publicKey())],
+  contractId, method: 'add_merchant_with_cap', signer: owner, args: [addr(merchant.publicKey()), i128(5)],
 });
-console.log(`add_merchant: ${allow.txHash}`);
+console.log(`add_merchant_with_cap (5 XLM/day sub-cap): ${allow.txHash}`);
 
 const deposit = await invokeContract({
   contractId, method: 'deposit', signer: owner, args: [addr(owner.publicKey()), i128(100)],
 });
 console.log(`deposit 100 XLM: ${deposit.txHash}`);
 
+let previous = null;
+try { previous = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'deployment.json'), 'utf8')); } catch {}
 const deployment = {
   network: 'testnet',
   contractId,
@@ -91,17 +93,20 @@ const deployment = {
   owner: owner.publicKey(),
   agent: agent.publicKey(),
   merchant: merchant.publicKey(),
+  version: 2,
   perTxCapXLM: 10,
   dailyCapXLM: 25,
+  merchantSubCapXLM: 5,
   initialDepositXLM: 100,
   txs: {
     uploadWasm: upload.txHash,
     createContract: create.txHash,
     initialize: init.txHash,
-    addMerchant: allow.txHash,
+    addMerchantWithCap: allow.txHash,
     deposit: deposit.txHash,
   },
   deployedAt: new Date().toISOString(),
+  previous: previous ? { contractId: previous.contractId, version: previous.version || 1, deployedAt: previous.deployedAt } : null,
 };
 fs.writeFileSync(path.resolve(process.cwd(), 'deployment.json'), JSON.stringify(deployment, null, 2) + '\n');
 console.log('Wrote deployment.json');
