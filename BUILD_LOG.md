@@ -63,3 +63,35 @@ the first prototype, contract, dashboard and videos were all created on
   USDC vault tx `a0ba4608ef145b7a7a4de10c63b6bbc473ebcc27a274c49c5572f2001f694797`
   (`npm run extend-ttl`).
 - Tests: 16 contract + 43 JS, all passing.
+
+## 16 Dec 2026 — v4: buyer mandate + invoice-only + x402 gate + SDK
+
+- External re-review (GPT, 71/100) found the two real holes in v3: direct
+  `spend()` bypassed invoices, and `purpose_hash` was merchant-asserted,
+  not bound to buyer authority. Both closed in v4:
+  - **Invoice-only mode** (constructor flag, ON in both v4 deployments):
+    direct `spend()` → `InvoiceOnlyMode`.
+  - **Buyer mandate** (`register_mandate`/`revoke_mandate`, owner-authorized):
+    merchant + purpose hash + cumulative max + expiry on-chain;
+    `register_invoice` must reference a live mandate and match it;
+    `spend_invoice` debits cumulative mandate spend.
+  - XLM vault v4: `CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ` (deposit 50 XLM, mandate max 20 XLM
+    tx `b9add54b5a72af4176011e463f3854887a795adcd9dac5cf69eb01fe6366a946`, mandate invoice paid 1.5 XLM tx
+    `8ee802e31a3aab7110107b9aaa6fb4e5e218c4a1e046045ad1197f0a33eecb88`; direct-spend /
+    outside-mandate / tamper / replay rejected in simulation).
+  - Circle USDC vault v4: `CAF7RTARTHVYZLGNF2OQESPPDLVUZLEODFSZ6KBW24K5EML6TF7XPDC4` (deposit 3 USDC, mandate
+    max 4 USDC, invoice paid 0.5 USDC tx
+    `f1540b33dd867f848952a658d67da1645583e6fa5b431a16c415220ab94dfc3c`, same rejects).
+  - Proof run scripted: `node scripts/demo-mandate.mjs`.
+  - TTL extended ~30 days on both v4 vaults (`npm run extend-ttl`):
+    tx `2ee12831d829efbf0aa21cf0d98ab39b0f068e04d2c0c86794fa543e2c770e06`,
+    `b4e5086d362a15a555ff5e10c02abae157c9bc5d36197ba9e514956fb2eadac8`.
+- **x402 policy gate**: real `@x402/stellar` exact-scheme USDC pay-per-call
+  via Coinbase facilitator, gated by vault policy read on-chain before
+  signing (over-cap blocked pre-signing; settlement tx in x402/README.md).
+  Honest scope: gate at signing time, vault is policy source not payer.
+- **guardedFetch SDK** (`sdk/guarded-fetch.mjs`): one-function
+  allow/reject/receipt surface with budget+purpose declared up front.
+- Live verifier + dashboard updated to v4 (mandate spent/max read live,
+  direct-spend + replay simulation buttons).
+- Tests: 20 contract + 48 JS + 6 x402, all passing.

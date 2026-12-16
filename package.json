@@ -1,7 +1,7 @@
 {
   "name": "agentpay-guard",
-  "version": "3.0.1",
-  "description": "Intent-bound spending allowance for AI agents: Soroban vault with caps, per-merchant sub-caps and single-use merchant-issued invoices",
+  "version": "4.0.0",
+  "description": "On-chain purchase mandate for AI agents: invoice-only Soroban vault, buyer-mandated purpose, caps and per-merchant sub-caps",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -14,7 +14,8 @@
     "deploy:token-vault": "node scripts/deploy-token-vault.mjs",
     "deploy:usdc-vault": "node scripts/deploy-usdc-vault.mjs",
     "live": "python3 -m http.server 4021 --directory public-live",
-    "extend-ttl": "node scripts/extend-ttl.mjs"
+    "extend-ttl": "node scripts/extend-ttl.mjs",
+    "demo:mandate": "node scripts/demo-mandate.mjs"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^14.0.0"

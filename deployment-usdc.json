@@ -3,23 +3,46 @@
   "asset": "USDC",
   "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
   "tokenSac": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
-  "contractId": "CBMFHLY36JQEIVH7GDWMIYBAZP2I5PYJIWMQBFMYPLU6TOXQPF6EKPYC",
-  "wasmHash": "8152b5e43a529858bd4d18d7a95d85ea8b84861bb6ab84df4e74658fdcd800b6",
+  "contractId": "CAF7RTARTHVYZLGNF2OQESPPDLVUZLEODFSZ6KBW24K5EML6TF7XPDC4",
+  "wasmHash": "a7d6f6180ab4fac27a5dedf80c335575c551d39b18acf6a02fdb10c3c096f9aa",
   "owner": "GCZ7NHW6SOEI3QKUWGB72IIMUOPRT7535OALMABD6PEOMMT2QEI2T6RT",
   "agent": "GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ",
   "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
+  "version": 4,
+  "invoiceOnly": true,
   "perTxCapUSDC": 5,
   "dailyCapUSDC": 10,
   "merchantSubCapUSDC": 5,
-  "initialDepositUSDC": 10,
+  "initialDepositUSDC": 3,
   "txs": {
     "trustlineOwner": null,
     "trustlineMerchant": null,
-    "uploadWasm": "025152be0022af611e85500e217622073a108d2f2871c3eea692775e2b1585ab",
-    "createContract": "386a935abd2d49475fccacb9ae27ac377149633532062cd79706ea11a3aa5c24",
-    "addMerchantWithCap": "c3bf6bf5e19c538bdbcd68ecfe62a186834b4065317e84a4e4f4c31e9169ca3b",
-    "deposit": "06208ddf9b774d82c252499b0a155fe1108c26969d807ce5450d2d717957811f",
-    "demoSpend2USDC": "6acc7e40ebcc50a87ffefd5dd555aa0fd8070a6562d578a0179c4cfdb8c2c735"
+    "uploadWasm": "a4ef97b76a50c1903904d6343a3a7888be8b38108084eefd930e738f9f8ba61c",
+    "createContract": "ef4e6b02580984342376c65151df0b298d5ce45866b7e069a281366d1a979fc5",
+    "addMerchantWithCap": "35fc219f2d1154186088b44207f4bb989352eefd7bcbc89b9e86852fc1e056be",
+    "deposit": "7b896acedfc8a3c3585f4dd10e3468df7586325e33118f4c7f5dc2035bbc2f08",
+    "registerMandate": "c2c40f6862277b958ad868a9a54008f1996648c81492f875386a7a1545a006b6",
+    "invoiceRegister": "ca517861bc1cdf00dab5ad2bf6b44cf0eaf44322e43d29e29133c21c1fbabc8f",
+    "mandateInvoiceSpend0_5USDC": "f1540b33dd867f848952a658d67da1645583e6fa5b431a16c415220ab94dfc3c"
   },
-  "deployedAt": "2026-12-16T04:10:43.727Z"
+  "demoMandate": {
+    "mandateId": "f194628df3c449befa910e5e93b556f64f0b1af725b12280ff8b4cd964e7be2b",
+    "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
+    "purpose": "premium-market-signal",
+    "purposeHashHex": "9da3bac8e5405516bcfcbc29d1284c59e077ca218643870681d667a1efd3a9ef",
+    "maxAmountUSDC": 4,
+    "expiryLedger": 7274441,
+    "invoiceId": "9c6587651733e54e902207cfca4838759113c07f066d2a7a2f4569a6198fce32"
+  },
+  "demoEvidence": {
+    "directSpendAttempt": "rejected at simulation: InvoiceOnlyMode",
+    "outsideMandateInvoice": "rejected at simulation: MandateMismatch",
+    "replayAttempt": "rejected at simulation: InvoiceAlreadyUsed"
+  },
+  "deployedAt": "2026-12-16T04:37:54.304Z",
+  "previous": {
+    "contractId": "CBMFHLY36JQEIVH7GDWMIYBAZP2I5PYJIWMQBFMYPLU6TOXQPF6EKPYC",
+    "version": 3,
+    "deployedAt": "2026-12-16T04:10:43.727Z"
+  }
 }
