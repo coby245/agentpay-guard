@@ -1,0 +1,107 @@
+// Deploy the Soroban allowance-guard to Stellar TESTNET and wire it up:
+// upload wasm -> create contract -> initialize(owner, agent, native SAC,
+// 10 XLM per-tx / 25 XLM daily) -> allowlist merchant -> deposit 100 XLM.
+// Writes public deployment.json (contract ID + tx hashes, no secrets).
+// Prereq: build the wasm first:
+//   stellar contract build --manifest-path contracts/Cargo.toml
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import * as StellarSdk from '@stellar/stellar-sdk';
+import { loadWallets } from '../src/stellar.mjs';
+import { rpc, NATIVE_SAC, invokeContract, addr, i128 } from '../src/contract.mjs';
+
+const WASM_CANDIDATES = [
+  process.env.WASM_PATH,
+  'contracts/target/wasm32v1-none/release/allowance_guard.wasm',
+  'contracts/target/wasm32v1-none/release/allowance_guard.optimized.wasm',
+  'target/wasm32v1-none/release/allowance_guard.wasm',
+].filter(Boolean);
+const wasmPath = WASM_CANDIDATES.find((p) => fs.existsSync(path.resolve(process.cwd(), p)));
+if (!wasmPath) {
+  console.error('Wasm not found. Build first: stellar contract build --manifest-path contracts/Cargo.toml');
+  process.exit(1);
+}
+const wasm = fs.readFileSync(path.resolve(process.cwd(), wasmPath));
+const wasmHash = crypto.createHash('sha256').update(wasm).digest();
+console.log(`Wasm: ${wasmPath} (${wasm.length} bytes) sha256=${wasmHash.toString('hex')}`);
+
+async function submit(signer, operation, label) {
+  const account = await rpc.getAccount(signer.publicKey());
+  const tx = new StellarSdk.TransactionBuilder(account, {
+    fee: '1000000',
+    networkPassphrase: StellarSdk.Networks.TESTNET,
+  }).addOperation(operation).setTimeout(120).build();
+  const sim = await rpc.simulateTransaction(tx);
+  if (StellarSdk.rpc.Api.isSimulationError(sim)) {
+    throw new Error(`${label} simulation failed: ${sim.error}`);
+  }
+  const prepared = StellarSdk.rpc.assembleTransaction(tx, sim).build();
+  prepared.sign(signer);
+  const sent = await rpc.sendTransaction(prepared);
+  if (sent.status === 'ERROR') throw new Error(`${label} send failed: ${JSON.stringify(sent.errorResult || sent)}`);
+  let result = await rpc.getTransaction(sent.hash);
+  for (let i = 0; i < 30 && result.status === 'NOT_FOUND'; i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    result = await rpc.getTransaction(sent.hash);
+  }
+  if (result.status !== 'SUCCESS') throw new Error(`${label} tx ${result.status} ${sent.hash}`);
+  console.log(`${label}: ${sent.hash}`);
+  return { txHash: sent.hash, returnValue: result.returnValue };
+}
+
+const { owner, agent, merchant } = await loadWallets();
+console.log(`Owner:    ${owner.publicKey()}`);
+console.log(`Agent:    ${agent.publicKey()}`);
+console.log(`Merchant: ${merchant.publicKey()}`);
+console.log(`Native SAC (testnet): ${NATIVE_SAC}`);
+
+const upload = await submit(owner, StellarSdk.Operation.uploadContractWasm({ wasm }), 'upload wasm');
+
+const salt = crypto.randomBytes(32);
+const create = await submit(owner, StellarSdk.Operation.createCustomContract({
+  address: StellarSdk.Address.fromString(owner.publicKey()),
+  wasmHash,
+  salt,
+}), 'create contract');
+const contractId = StellarSdk.scValToNative(create.returnValue);
+console.log(`Contract ID: ${contractId}`);
+
+const init = await invokeContract({
+  contractId, method: 'initialize', signer: owner,
+  args: [addr(owner.publicKey()), addr(agent.publicKey()), addr(NATIVE_SAC), i128(10), i128(25)],
+});
+console.log(`initialize: ${init.txHash}`);
+
+const allow = await invokeContract({
+  contractId, method: 'add_merchant', signer: owner, args: [addr(merchant.publicKey())],
+});
+console.log(`add_merchant: ${allow.txHash}`);
+
+const deposit = await invokeContract({
+  contractId, method: 'deposit', signer: owner, args: [addr(owner.publicKey()), i128(100)],
+});
+console.log(`deposit 100 XLM: ${deposit.txHash}`);
+
+const deployment = {
+  network: 'testnet',
+  contractId,
+  wasmHash: wasmHash.toString('hex'),
+  nativeSac: NATIVE_SAC,
+  owner: owner.publicKey(),
+  agent: agent.publicKey(),
+  merchant: merchant.publicKey(),
+  perTxCapXLM: 10,
+  dailyCapXLM: 25,
+  initialDepositXLM: 100,
+  txs: {
+    uploadWasm: upload.txHash,
+    createContract: create.txHash,
+    initialize: init.txHash,
+    addMerchant: allow.txHash,
+    deposit: deposit.txHash,
+  },
+  deployedAt: new Date().toISOString(),
+};
+fs.writeFileSync(path.resolve(process.cwd(), 'deployment.json'), JSON.stringify(deployment, null, 2) + '\n');
+console.log('Wrote deployment.json');
