@@ -86,6 +86,10 @@ export async function createApp() {
   const { ownerPublic, agent, merchant, port } = await loadWallets();
   const deployment = loadDeployment();
   const contractId = process.env.CONTRACT_ID || deployment?.contractId || null;
+  // v4 buyer mandate pre-registered by the owner at deploy time. The
+  // server never holds the owner secret, so it cannot create mandates;
+  // it can only ask the merchant to invoice against this one.
+  const demoMandate = deployment?.demoMandate || null;
   // Persist default policy (allowlist = demo merchant) on first run.
   if (!store.policy(null)) store.savePolicy(currentPolicy(merchant.publicKey()));
 
@@ -223,16 +227,18 @@ export async function createApp() {
             return { status: 402, invoice, priceXLM: invoice.priceXLM, destination: merchant.publicKey(), memo: invoice.memo, resource: invoice.resource };
           },
           contractSpend: async ({ merchant: dest, amountXLM }) => {
-            // Intent-bound: merchant registers the invoice on-chain,
-            // agent can only pay exactly that merchant/amount, once.
-            const purposeHashHex = crypto.createHash('sha256')
-              .update(`${invoice.resource}:${invoice.id}`).digest('hex');
+            // Mandate-bound: merchant invoices against the owner's
+            // on-chain buyer mandate; agent pays exactly that, once.
+            if (!demoMandate) return { ok: false, error: 'NoBuyerMandateDeployed' };
             const reg = await registerInvoice({
               contractId, merchantKeypair: merchant, amount: amountXLM,
-              purposeHashHex, expiryLedger: (await latestLedger()) + 200,
+              purposeHashHex: demoMandate.purposeHashHex,
+              expiryLedger: Math.min((await latestLedger()) + 200, demoMandate.expiryLedger),
               nonce: crypto.randomInt(1, 2 ** 31),
+              mandateId: demoMandate.mandateId,
             });
-            store.addAudit({ purpose: 'invoice-registered', destination: dest, amountXLM, decision: 'INVOICE_REGISTERED', reasons: [`intent-bound invoice ${reg.invoiceId.slice(0, 16)}… registered on-chain by merchant`], txHash: reg.txHash });
+            if (!reg.ok) return reg;
+            store.addAudit({ purpose: 'invoice-registered', destination: dest, amountXLM, decision: 'INVOICE_REGISTERED', reasons: [`mandate-bound invoice ${reg.invoiceId.slice(0, 16)}… against buyer mandate ${demoMandate.mandateId.slice(0, 16)}…`], txHash: reg.txHash });
             const r = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: dest, amount: amountXLM });
             store.addAudit({ purpose: 'agent-invoice-spend', destination: dest, amountXLM, decision: r.ok ? 'CONTRACT_SPEND' : 'CONTRACT_BLOCKED', reasons: [r.ok ? 'agent paid the exact registered invoice via Soroban vault' : `contract rejected: ${r.error}`], txHash: r.txHash || null });
             return { ...r, invoiceId: reg.invoiceId, registerTxHash: reg.txHash };
@@ -269,25 +275,41 @@ export async function createApp() {
         return send(res, 200, await readMerchantCap(contractId, agent.publicKey(), merchant.publicKey()));
       }
 
-      // Intent-bound invoice demo: register -> tamper -> pay -> replay.
+      // Mandate-bound invoice demo: direct spend -> outside-mandate
+      // invoice -> register -> tamper -> pay -> replay. Every reject
+      // is the contract's, at simulation (nothing submitted).
       if (req.method === 'POST' && url.pathname === '/api/demo/invoice-flow') {
         if (!contractId) return send(res, 503, { error: 'No contract deployed. Run: npm run deploy:contract' });
+        if (!demoMandate) return send(res, 503, { error: 'No buyer mandate in deployment.json. Re-run: npm run deploy:contract' });
         const amount = 1.5;
-        const purposeHashHex = crypto.createHash('sha256')
-          .update(`premium-market-signal:${Date.now()}`).digest('hex');
-        const reg = await registerInvoice({
-          contractId, merchantKeypair: merchant, amount, purposeHashHex,
-          expiryLedger: (await latestLedger()) + 200, nonce: crypto.randomInt(1, 2 ** 31),
+        const expiryLedger = Math.min((await latestLedger()) + 200, demoMandate.expiryLedger);
+        // 1) v3 bypass attempt: direct spend() in invoice-only mode.
+        const direct = await contractSpend({ contractId, agentKeypair: agent, merchant: merchant.publicKey(), amountXLM: amount });
+        store.addAudit({ purpose: 'direct-spend-attempt', destination: merchant.publicKey(), amountXLM: amount, decision: direct.ok ? 'CONTRACT_SPEND' : 'CONTRACT_BLOCKED', reasons: [`direct spend() ${direct.ok ? 'approved?!' : 'rejected: ' + direct.error}`], txHash: direct.txHash || null });
+        // 2) Merchant invents a purpose the buyer never mandated.
+        const outside = await registerInvoice({
+          contractId, merchantKeypair: merchant, amount,
+          purposeHashHex: crypto.createHash('sha256').update('unmandated-purpose').digest('hex'),
+          expiryLedger, nonce: crypto.randomInt(1, 2 ** 31), mandateId: demoMandate.mandateId,
         });
-        store.addAudit({ purpose: 'invoice-registered', destination: merchant.publicKey(), amountXLM: amount, decision: 'INVOICE_REGISTERED', reasons: [`intent-bound invoice ${reg.invoiceId.slice(0, 16)}…`], txHash: reg.txHash });
+        store.addAudit({ purpose: 'outside-mandate-invoice', destination: merchant.publicKey(), amountXLM: amount, decision: outside.ok ? 'INVOICE_REGISTERED' : 'CONTRACT_BLOCKED', reasons: [`outside-mandate invoice ${outside.ok ? 'registered?!' : 'rejected: ' + outside.error}`], txHash: outside.txHash || null });
+        // 3) Legit invoice against the mandate.
+        const reg = await registerInvoice({
+          contractId, merchantKeypair: merchant, amount,
+          purposeHashHex: demoMandate.purposeHashHex,
+          expiryLedger, nonce: crypto.randomInt(1, 2 ** 31), mandateId: demoMandate.mandateId,
+        });
+        if (!reg.ok) return send(res, 403, { mandateId: demoMandate.mandateId, directSpendAttempt: direct, outsideMandateAttempt: outside, register: reg });
+        store.addAudit({ purpose: 'invoice-registered', destination: merchant.publicKey(), amountXLM: amount, decision: 'INVOICE_REGISTERED', reasons: [`mandate-bound invoice ${reg.invoiceId.slice(0, 16)}…`], txHash: reg.txHash });
         const tamper = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: merchant.publicKey(), amount: 9 });
         store.addAudit({ purpose: 'invoice-tamper-attempt', destination: merchant.publicKey(), amountXLM: 9, decision: 'CONTRACT_BLOCKED', reasons: [`tampered amount rejected: ${tamper.error}`], txHash: null });
         const pay = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: merchant.publicKey(), amount });
-        store.addAudit({ purpose: 'invoice-spend', destination: merchant.publicKey(), amountXLM: amount, decision: pay.ok ? 'CONTRACT_SPEND' : 'CONTRACT_BLOCKED', reasons: [pay.ok ? 'exact invoice paid once' : `contract rejected: ${pay.error}`], txHash: pay.txHash || null });
+        store.addAudit({ purpose: 'invoice-spend', destination: merchant.publicKey(), amountXLM: amount, decision: pay.ok ? 'CONTRACT_SPEND' : 'CONTRACT_BLOCKED', reasons: [pay.ok ? 'exact mandate invoice paid once' : `contract rejected: ${pay.error}`], txHash: pay.txHash || null });
         const replay = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: merchant.publicKey(), amount });
         store.addAudit({ purpose: 'invoice-replay-attempt', destination: merchant.publicKey(), amountXLM: amount, decision: 'CONTRACT_BLOCKED', reasons: [`replay rejected: ${replay.error}`], txHash: null });
         return send(res, pay.ok ? 200 : 403, {
-          invoiceId: reg.invoiceId, registerTxHash: reg.txHash,
+          mandateId: demoMandate.mandateId, invoiceId: reg.invoiceId, registerTxHash: reg.txHash,
+          directSpendAttempt: direct, outsideMandateAttempt: outside,
           tamperAttempt: tamper, payment: pay, replayAttempt: replay,
         });
       }

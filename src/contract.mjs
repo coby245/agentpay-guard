@@ -1,6 +1,7 @@
 // Soroban allowance-guard integration (Stellar testnet only).
-// Reads on-chain state by simulation and submits agent `spend` calls;
-// the contract itself enforces per-tx/daily caps and the allowlist.
+// v4: vault is invoice-only — direct `spend` is rejected on-chain;
+// funds move only by paying a merchant invoice that references an
+// owner-registered buyer mandate (merchant+purpose+max+expiry).
 import fs from 'node:fs';
 import path from 'node:path';
 import * as StellarSdk from '@stellar/stellar-sdk';
@@ -20,6 +21,9 @@ const CONTRACT_ERRORS = {
   7: 'DailyCapExceeded', 8: 'InsufficientBalance', 9: 'MerchantCapExceeded',
   10: 'InvoiceAlreadyUsed', 11: 'InvoiceExpired', 12: 'InvoiceMismatch',
   13: 'InvoiceAlreadyRegistered', 14: 'InvoiceNotFound',
+  15: 'MandateNotFound', 16: 'MandateMismatch', 17: 'MandateExpired',
+  18: 'MandateExceeded', 19: 'MandateRevoked', 20: 'MandateAlreadyRegistered',
+  21: 'InvoiceOnlyMode',
 };
 
 export function loadDeployment() {
@@ -73,6 +77,7 @@ export async function readContractState(contractId, sourcePub) {
     remainingTodayXLM: fromStroops(raw.remaining_today),
     balanceXLM: fromStroops(raw.balance),
     paused: raw.paused,
+    invoiceOnly: raw.invoice_only ?? null,
     explorer: EXPLORER_CONTRACT + contractId,
   };
 }
@@ -158,25 +163,66 @@ export async function latestLedger() {
   return r.sequence;
 }
 
+const bytes32 = (hex) => StellarSdk.nativeToScVal(Buffer.from(hex, 'hex'), { type: 'bytes' });
+
 /**
- * Merchant registers an intent-bound invoice on-chain (merchant signs).
- * Returns { invoiceId (hex), txHash }. The invoice binds merchant +
- * amount + purpose hash + expiry ledger + nonce; the agent can only
- * pay exactly that intent, once.
+ * Owner (buyer) registers an on-chain purchase mandate: merchant +
+ * purpose hash + max total amount + expiry. Only invoices matching
+ * this mandate can ever be paid. Owner signs (deploy/owner scripts).
+ * Returns { mandateId (hex), txHash }.
  */
-export async function registerInvoice({ contractId, merchantKeypair, amount, purposeHashHex, expiryLedger, nonce }) {
+export async function registerMandate({ contractId, ownerKeypair, merchant, purposeHashHex, maxAmount, expiryLedger, nonce }) {
   const args = [
-    addr(merchantKeypair.publicKey()),
-    i128(amount),
-    StellarSdk.nativeToScVal(Buffer.from(purposeHashHex, 'hex'), { type: 'bytes' }),
+    addr(merchant), bytes32(purposeHashHex), i128(maxAmount),
     StellarSdk.nativeToScVal(expiryLedger, { type: 'u32' }),
     StellarSdk.nativeToScVal(BigInt(nonce), { type: 'u64' }),
   ];
   const { txHash, returnValue } = await invokeContract({
+    contractId, method: 'register_mandate', args, signer: ownerKeypair,
+  });
+  return { mandateId: Buffer.from(StellarSdk.scValToNative(returnValue)).toString('hex'), txHash };
+}
+
+/** Read a mandate (simulation only). Returns null if unknown id. */
+export async function readMandate(contractId, sourcePub, mandateIdHex) {
+  const contract = new StellarSdk.Contract(contractId);
+  const { sim } = await simulate(sourcePub, contract.call('get_mandate', bytes32(mandateIdHex)));
+  if (StellarSdk.rpc.Api.isSimulationError(sim)) throw new Error(`get_mandate failed: ${parseContractError(sim) || sim.error}`);
+  const raw = StellarSdk.scValToNative(sim.result.retval);
+  if (!raw) return null;
+  return {
+    mandateId: mandateIdHex, merchant: raw.merchant,
+    purposeHashHex: Buffer.from(raw.purpose_hash).toString('hex'),
+    maxAmount: fromStroops(raw.max_amount), spent: fromStroops(raw.spent),
+    remaining: fromStroops(raw.max_amount - raw.spent),
+    expiryLedger: raw.expiry_ledger, revoked: raw.revoked,
+  };
+}
+
+/**
+ * Merchant registers an intent-bound invoice against a buyer mandate
+ * (merchant signs). Returns { ok:true, invoiceId, txHash } or
+ * { ok:false, error } when the contract rejects at simulation
+ * (e.g. MandateMismatch for an invented purpose — nothing submitted).
+ */
+export async function registerInvoice({ contractId, merchantKeypair, amount, purposeHashHex, expiryLedger, nonce, mandateId }) {
+  const args = [
+    addr(merchantKeypair.publicKey()), i128(amount), bytes32(purposeHashHex),
+    StellarSdk.nativeToScVal(expiryLedger, { type: 'u32' }),
+    StellarSdk.nativeToScVal(BigInt(nonce), { type: 'u64' }),
+    bytes32(mandateId),
+  ];
+  const contract = new StellarSdk.Contract(contractId);
+  const op = contract.call('register_invoice', ...args);
+  const { sim } = await simulate(merchantKeypair.publicKey(), op);
+  if (StellarSdk.rpc.Api.isSimulationError(sim)) {
+    return { ok: false, blockedBy: 'soroban-contract', error: parseContractError(sim) || 'SimulationError' };
+  }
+  const { txHash, returnValue } = await invokeContract({
     contractId, method: 'register_invoice', args, signer: merchantKeypair,
   });
   const id = StellarSdk.scValToNative(returnValue);
-  return { invoiceId: Buffer.from(id).toString('hex'), txHash };
+  return { ok: true, invoiceId: Buffer.from(id).toString('hex'), txHash };
 }
 
 /**
