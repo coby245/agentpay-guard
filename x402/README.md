@@ -11,7 +11,7 @@ Guard vault policy read on-chain before the agent signs**.
 x402 standardises how an agent pays an HTTP 402 invoice. It does not decide
 *how much* the agent may spend, *to whom*, or *how often*. Before signing,
 `agent.mjs` reads the USDC vault
-(`CBMFHLY36JQEIVH7GDWMIYBAZP2I5PYJIWMQBFMYPLU6TOXQPF6EKPYC`, see
+(`CAF7RTARTHVYZLGNF2OQESPPDLVUZLEODFSZ6KBW24K5EML6TF7XPDC4`, see
 `../deployment-usdc.json`) via Soroban RPC simulation — `get_state`,
 `is_allowed`, `get_merchant_cap`, `get_merchant_spent_today` — and refuses
 to sign if the payment breaks the per-tx cap, daily cap, per-merchant
@@ -92,9 +92,9 @@ Config via env: `X402_PAY_TO`, `X402_FACILITATOR_URL`, `X402_PORT`,
   **not** decrement the vault's on-chain `spent_today` (the gate compensates
   by counting today's approved x402 payments from its audit log). A
   compromised agent host that bypasses this client could still spend the
-  agent wallet's own USDC balance; keep that balance small. Vault-funded
-  spends with full on-chain enforcement are the `spend`/`spend_invoice`
-  path in the parent project.
+  agent wallet's own USDC balance; keep that balance small. Vault-funded spends with full on-chain enforcement are the
+  mandate-bound `spend_invoice` path in the parent project (the v4 vault
+  is invoice-only: direct `spend()` is rejected on-chain).
 - **Testnet only.** Coinbase's facilitator supports Stellar on testnet
   only; mainnet would use the OpenZeppelin Built-on-Stellar facilitator
   (`https://channels.openzeppelin.com/x402`, API key required) or a

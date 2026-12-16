@@ -25,7 +25,7 @@ import {
 
 export const VAULT_CONTRACT_ID =
   process.env.X402_VAULT_CONTRACT_ID ||
-  "CBMFHLY36JQEIVH7GDWMIYBAZP2I5PYJIWMQBFMYPLU6TOXQPF6EKPYC"; // USDC vault, see ../deployment-usdc.json
+  "CAF7RTARTHVYZLGNF2OQESPPDLVUZLEODFSZ6KBW24K5EML6TF7XPDC4"; // USDC vault, see ../deployment-usdc.json
 const RPC_URL = process.env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org";
 const AUDIT_PATH = fileURLToPath(new URL("./policy-audit.jsonl", import.meta.url));
 
