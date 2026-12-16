@@ -1,6 +1,7 @@
-// Deploy the Soroban allowance-guard to Stellar TESTNET and wire it up:
-// upload wasm -> create contract with constructor(owner, agent, native SAC,
-// 10 XLM per-tx / 25 XLM daily) -> allowlist merchant -> deposit 100 XLM.
+// Deploy the Soroban allowance-guard v4 to Stellar TESTNET:
+// upload wasm -> create contract constructor(owner, agent, native SAC,
+// 10/25 XLM caps, invoice_only=true) -> allowlist merchant (5/day
+// sub-cap) -> deposit 50 XLM -> owner registers buyer mandate.
 // Writes public deployment.json (contract ID + tx hashes, no secrets).
 // Prereq: build the wasm first:
 //   stellar contract build --manifest-path contracts/Cargo.toml
@@ -9,7 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { loadWallets } from '../src/stellar.mjs';
-import { rpc, NATIVE_SAC, invokeContract, addr, i128 } from '../src/contract.mjs';
+import { rpc, NATIVE_SAC, invokeContract, addr, i128, registerMandate, latestLedger } from '../src/contract.mjs';
 
 const WASM_CANDIDATES = [
   process.env.WASM_PATH,
@@ -65,8 +66,8 @@ const create = await submit(owner, StellarSdk.Operation.createCustomContract({
   address: StellarSdk.Address.fromString(owner.publicKey()),
   wasmHash,
   salt,
-  constructorArgs: [addr(owner.publicKey()), addr(agent.publicKey()), addr(NATIVE_SAC), i128(10), i128(25)],
-}), 'create contract (constructor: owner/agent/caps)');
+  constructorArgs: [addr(owner.publicKey()), addr(agent.publicKey()), addr(NATIVE_SAC), i128(10), i128(25), StellarSdk.nativeToScVal(true)],
+}), 'create contract v4 (constructor: owner/agent/caps/invoice-only)');
 const contractId = StellarSdk.scValToNative(create.returnValue);
 console.log(`Contract ID: ${contractId}`);
 
@@ -76,9 +77,19 @@ const allow = await invokeContract({
 console.log(`add_merchant_with_cap (5 XLM/day sub-cap): ${allow.txHash}`);
 
 const deposit = await invokeContract({
-  contractId, method: 'deposit', signer: owner, args: [addr(owner.publicKey()), i128(100)],
+  contractId, method: 'deposit', signer: owner, args: [addr(owner.publicKey()), i128(50)],
 });
-console.log(`deposit 100 XLM: ${deposit.txHash}`);
+console.log(`deposit 50 XLM: ${deposit.txHash}`);
+
+// Buyer mandate: owner authorizes agent purchases of exactly this
+// purpose from this merchant, up to 20 XLM total, ~58 days.
+const purposeHashHex = crypto.createHash('sha256').update('premium-market-signal').digest('hex');
+const mandateExpiry = (await latestLedger()) + 1_000_000;
+const mandate = await registerMandate({
+  contractId, ownerKeypair: owner, merchant: merchant.publicKey(),
+  purposeHashHex, maxAmount: 20, expiryLedger: mandateExpiry, nonce: 4,
+});
+console.log(`buyer mandate ${mandate.mandateId}: ${mandate.txHash}`);
 
 let previous = null;
 try { previous = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'deployment.json'), 'utf8')); } catch {}
@@ -90,16 +101,23 @@ const deployment = {
   owner: owner.publicKey(),
   agent: agent.publicKey(),
   merchant: merchant.publicKey(),
-  version: 3,
+  version: 4,
+  invoiceOnly: true,
   perTxCapXLM: 10,
   dailyCapXLM: 25,
   merchantSubCapXLM: 5,
-  initialDepositXLM: 100,
+  initialDepositXLM: 50,
   txs: {
     uploadWasm: upload.txHash,
     createContract: create.txHash,
     addMerchantWithCap: allow.txHash,
     deposit: deposit.txHash,
+    registerMandate: mandate.txHash,
+  },
+  demoMandate: {
+    mandateId: mandate.mandateId, merchant: merchant.publicKey(),
+    purpose: 'premium-market-signal', purposeHashHex,
+    maxAmountXLM: 20, expiryLedger: mandateExpiry,
   },
   deployedAt: new Date().toISOString(),
   previous: previous ? { contractId: previous.contractId, version: previous.version || 1, deployedAt: previous.deployedAt } : null,

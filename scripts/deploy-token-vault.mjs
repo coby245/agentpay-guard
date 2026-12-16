@@ -106,7 +106,7 @@ const upload = await submit(owner, StellarSdk.Operation.uploadContractWasm({ was
 const create = await submit(owner, StellarSdk.Operation.createCustomContract({
   address: StellarSdk.Address.fromString(owner.publicKey()),
   wasmHash, salt: crypto.randomBytes(32),
-  constructorArgs: [addr(owner.publicKey()), addr(agent.publicKey()), addr(USDC_SAC), i128(10), i128(25)],
+  constructorArgs: [addr(owner.publicKey()), addr(agent.publicKey()), addr(USDC_SAC), i128(10), i128(25), StellarSdk.nativeToScVal(false)],
 }), 'create APGUSD vault (constructor)');
 const contractId = StellarSdk.scValToNative(create.returnValue);
 console.log(`APGUSD vault contract: ${contractId}`);
