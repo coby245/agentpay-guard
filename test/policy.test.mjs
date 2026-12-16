@@ -67,9 +67,9 @@ test('validatePolicy catches threshold above per-tx cap', () => {
 });
 
 // --- Merchant payment verification (fabricated Horizon records) ---
-const invoice = { memo: 'apg:abc123', destination: MERCHANT, priceXLM: 1.5 };
-const goodTx = { successful: true, memo: 'apg:abc123', source_account: 'GAGENT' };
-const goodOps = [{ type: 'payment', asset_type: 'native', to: MERCHANT, amount: '1.5000000' }];
+const invoice = { memo: 'apg:abc123', destination: MERCHANT, priceXLM: 1.5, createdAt: new Date().toISOString() };
+const goodTx = { successful: true, memo: 'apg:abc123', source_account: 'GAGENT', created_at: new Date().toISOString() };
+const goodOps = [{ type: 'payment', asset_type: 'native', to: MERCHANT, amount: '1.5000000', source_account: 'GAGENT' }];
 
 test('merchant accepts a correct payment', () => {
   const v = verifyPaymentRecord({ tx: goodTx, operations: goodOps }, invoice, 'GAGENT');
