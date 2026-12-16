@@ -1,6 +1,6 @@
 {
   "name": "agentpay-guard",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Allowance for AI agents: Soroban-enforced spending limits + policy-guarded Stellar payments with pay-per-call API demo",
   "type": "module",
   "license": "MIT",
@@ -10,7 +10,10 @@
     "demo": "node scripts/demo.mjs",
     "test": "node --test test/*.test.mjs",
     "deploy:contract": "node scripts/deploy-contract.mjs",
-    "test:contract": "cd contracts && cargo test"
+    "test:contract": "cd contracts && cargo test",
+    "deploy:token-vault": "node scripts/deploy-token-vault.mjs",
+    "deploy:usdc-vault": "node scripts/deploy-usdc-vault.mjs",
+    "live": "python3 -m http.server 4021 --directory public-live"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^14.0.0"

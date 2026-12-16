@@ -1,0 +1,26 @@
+{
+  "network": "testnet",
+  "asset": "APGUSD (self-issued testnet demo stablecoin, not Circle USDC)",
+  "issuer": "GCKTI6VGMGQ3JWDGBXKBX4JFZCFQP6UTCJ5V5OQJIBJWBNEKNKABEWWD",
+  "tokenSac": "CDX4SNAQDA4NPLZFZY76CRGA4W4HYBVQPJM2RJJEJYFQAVXQCSBTRR5U",
+  "contractId": "CC6VDIA6Z4JJXESEYPMCIRU4BBTRMEBNNBTGGBXYY4L3P6TQ4PL7BJ6B",
+  "wasmHash": "5581b0cd362d4e6b35cef2066ad27b2363cbdae739f0a78298099e4ea179e05a",
+  "owner": "GCZ7NHW6SOEI3QKUWGB72IIMUOPRT7535OALMABD6PEOMMT2QEI2T6RT",
+  "agent": "GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ",
+  "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
+  "perTxCapUSDC": 10,
+  "dailyCapUSDC": 25,
+  "merchantSubCapUSDC": 5,
+  "initialDepositUSDC": 20,
+  "txs": {
+    "trustlineOwner": null,
+    "trustlineMerchant": null,
+    "uploadWasm": "967fd201db66f645911d77618fd1d8213ae17250628d87efa7e2dab0b55a8f15",
+    "createContract": "0c136e070f3a5e34baeda30e5384c5733cb27bb5a4ccfd9ba3d945f072b83404",
+    "initialize": "ffbdb23f103772e3851bb81206dd2b0759a46904a6fa90a2ca8b76b55b93a7d5",
+    "addMerchantWithCap": "3809d6c6ef93a395b0da9fdb6aa6c06438bdfab3b4a8fa315a6b33b62dcf4c0b",
+    "deposit": "ffed08f0bd91b7a6f9628fa06d7fd41d113e446fa7bde4aa35ddb8871478ccaa",
+    "demoSpend2USDC": "c85e0d5c294e5adb4ada3e63e5ee9ccca820b1a40925ebe770bfccc27698533f"
+  },
+  "deployedAt": "2026-12-16T02:52:28.214Z"
+}
