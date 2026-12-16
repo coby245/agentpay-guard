@@ -12,7 +12,17 @@ import { createEd25519Signer, getNetworkPassphrase } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { fileURLToPath } from "node:url";
 import { NETWORK, ROUTE_PATH } from "./merchant.mjs";
-import { gatePayment } from "./policy-gate.mjs";
+import { gatePayment, confirmReservation, releaseReservation } from "./policy-gate.mjs";
+import { readFileSync } from "node:fs";
+
+// Buyer mandate + canonical purchase commitment the gate verifies against
+// (registered on the USDC vault; see ../deployment-usdc.json).
+function loadMandate() {
+  try {
+    const d = JSON.parse(readFileSync(new URL("../deployment-usdc.json", import.meta.url), "utf8"));
+    return d.demoMandate || null;
+  } catch { return null; }
+}
 
 dotenv.config({ path: fileURLToPath(new URL("../.env", import.meta.url)), quiet: true });
 
@@ -43,15 +53,24 @@ export async function payOnce(baseUrl) {
 
   // Policy gate: check the exact requirement against the on-chain vault
   // policy BEFORE creating/signing any payment payload.
+  const mandate = loadMandate();
   const policy = await gatePayment({
     sourcePub: signer.address,
     amountStroops: BigInt(req.amount ?? req.maxAmountRequired),
     payTo: req.payTo,
     asset: req.asset,
     network: req.network,
+    mandateId: mandate?.mandateId,
+    commitment: mandate?.commitment,
   });
 
-  let paymentPayload = await client.createPaymentPayload(paymentRequired);
+  let paymentPayload;
+  try {
+    paymentPayload = await client.createPaymentPayload(paymentRequired);
+  } catch (e) {
+    releaseReservation(policy.reservationId);
+    throw e;
+  }
   // Fee = 1 stroop: facilitator sponsors/rebuilds settlement; avoids testnet
   // facilitator limit issue (per Stellar x402 quickstart).
   const networkPassphrase = getNetworkPassphrase(NETWORK);
@@ -74,7 +93,15 @@ export async function payOnce(baseUrl) {
     };
   }
   const headers = httpClient.encodePaymentSignatureHeader(paymentPayload);
-  const response = await fetch(url, { method: "GET", headers });
+  let response;
+  try {
+    response = await fetch(url, { method: "GET", headers });
+  } catch (e) {
+    releaseReservation(policy.reservationId);
+    throw e;
+  }
+  if (response.status === 200) confirmReservation(policy.reservationId);
+  else releaseReservation(policy.reservationId);
   const body = await response.text();
   let settle = null;
   try {

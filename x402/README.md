@@ -1,11 +1,17 @@
 # AgentPay Guard × x402 — policy-gated USDC pay-per-call on Stellar testnet
 
+> ⚠️ **Advisory gate:** the policy/mandate check runs client-side before
+> signing. It is not chain-enforced settlement — a compromised host that
+> bypasses this client can still spend the agent wallet's own small USDC
+> balance. Chain-enforced spends are the mandate-invoice path in the
+> parent project. See Honest limitations.
+
 A working [x402](https://www.x402.org/) flow using the official
 [`@x402/stellar`](https://www.npmjs.com/package/@x402/stellar) packages
 (`exact` scheme, x402 v2), settled in **real Circle testnet USDC** through
 Coinbase's hosted testnet facilitator (`https://www.x402.org/facilitator`,
 fees sponsored, no API key) — with every payment **gated by the AgentPay
-Guard vault policy read on-chain before the agent signs**.
+Guard vault policy + buyer mandate read on-chain before the agent signs**.
 
 **x402 is the transport; the AgentPay Guard vault is the policy.**
 x402 standardises how an agent pays an HTTP 402 invoice. It does not decide
@@ -13,11 +19,15 @@ x402 standardises how an agent pays an HTTP 402 invoice. It does not decide
 `agent.mjs` reads the USDC vault
 (`CAF7RTARTHVYZLGNF2OQESPPDLVUZLEODFSZ6KBW24K5EML6TF7XPDC4`, see
 `../deployment-usdc.json`) via Soroban RPC simulation — `get_state`,
-`is_allowed`, `get_merchant_cap`, `get_merchant_spent_today` — and refuses
-to sign if the payment breaks the per-tx cap, daily cap, per-merchant
-sub-cap, allowlist, pause flag, asset or network. Every decision is
-appended to `policy-audit.jsonl` (gitignored), and today's approved x402
-payments count toward the daily/sub-cap checks.
+`is_allowed`, `get_merchant_cap`, `get_merchant_spent_today`,
+`get_mandate`, payer token `balance` — and refuses to sign if the payment
+breaks the per-tx cap, daily cap (all merchants), per-merchant sub-cap,
+allowlist, pause flag, asset/network, payer balance, or the buyer mandate
+(merchant, canonical purchase commitment hash, cumulative budget, expiry,
+per-purchase bound). Allowed payments take a reservation under a mutex
+before signing (confirmed/released after settlement), so parallel
+payments cannot race past a cap; a corrupt audit log fails closed.
+Decisions are appended to `policy-audit.jsonl` (gitignored).
 
 ## Run it (one command)
 
@@ -56,7 +66,8 @@ from the owner wallet).
 | Unpaid $0.01 request | HTTP 402, `amount: "100000"` (0.01 USDC), asset `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (Circle USDC SAC) |
 | Policy gate | Allowed — vault per-tx cap 50,000,000 stroops, remaining today 80,000,000, merchant allowlisted |
 | Paid request | HTTP 200, settlement `success: true`, payer = agent `GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ` |
-| Settlement tx | [`acf0baa76172637a9d6ad58ce2369a5b6aa32a9cbc5b58d532196551f4f775ad`](https://stellar.expert/explorer/testnet/tx/acf0baa76172637a9d6ad58ce2369a5b6aa32a9cbc5b58d532196551f4f775ad) |
+| Settlement tx (v5 mandate gate) | [`74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
+| Settlement tx (earlier gate) | [`acf0baa76172637a9d6ad58ce2369a5b6aa32a9cbc5b58d532196551f4f775ad`](https://stellar.expert/explorer/testnet/tx/acf0baa76172637a9d6ad58ce2369a5b6aa32a9cbc5b58d532196551f4f775ad) |
 | Replay same header | HTTP 402 `invalid_exact_stellar_payload_simulation_failed` |
 | Agent funding (one-time) | trustline [`fd8e3fc8…`](https://stellar.expert/explorer/testnet/tx/fd8e3fc8b89636f6c0a8c29a7a375aa29ce683e973a63c889e6094154b5b2bfd), owner→agent 1 USDC [`659d2c51…`](https://stellar.expert/explorer/testnet/tx/659d2c51c8bdc1b5cea91c34bda5df2853995f764901d5037ad8c33e55ad931e) |
 | Earlier transport-only proof | owner-wallet payer, tx [`fa5566bb…`](https://stellar.expert/explorer/testnet/tx/fa5566bb72b6bc68670ae29ef8fe88880013eb0dcc66759eb4f579c1b1a85f93), ledger 6274262 |

@@ -1,17 +1,24 @@
-// Policy gate: before the agent signs any x402 payment, read the AgentPay
-// Guard USDC vault policy ON-CHAIN (Soroban RPC simulation, no signing) and
-// refuse to sign if the payment would break it.
+// Policy gate (ADVISORY, client-side): before the agent signs any x402
+// payment, read the AgentPay Guard USDC vault policy + buyer mandate
+// ON-CHAIN (Soroban RPC simulation, no signing) and refuse to sign if the
+// payment would break it.
 //
 // Honest architecture note: x402 "exact" on Stellar settles a SEP-41
 // transfer(from,to,amount) authorised by the payer account. The vault is a
 // contract without a custom-account __check_auth, so it cannot be the
 // payer in the standard scheme/facilitator flow. This gate therefore
-// enforces the vault's policy at signing time in the agent client; the
-// settlement itself pays from the agent wallet and does NOT decrement the
-// vault's on-chain spent_today. To keep the daily/sub-cap accounting
-// honest, the gate adds today's already-approved x402 payments (from the
-// local audit log) on top of the vault's on-chain spent_today.
+// enforces the vault's policy at signing time in the agent client; a
+// compromised host that bypasses this client can still spend the agent
+// wallet's own small USDC balance. Settlement does NOT decrement the
+// vault's on-chain spent_today or mandate spent, so the gate adds today's
+// gate-approved/reserved x402 payments (local audit log) on top of the
+// on-chain figures — daily total across ALL merchants, sub-cap per
+// merchant. Reservations are taken under an in-process mutex before
+// signing and confirmed/released by the caller after settlement, so
+// parallel payments cannot race past a cap. A corrupt audit log fails
+// closed (gate refuses) instead of silently resetting the accounting.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   Contract,
@@ -22,6 +29,7 @@ import {
   rpc,
   scValToNative,
 } from "@stellar/stellar-sdk";
+import { computePurchaseCommitment } from "../sdk/purchase-commitment.mjs";
 
 export const VAULT_CONTRACT_ID =
   process.env.X402_VAULT_CONTRACT_ID ||
@@ -73,28 +81,93 @@ export async function readVaultPolicy(sourcePub, merchant) {
   };
 }
 
-/** Sum of today's (UTC) gate-approved x402 payments to a merchant, stroops. */
-export function approvedTodayFromAudit(merchant, now = new Date()) {
-  if (!existsSync(AUDIT_PATH)) return 0n;
-  const day = now.toISOString().slice(0, 10);
-  let sum = 0n;
-  for (const line of readFileSync(AUDIT_PATH, "utf8").split("\n")) {
+/** Read a buyer mandate from the vault. Simulation only; null if unknown. */
+export async function readMandate(sourcePub, mandateIdHex) {
+  const raw = await simulateView(sourcePub, VAULT_CONTRACT_ID, "get_mandate", [
+    nativeToScVal(Buffer.from(mandateIdHex, "hex"), { type: "bytes" }),
+  ]);
+  if (!raw) return null;
+  const latest = await server.getLatestLedger();
+  return {
+    mandateId: mandateIdHex,
+    merchant: raw.merchant,
+    purposeHashHex: Buffer.from(raw.purpose_hash).toString("hex"),
+    maxAmount: BigInt(raw.max_amount),
+    spent: BigInt(raw.spent),
+    expiryLedger: raw.expiry_ledger,
+    revoked: Boolean(raw.revoked),
+    latestLedger: latest.sequence,
+  };
+}
+
+/** Payer's own token balance (the wallet that actually settles x402). */
+export async function readPayerBalance(sourcePub, assetContractId) {
+  const bal = await simulateView(sourcePub, assetContractId, "balance", [
+    nativeToScVal(sourcePub, { type: "address" }),
+  ]);
+  return BigInt(bal);
+}
+
+// --- audit log accounting (fail-closed) ---------------------------------
+// Events: reserved -> confirmed | released; blocked (no reservation);
+// legacy "allowed" counts as confirmed. A reservation counts toward caps
+// from the moment it is taken, so concurrent payments see each other.
+
+export function parseAudit(text) {
+  const events = [];
+  for (const [i, line] of text.split("\n").entries()) {
     if (!line.trim()) continue;
     try {
-      const e = JSON.parse(line);
-      if (e.decision === "allowed" && e.payTo === merchant && e.at?.startsWith(day)) {
-        sum += BigInt(e.amountStroops);
-      }
-    } catch { /* skip corrupt audit line */ }
+      events.push(JSON.parse(line));
+    } catch {
+      throw new Error(`policy audit log corrupt at line ${i + 1}; refusing to gate (fail closed)`);
+    }
   }
-  return sum;
+  return events;
+}
+
+/**
+ * Today's (UTC) gate-approved x402 totals from audit events:
+ * { total, merchant } in stroops. Reserved-but-unreleased and confirmed
+ * payments count; released reservations are subtracted back out.
+ */
+export function approvedTodayFromEvents(events, merchant, now = new Date()) {
+  const day = now.toISOString().slice(0, 10);
+  const released = new Set(
+    events.filter((e) => e.decision === "released" && e.reservationId)
+      .map((e) => e.reservationId),
+  );
+  let total = 0n;
+  let merchantTotal = 0n;
+  for (const e of events) {
+    if (!e.at?.startsWith(day)) continue;
+    if (e.decision !== "allowed" && e.decision !== "reserved" && e.decision !== "confirmed") continue;
+    if (e.decision === "confirmed") continue; // its reservation already counted
+    if (e.reservationId && released.has(e.reservationId)) continue;
+    const amt = BigInt(e.amountStroops);
+    total += amt;
+    if (e.payTo === merchant) merchantTotal += amt;
+  }
+  return { total, merchant: merchantTotal };
+}
+
+export function approvedTodayFromAudit(merchant, now = new Date(), auditPath = AUDIT_PATH) {
+  if (!existsSync(auditPath)) return { total: 0n, merchant: 0n };
+  return approvedTodayFromEvents(parseAudit(readFileSync(auditPath, "utf8")), merchant, now);
 }
 
 /**
  * Pure policy evaluation. amountStroops: BigInt. Returns
  * { allowed, reasons[] } — every violated rule is listed.
+ * mandate: readMandate() result or null; commitment: purchase descriptor
+ * (its hash must equal the mandate purpose_hash); payerBalance: BigInt
+ * balance of the settling wallet (not the vault).
  */
-export function evaluatePolicy(policy, { amountStroops, payTo, asset, network, approvedToday = 0n }) {
+export function evaluatePolicy(policy, {
+  amountStroops, payTo, asset, network,
+  approvedTodayTotal = 0n, approvedTodayMerchant = 0n,
+  mandate = null, commitment = null, payerBalance = null,
+}) {
   const reasons = [];
   if (network !== "stellar:testnet") reasons.push(`network ${network} is not stellar:testnet`);
   if (asset !== policy.token) reasons.push(`asset ${asset} is not the vault token ${policy.token}`);
@@ -104,22 +177,61 @@ export function evaluatePolicy(policy, { amountStroops, payTo, asset, network, a
   if (amountStroops > policy.perTxCap) {
     reasons.push(`amount ${amountStroops} exceeds per-tx cap ${policy.perTxCap}`);
   }
-  const effectiveSpent = policy.spentToday + approvedToday;
+  const effectiveSpent = policy.spentToday + approvedTodayTotal;
   if (effectiveSpent + amountStroops > policy.dailyCap) {
     reasons.push(
-      `daily cap exceeded: spent ${effectiveSpent} (vault ${policy.spentToday} + x402 today ${approvedToday}) + ${amountStroops} > ${policy.dailyCap}`,
+      `daily cap exceeded: spent ${effectiveSpent} (vault ${policy.spentToday} + x402 today all merchants ${approvedTodayTotal}) + ${amountStroops} > ${policy.dailyCap}`,
     );
   }
   if (policy.merchantCap > 0n) {
-    const merchantEffective = policy.merchantSpentToday + approvedToday;
+    const merchantEffective = policy.merchantSpentToday + approvedTodayMerchant;
     if (merchantEffective + amountStroops > policy.merchantCap) {
       reasons.push(
         `merchant sub-cap exceeded: spent ${merchantEffective} + ${amountStroops} > ${policy.merchantCap}`,
       );
     }
   }
-  if (amountStroops > policy.balance) {
-    reasons.push(`amount ${amountStroops} exceeds vault balance ${policy.balance}`);
+  if (payerBalance != null && amountStroops > payerBalance) {
+    reasons.push(`amount ${amountStroops} exceeds payer wallet balance ${payerBalance}`);
+  }
+  // Buyer-mandate binding: the payment must be the purchase the buyer
+  // mandated — same merchant, same canonical commitment, within the
+  // mandate's remaining budget and expiry.
+  if (!mandate) {
+    reasons.push("no buyer mandate supplied; gate requires a mandate-bound purchase");
+  } else {
+    if (mandate.merchant !== payTo) {
+      reasons.push(`mandate merchant ${mandate.merchant} != payTo ${payTo}`);
+    }
+    if (mandate.revoked) reasons.push("mandate is revoked");
+    if (mandate.latestLedger != null && mandate.latestLedger >= mandate.expiryLedger) {
+      reasons.push(`mandate expired at ledger ${mandate.expiryLedger} (now ${mandate.latestLedger})`);
+    }
+    if (mandate.spent + approvedTodayMerchant + amountStroops > mandate.maxAmount) {
+      reasons.push(
+        `mandate budget exceeded: spent ${mandate.spent} + x402 today ${approvedTodayMerchant} + ${amountStroops} > max ${mandate.maxAmount}`,
+      );
+    }
+    if (!commitment) {
+      reasons.push("no purchase commitment supplied; cannot verify mandated purchase");
+    } else {
+      let hash = null;
+      try { hash = computePurchaseCommitment(commitment); }
+      catch (e) { reasons.push(`invalid purchase commitment: ${e.message}`); }
+      if (hash && hash !== mandate.purposeHashHex) {
+        reasons.push("purchase commitment does not match mandate purpose_hash (different endpoint/SKU/asset/bound)");
+      }
+      if (commitment.amountBoundStroops != null
+          && amountStroops > BigInt(commitment.amountBoundStroops)) {
+        reasons.push(`amount ${amountStroops} exceeds committed bound ${commitment.amountBoundStroops}`);
+      }
+      if (commitment.merchant && commitment.merchant !== payTo) {
+        reasons.push(`commitment merchant ${commitment.merchant} != payTo ${payTo}`);
+      }
+      if (commitment.asset && commitment.asset !== asset) {
+        reasons.push(`commitment asset ${commitment.asset} != payment asset ${asset}`);
+      }
+    }
   }
   return { allowed: reasons.length === 0, reasons };
 }
@@ -132,34 +244,66 @@ export class PolicyBlockedError extends Error {
   }
 }
 
+// In-process mutex: gate evaluation + reservation append are atomic with
+// respect to other gatePayment calls in this process.
+let gateChain = Promise.resolve();
+function withGateLock(fn) {
+  const run = gateChain.then(fn, fn);
+  gateChain = run.then(() => {}, () => {});
+  return run;
+}
+
+function appendAudit(record, auditPath = AUDIT_PATH) {
+  appendFileSync(auditPath, JSON.stringify({ at: new Date().toISOString(), ...record }) + "\n");
+}
+
+/** Confirm a reservation after successful settlement (accounting only). */
+export function confirmReservation(reservationId, auditPath = AUDIT_PATH) {
+  if (reservationId) appendAudit({ decision: "confirmed", reservationId }, auditPath);
+}
+
+/** Release a reservation after a failed/abandoned settlement. */
+export function releaseReservation(reservationId, auditPath = AUDIT_PATH) {
+  if (reservationId) appendAudit({ decision: "released", reservationId }, auditPath);
+}
+
 /**
- * Gate one x402 payment requirement against the on-chain vault policy.
- * Appends an audit record either way; throws PolicyBlockedError if denied
- * (caller must not sign). Returns the policy snapshot when allowed.
+ * Gate one x402 payment requirement against on-chain vault policy +
+ * buyer mandate. On allow, takes a reservation (counts toward caps
+ * immediately) and returns { ...policy, reservationId, mandate };
+ * caller MUST confirmReservation after settlement or releaseReservation
+ * on failure. Throws PolicyBlockedError if denied (nothing signed).
  */
-export async function gatePayment({ sourcePub, amountStroops, payTo, asset, network }) {
-  const policy = await readVaultPolicy(sourcePub, payTo);
-  const approvedToday = approvedTodayFromAudit(payTo);
-  const { allowed, reasons } = evaluatePolicy(policy, {
-    amountStroops: BigInt(amountStroops),
-    payTo,
-    asset,
-    network,
-    approvedToday,
-  });
-  appendFileSync(
-    AUDIT_PATH,
-    JSON.stringify({
-      at: new Date().toISOString(),
-      decision: allowed ? "allowed" : "blocked",
+export async function gatePayment({
+  sourcePub, amountStroops, payTo, asset, network,
+  mandateId, commitment, auditPath = AUDIT_PATH,
+}) {
+  return withGateLock(async () => {
+    const [policy, mandate, payerBalance] = await Promise.all([
+      readVaultPolicy(sourcePub, payTo),
+      mandateId ? readMandate(sourcePub, mandateId) : Promise.resolve(null),
+      readPayerBalance(sourcePub, asset),
+    ]);
+    // Throws on corrupt audit -> fail closed, no signing.
+    const approved = approvedTodayFromAudit(payTo, new Date(), auditPath);
+    const { allowed, reasons } = evaluatePolicy(policy, {
+      amountStroops: BigInt(amountStroops),
+      payTo, asset, network,
+      approvedTodayTotal: approved.total,
+      approvedTodayMerchant: approved.merchant,
+      mandate, commitment, payerBalance,
+    });
+    const reservationId = allowed ? randomUUID() : null;
+    appendAudit({
+      decision: allowed ? "reserved" : "blocked",
+      reservationId,
       amountStroops: String(amountStroops),
-      payTo,
-      asset,
-      network,
+      payTo, asset, network,
       vault: VAULT_CONTRACT_ID,
+      mandateId: mandateId || null,
       reasons,
-    }) + "\n",
-  );
-  if (!allowed) throw new PolicyBlockedError(reasons);
-  return policy;
+    }, auditPath);
+    if (!allowed) throw new PolicyBlockedError(reasons);
+    return { ...policy, reservationId, mandate };
+  });
 }
