@@ -107,7 +107,7 @@ AgentPay Guard deliberately extends that base in three ways:
   payment intents instead of trusting agent-chosen amounts. The vault is
   token-generic (any SEP-41), proven with Circle testnet USDC, so the same
   guard works for USDC in production.
-- **Code quality (20)** — 16 Soroban contract unit tests + 28 JS unit tests,
+- **Code quality (20)** — 16 Soroban contract unit tests + 43 JS unit tests (incl. security-audit regression tests),
   small single-responsibility modules, one JS dependency, secrets only in
   gitignored `.env`, constructor-initialized contract (no front-run window),
   localhost-only token-guarded write API, honest limitations below.
@@ -172,14 +172,17 @@ npm start
 Other commands:
 
 ```bash
-npm test               # 28 JS unit tests (policy, merchant, agent loop, injection)
+npm test               # 43 JS unit tests (policy, merchant, agent loop, injection, audit fixes)
 npm run test:contract  # 16 Soroban contract unit tests (cargo test)
 npm run demo           # scripted end-to-end demo with real testnet transactions
 npm run live           # serve the live contract verifier locally
+npm run extend-ttl     # extend vault state TTL (~30 days; permissionless rent)
 ```
 
-Environment variables (all optional, see `.env.example`): `OWNER_SECRET`,
-`AGENT_SECRET`, `MERCHANT_SECRET` (testnet keys, auto-generated if absent),
+Environment variables (all optional, see `.env.example`): `OWNER_PUBLIC`,
+`AGENT_SECRET`, `MERCHANT_SECRET` (testnet keys, auto-generated if absent;
+the owner *secret* lives separately in gitignored `.env.owner`, read only
+by deploy/owner scripts — the server never loads it),
 `PORT` (4020), `HOST` (default `127.0.0.1`), `APG_API_TOKEN` (write-API token;
 random per process if unset), `CONTRACT_ID`, `LLM_API_KEY` + `LLM_API_URL` +
 `LLM_MODEL` (optional LLM planner).
@@ -229,17 +232,44 @@ Only JS dependency: `@stellar/stellar-sdk`.
 
 ## Security notes
 
+An independent security audit (2026-12-16) reviewed this codebase; the
+findings were fixed and regression-tested (`test/security-fixes.test.mjs`):
+
 - **Constructor initialization** — owner/agent/token/caps are set atomically
   at contract creation; there is no deploy-then-initialize race to front-run.
-- **Localhost-only server** — binds `127.0.0.1` by default (`HOST` to override).
-- **Token-guarded writes** — every `POST /api/*` requires the per-process
-  `x-apg-token` injected only into the dashboard page, JSON content-type, and
-  a localhost Host/Origin (CSRF guard). Verified: no token → 401, foreign
-  Origin → 403.
+- **Localhost-only server, token never leaves loopback** — binds `127.0.0.1`
+  by default (`HOST` to override). The dashboard page embeds the write-API
+  token, so `GET /` and the read APIs are served only to requests that
+  actually arrived over loopback (socket address checked, not just
+  forgeable Host/Origin headers). Every `POST /api/*` additionally requires
+  the per-process `x-apg-token`, JSON content-type, and a localhost
+  Host/Origin (CSRF guard). Request bodies are capped at 64 KB; invoice
+  creation is rate-limited and expired invoices are pruned.
+- **Redeem is fully bound** — the merchant releases data only for a
+  transaction that provably is an allowance-guard `spend`/`spend_invoice`
+  call on the expected contract, paying at least the invoice price to this
+  merchant (decoded invocation parameters *and* asset balance changes),
+  from the agent wallet, after the invoice was created. Old transactions,
+  dust invocations and other contracts are rejected; each invoice and each
+  tx hash redeems exactly once (atomic claim, no double-redeem race).
+- **Owner/agent key separation** — the server holds only the agent secret
+  plus the owner's public address; the owner secret lives in gitignored
+  `.env.owner`, read only by deploy/owner scripts. Env files are written
+  preserving unknown keys and forced to mode 600.
+- **Race-safe caps, fail-closed store** — daily-cap spend is reserved
+  synchronously before signing (no check-then-spend race), pending
+  approvals are claimed atomically, the JSON store writes via tmp+rename,
+  and a corrupt store file refuses payments instead of resetting caps.
+- **No budget, no blank cheque** — an agent task without a stated budget
+  still needs human approval above 3 XLM; it never pays the merchant's
+  price automatically.
+- **Pinned live-page SDK** — `live/stellar-sdk.min.js` is a verbatim copy
+  of the `@stellar/stellar-sdk` 14.6.1 dist bundle (sha256
+  `e229641d…b74b`, license alongside), not a CDN fetch.
 - **Claim hygiene** — rejections evaluated in simulation are labelled
   `SIMULATION` in the audit log; only submitted transactions are `ON-CHAIN`.
-- Secrets live only in gitignored `.env` (mode 600); testnet keys only, the
-  code refuses mainnet.
+- Secrets live only in gitignored `.env` / `.env.owner` (mode 600);
+  testnet keys only, the code refuses mainnet.
 
 ## Limitations (honest WIP)
 
@@ -252,8 +282,10 @@ Only JS dependency: `@stellar/stellar-sdk`.
 - Single agent, single merchant, JSON-file store; dashboard is a local demo
   (token-guarded, localhost-only — still not a production service).
 - Merchant data payload is a demo signal, not a real data product.
-- Contract is unaudited hackathon code; instance storage only (no TTL
-  extension strategy yet) — testnet use only.
+- Contract is unaudited hackathon code; instance storage only — Soroban
+  state TTL must be extended periodically or an idle vault archives
+  (`npm run extend-ttl` extends instance + wasm entries ~30 days,
+  permissionlessly, no redeploy). Testnet use only.
 
 ## Roadmap
 

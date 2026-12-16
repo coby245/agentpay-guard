@@ -44,3 +44,22 @@ the first prototype, contract, dashboard and videos were all created on
 - Server hardening: binds `127.0.0.1`, token-guarded write API + CSRF checks
 - README rewritten to the official rubric (30/25/25/20) with prior-art section
 - Tests: 16 contract + 28 JS, all passing
+
+## 16 Dec 2026 — security audit fixes (v3.0.1)
+
+- Independent security audit (15 findings) reviewed against the v3 tree;
+  constructor front-run and unauthenticated LAN API were already fixed in
+  v3. Remaining findings fixed same day: dashboard token served only over
+  true loopback (socket check), demo binds 127.0.0.1, merchant redeem fully
+  bound to contract/method/merchant/amount/time with atomic claim
+  (no double-redeem), owner secret separated into `.env.owner` (server
+  holds only agent secret + owner public), env writes preserve unknown
+  keys + mode 600, daily-cap reserve-before-sign race fix, fail-closed
+  atomic JSON store, no-budget agent tasks need human approval above
+  3 XLM, 64 KB body cap + invoice rate-limit/prune, live-page SDK replaced
+  with pinned @stellar/stellar-sdk 14.6.1 bundle (sha256 e229641d…b74b).
+- Vault state TTL extended ~30 days (permissionless, no redeploy):
+  XLM vault tx `672257753711c040893d673b797cc986558cd371886c38bbc1049717d6e1522f`,
+  USDC vault tx `a0ba4608ef145b7a7a4de10c63b6bbc473ebcc27a274c49c5572f2001f694797`
+  (`npm run extend-ttl`).
+- Tests: 16 contract + 43 JS, all passing.
