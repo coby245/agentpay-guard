@@ -1,7 +1,7 @@
 {
   "name": "agentpay-guard",
-  "version": "2.0.0",
-  "description": "Allowance for AI agents: Soroban-enforced spending limits + policy-guarded Stellar payments with pay-per-call API demo",
+  "version": "3.0.0",
+  "description": "Intent-bound spending allowance for AI agents: Soroban vault with caps, per-merchant sub-caps and single-use merchant-issued invoices",
   "type": "module",
   "license": "MIT",
   "scripts": {

@@ -1,27 +1,34 @@
 {
   "network": "testnet",
-  "contractId": "CCGON6IVZNSNJOZXM23LH4LIJP5YWMLKA5W47ZD4CKZJVGOHUHE46D2V",
-  "wasmHash": "5581b0cd362d4e6b35cef2066ad27b2363cbdae739f0a78298099e4ea179e05a",
+  "contractId": "CAW4O222CUZUNNJNDYOMVD5E5QFUVDGSQIQEBPE4AE4PFPC53X2OCXBH",
+  "wasmHash": "8152b5e43a529858bd4d18d7a95d85ea8b84861bb6ab84df4e74658fdcd800b6",
   "nativeSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "owner": "GCZ7NHW6SOEI3QKUWGB72IIMUOPRT7535OALMABD6PEOMMT2QEI2T6RT",
   "agent": "GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ",
   "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
-  "version": 2,
+  "version": 3,
   "perTxCapXLM": 10,
   "dailyCapXLM": 25,
   "merchantSubCapXLM": 5,
   "initialDepositXLM": 100,
   "txs": {
-    "uploadWasm": "8e2a8e853f3da45be620d033a398a2c0bd7985c1107ba4bfd71c876137624aa4",
-    "createContract": "6dd6ea9ac25bd412b30ac72a905f84dd88dee4545639883ca0bfc988c3379769",
-    "initialize": "753d019a37bf5b49b0fe80c17cc08b45840416dc325b704d52f4361b8a57b082",
-    "addMerchantWithCap": "12338d795e097693515b9db44c75d5e75844172116f85a4cf51426afadb726ee",
-    "deposit": "3b759928de9cf31f7d3cf0fcf4d95238578d150679e310dd0012cc648e53e8fa"
+    "uploadWasm": "747c329ab7ee0be77728543299e72972804faab08ce3fdbf4091c0e8a5f09c73",
+    "createContract": "5e3d6ddeec05fa648ac7420403d2300756694ebd8abe654430ae542546ed9111",
+    "addMerchantWithCap": "c996065ae9c06196f9b20151707856391745e6c79fc49b48d60c4be5b58d8c7c",
+    "deposit": "3565f88ce57d82fca93db2561a1023c451f7d7671b98b9204290423b4fcaedfc"
   },
-  "deployedAt": "2026-12-16T02:50:09.382Z",
+  "deployedAt": "2026-12-16T04:10:13.409Z",
   "previous": {
-    "contractId": "CAJ4TNUWEYGVUOUNWJBNES4TIYGFD27NDXA5W4LOMHY6DOQVBT6LVF6H",
-    "version": 1,
-    "deployedAt": "2026-12-16T01:53:54.346Z"
+    "contractId": "CCGON6IVZNSNJOZXM23LH4LIJP5YWMLKA5W47ZD4CKZJVGOHUHE46D2V",
+    "version": 2,
+    "deployedAt": "2026-12-16T02:50:09.382Z"
+  },
+  "demoEvidence": {
+    "invoiceRegister": "bbd47750785ea11af9fd022d9e1f4c62a9f0387db0183f6f390d74183547104c",
+    "invoiceId": "28a8295d833719f51e993520e27debd51dd43aa56e625d5469010336d9e4028a",
+    "invoiceSpend1_5XLM": "be8b77493c9465fa871dce6d6017df145908d3bb3d59c19f897ba4a20725ab86",
+    "invoiceTamperAttempt": "rejected at simulation: InvoiceMismatch (9 XLM vs registered 1.5 XLM)",
+    "invoiceReplayAttempt": "rejected at simulation: InvoiceAlreadyUsed",
+    "agentTaskInvoiceSpend1_5XLM": "ab3ce8563ba321643f6b8313ada6a9bc306d7193ce61b21b3b908ffd90c671dd"
   }
 }
