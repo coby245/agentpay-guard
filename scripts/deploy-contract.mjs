@@ -50,7 +50,7 @@ async function submit(signer, operation, label) {
   return { txHash: sent.hash, returnValue: result.returnValue };
 }
 
-const { owner, agent, merchant } = await loadWallets();
+const { owner, agent, merchant } = await loadWallets({ includeOwner: true }); // owner script: reads .env.owner
 console.log(`Owner:    ${owner.publicKey()}`);
 console.log(`Agent:    ${agent.publicKey()}`);
 console.log(`Merchant: ${merchant.publicKey()}`);

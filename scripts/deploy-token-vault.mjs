@@ -51,7 +51,7 @@ async function friendbotUsdc(pub) {
   return res.ok;
 }
 
-const { owner, agent, merchant } = await loadWallets();
+const { owner, agent, merchant } = await loadWallets({ includeOwner: true }); // owner script: reads .env.owner
 console.log(`USDC SAC (testnet): ${USDC_SAC}`);
 await (await import('../src/stellar.mjs')).ensureFunded(issuer.publicKey());
 const trustlineTxs = {};

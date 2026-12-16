@@ -3,13 +3,25 @@
 import { createApp } from '../src/server.mjs';
 
 const { server, agent, merchant } = await createApp();
-await new Promise((r) => server.listen(0, r));
-const base = `http://localhost:${server.address().port}`;
+// Loopback only: the demo must never expose the token-guarded write API
+// (or the dashboard page that embeds the token) to the LAN.
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
 console.log('Agent   :', agent.publicKey());
 console.log('Merchant:', merchant.publicKey());
 
+// Fetch the dashboard like a browser would; it embeds the local API token.
+const dashboard = await (await fetch(base + '/')).text();
+const token = dashboard.match(/const APG_TOKEN=['"]([^'"]+)['"]/)?.[1];
+if (!token) throw new Error('dashboard did not embed an API token');
+const authHeaders = { 'Content-Type': 'application/json', 'x-apg-token': token };
+
 async function call(label, method, path) {
-  const res = await fetch(base + path, { method });
+  const res = await fetch(base + path, {
+    method,
+    headers: method === 'POST' ? authHeaders : undefined,
+    body: method === 'POST' ? '{}' : undefined,
+  });
   const body = await res.json();
   console.log(`\n=== ${label} -> HTTP ${res.status} ===`);
   console.log(JSON.stringify(body, null, 2));
@@ -28,7 +40,7 @@ try {
   if (buy.body.invoice && buy.body.payment?.txHash) {
     const res = await fetch(base + '/api/merchant/redeem', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({ invoiceId: buy.body.invoice.id, txHash: buy.body.payment.txHash }),
     });
     console.log(`\n=== 6. Replay same tx hash (expect 409) -> HTTP ${res.status} ===`);
