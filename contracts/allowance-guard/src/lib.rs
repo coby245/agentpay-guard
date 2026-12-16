@@ -36,6 +36,11 @@ pub enum DataKey {
     MerchantSpent(Address),
     /// Intent-bound invoice, keyed by its on-chain invoice id (sha256).
     Invoice(BytesN<32>),
+    /// When true, direct `spend` is rejected; only mandate-bound
+    /// invoices can move funds.
+    InvoiceOnly,
+    /// Owner-registered buyer mandate, keyed by mandate id (sha256).
+    Mandate(BytesN<32>),
 }
 
 /// A merchant-issued, intent-bound invoice. The agent may only pay
@@ -49,6 +54,24 @@ pub struct Invoice {
     pub purpose_hash: BytesN<32>,
     pub expiry_ledger: u32,
     pub used: bool,
+    /// Buyer mandate this invoice claims against.
+    pub mandate_id: BytesN<32>,
+}
+
+/// An on-chain purchase mandate registered by the owner (buyer):
+/// the agent may only pay invoices from `merchant`, for exactly this
+/// `purpose_hash`, up to `max_amount` in total, before `expiry_ledger`.
+/// This binds purpose to buyer authority — a merchant (or an injected
+/// agent) cannot invent a purpose the buyer never approved.
+#[derive(Clone)]
+#[contracttype]
+pub struct Mandate {
+    pub merchant: Address,
+    pub purpose_hash: BytesN<32>,
+    pub max_amount: i128,
+    pub spent: i128,
+    pub expiry_ledger: u32,
+    pub revoked: bool,
 }
 
 #[derive(Clone)]
@@ -63,6 +86,7 @@ pub struct GuardState {
     pub remaining_today: i128,
     pub balance: i128,
     pub paused: bool,
+    pub invoice_only: bool,
 }
 
 #[contracterror]
@@ -83,6 +107,13 @@ pub enum Error {
     InvoiceMismatch = 12,
     InvoiceAlreadyRegistered = 13,
     InvoiceNotFound = 14,
+    MandateNotFound = 15,
+    MandateMismatch = 16,
+    MandateExpired = 17,
+    MandateExceeded = 18,
+    MandateRevoked = 19,
+    MandateAlreadyRegistered = 20,
+    InvoiceOnlyMode = 21,
 }
 
 #[contract]
@@ -100,6 +131,7 @@ impl AllowanceGuard {
         token: Address,
         per_tx_cap: i128,
         daily_cap: i128,
+        invoice_only: bool,
     ) {
         if per_tx_cap <= 0 || daily_cap <= 0 {
             panic!("caps must be positive");
@@ -111,6 +143,7 @@ impl AllowanceGuard {
         s.set(&DataKey::PerTxCap, &per_tx_cap);
         s.set(&DataKey::DailyCap, &daily_cap);
         s.set(&DataKey::Paused, &false);
+        s.set(&DataKey::InvoiceOnly, &invoice_only);
         s.set(&DataKey::Spent, &(0u64, 0i128));
         env.events()
             .publish((symbol_short!("init"), owner), (agent, per_tx_cap, daily_cap));
@@ -134,10 +167,128 @@ impl AllowanceGuard {
         Ok(())
     }
 
-    /// The agent pays an allowlisted merchant within its allowance.
-    /// This is the only way the agent can move funds.
+    /// Direct agent payment. Rejected with `InvoiceOnlyMode` when the
+    /// vault is invoice-only (v4 default): funds may then only move by
+    /// paying a mandate-bound invoice via `spend_invoice`.
     pub fn spend(env: Env, merchant: Address, amount: i128) -> Result<i128, Error> {
+        Self::require_init(&env)?;
+        if env
+            .storage()
+            .instance()
+            .get::<_, bool>(&DataKey::InvoiceOnly)
+            .unwrap_or(true)
+        {
+            return Err(Error::InvoiceOnlyMode);
+        }
         Self::spend_inner(&env, merchant, amount)
+    }
+
+    /// Owner toggles invoice-only mode.
+    pub fn set_invoice_only(env: Env, invoice_only: bool) -> Result<(), Error> {
+        Self::require_owner(&env)?;
+        env.storage()
+            .instance()
+            .set(&DataKey::InvoiceOnly, &invoice_only);
+        env.events()
+            .publish((symbol_short!("inv_only"),), invoice_only);
+        Ok(())
+    }
+
+    pub fn is_invoice_only(env: Env) -> bool {
+        env.storage()
+            .instance()
+            .get::<_, bool>(&DataKey::InvoiceOnly)
+            .unwrap_or(true)
+    }
+
+    /// Owner (buyer) registers a purchase mandate on-chain. Only
+    /// invoices matching this merchant + purpose, within the remaining
+    /// mandate budget and expiry, can ever be paid from the vault.
+    pub fn register_mandate(
+        env: Env,
+        merchant: Address,
+        purpose_hash: BytesN<32>,
+        max_amount: i128,
+        expiry_ledger: u32,
+        nonce: u64,
+    ) -> Result<BytesN<32>, Error> {
+        let owner = Self::require_owner(&env)?;
+        let s = env.storage().instance();
+        if max_amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        if !s
+            .get::<_, bool>(&DataKey::Merchant(merchant.clone()))
+            .unwrap_or(false)
+        {
+            return Err(Error::MerchantNotAllowed);
+        }
+        if expiry_ledger <= env.ledger().sequence() {
+            return Err(Error::MandateExpired);
+        }
+        let mut preimage = Bytes::new(&env);
+        preimage.append(&Bytes::from_slice(&env, b"agentpay-mandate"));
+        preimage.append(&owner.to_xdr(&env));
+        preimage.append(&merchant.clone().to_xdr(&env));
+        preimage.append(&Bytes::from_array(&env, &purpose_hash.to_array()));
+        preimage.append(&max_amount.to_xdr(&env));
+        preimage.append(&expiry_ledger.to_xdr(&env));
+        preimage.append(&nonce.to_xdr(&env));
+        preimage.append(&env.current_contract_address().to_xdr(&env));
+        let mandate_id: BytesN<32> = env.crypto().sha256(&preimage).into();
+        if s.has(&DataKey::Mandate(mandate_id.clone())) {
+            return Err(Error::MandateAlreadyRegistered);
+        }
+        s.set(
+            &DataKey::Mandate(mandate_id.clone()),
+            &Mandate {
+                merchant: merchant.clone(),
+                purpose_hash,
+                max_amount,
+                spent: 0,
+                expiry_ledger,
+                revoked: false,
+            },
+        );
+        env.events().publish(
+            (symbol_short!("mandate"), merchant),
+            (mandate_id.clone(), max_amount, expiry_ledger),
+        );
+        Ok(mandate_id)
+    }
+
+    /// Owner revokes a mandate: no further invoices against it can be
+    /// registered or paid.
+    pub fn revoke_mandate(env: Env, mandate_id: BytesN<32>) -> Result<(), Error> {
+        Self::require_owner(&env)?;
+        let s = env.storage().instance();
+        let mut mandate: Mandate = s
+            .get(&DataKey::Mandate(mandate_id.clone()))
+            .ok_or(Error::MandateNotFound)?;
+        mandate.revoked = true;
+        s.set(&DataKey::Mandate(mandate_id.clone()), &mandate);
+        env.events()
+            .publish((symbol_short!("mrevoke"),), mandate_id);
+        Ok(())
+    }
+
+    pub fn get_mandate(env: Env, mandate_id: BytesN<32>) -> Option<Mandate> {
+        env.storage().instance().get(&DataKey::Mandate(mandate_id))
+    }
+
+    fn load_live_mandate(env: &Env, mandate_id: &BytesN<32>) -> Result<Mandate, Error> {
+        let mandate: Mandate = env
+            .storage()
+            .instance()
+            .get(&DataKey::Mandate(mandate_id.clone()))
+            .ok_or(Error::MandateNotFound)?;
+        if mandate.revoked {
+            return Err(Error::MandateRevoked);
+        }
+        if env.ledger().sequence() > mandate.expiry_ledger {
+            return Err(Error::MandateExpired);
+        }
+        Ok(mandate)
     }
 
     fn spend_inner(env: &Env, merchant: Address, amount: i128) -> Result<i128, Error> {
@@ -202,10 +353,12 @@ impl AllowanceGuard {
     }
 
 
-    /// Merchant issues an intent-bound invoice on-chain. Only an
-    /// allowlisted merchant can register, and it must authorize the
-    /// call, so an invoice cryptographically binds merchant + amount
-    /// + purpose + expiry + nonce. Returns the invoice id.
+    /// Merchant issues an intent-bound invoice on-chain against an
+    /// owner-registered buyer mandate. Only an allowlisted merchant can
+    /// register, it must authorize the call, and the invoice must match
+    /// the mandate's merchant + purpose, fit its remaining budget and
+    /// expire no later than the mandate. A merchant cannot invent a
+    /// purpose or amount the buyer never mandated. Returns invoice id.
     pub fn register_invoice(
         env: Env,
         merchant: Address,
@@ -213,6 +366,7 @@ impl AllowanceGuard {
         purpose_hash: BytesN<32>,
         expiry_ledger: u32,
         nonce: u64,
+        mandate_id: BytesN<32>,
     ) -> Result<BytesN<32>, Error> {
         Self::require_init(&env)?;
         merchant.require_auth();
@@ -229,12 +383,23 @@ impl AllowanceGuard {
         if expiry_ledger <= env.ledger().sequence() {
             return Err(Error::InvoiceExpired);
         }
+        let mandate = Self::load_live_mandate(&env, &mandate_id)?;
+        if mandate.merchant != merchant || mandate.purpose_hash != purpose_hash {
+            return Err(Error::MandateMismatch);
+        }
+        if expiry_ledger > mandate.expiry_ledger {
+            return Err(Error::MandateMismatch);
+        }
+        if mandate.spent + amount > mandate.max_amount {
+            return Err(Error::MandateExceeded);
+        }
         let mut preimage = Bytes::new(&env);
         preimage.append(&merchant.clone().to_xdr(&env));
         preimage.append(&amount.to_xdr(&env));
         preimage.append(&Bytes::from_array(&env, &purpose_hash.to_array()));
         preimage.append(&expiry_ledger.to_xdr(&env));
         preimage.append(&nonce.to_xdr(&env));
+        preimage.append(&Bytes::from_array(&env, &mandate_id.to_array()));
         preimage.append(&env.current_contract_address().to_xdr(&env));
         let invoice_id: BytesN<32> = env.crypto().sha256(&preimage).into();
         if s.has(&DataKey::Invoice(invoice_id.clone())) {
@@ -248,6 +413,7 @@ impl AllowanceGuard {
                 purpose_hash,
                 expiry_ledger,
                 used: false,
+                mandate_id,
             },
         );
         env.events().publish(
@@ -282,10 +448,23 @@ impl AllowanceGuard {
         if invoice.merchant != merchant || invoice.amount != amount {
             return Err(Error::InvoiceMismatch);
         }
-        // Mark used first; if the spend checks below fail the whole
-        // transaction reverts, so this cannot burn a valid invoice.
+        // The buyer mandate must still be live and have budget left:
+        // cumulative spend against one mandate can never exceed its max,
+        // even across many individually-valid invoices.
+        let mut mandate = Self::load_live_mandate(&env, &invoice.mandate_id)?;
+        if mandate.merchant != merchant || mandate.purpose_hash != invoice.purpose_hash {
+            return Err(Error::MandateMismatch);
+        }
+        if mandate.spent + amount > mandate.max_amount {
+            return Err(Error::MandateExceeded);
+        }
+        // Mark used + debit the mandate first; if the spend checks below
+        // fail the whole transaction reverts, so this cannot burn a
+        // valid invoice or mandate budget.
         invoice.used = true;
         s.set(&DataKey::Invoice(invoice_id.clone()), &invoice);
+        mandate.spent += amount;
+        s.set(&DataKey::Mandate(invoice.mandate_id.clone()), &mandate);
         let remaining = Self::spend_inner(&env, merchant.clone(), amount)?;
         env.events().publish(
             (symbol_short!("inv_paid"), merchant),
@@ -462,6 +641,7 @@ impl AllowanceGuard {
             balance: token::Client::new(&env, &token_addr)
                 .balance(&env.current_contract_address()),
             paused: s.get(&DataKey::Paused).unwrap_or(false),
+            invoice_only: s.get(&DataKey::InvoiceOnly).unwrap_or(true),
         })
     }
 
@@ -505,9 +685,11 @@ mod test {
         let merchant = Address::generate(&env);
         let token_id = env.register_stellar_asset_contract_v2(owner.clone()).address();
         StellarAssetClient::new(&env, &token_id).mint(&owner, &(1_000 * XLM));
+        // Legacy-mode setup (invoice_only=false) for cap/allowlist tests;
+        // v4 deployments pass invoice_only=true (see dedicated tests).
         let contract_id = env.register(
             AllowanceGuard,
-            (owner.clone(), agent.clone(), token_id.clone(), 10 * XLM, 25 * XLM),
+            (owner.clone(), agent.clone(), token_id.clone(), 10 * XLM, 25 * XLM, false),
         );
         let client = AllowanceGuardClient::new(&env, &contract_id);
         client.add_merchant(&merchant);
@@ -658,11 +840,31 @@ mod test {
         BytesN::from_array(env, &[7u8; 32])
     }
 
+    /// Register a generous buyer mandate, then a merchant invoice
+    /// against it (the only way invoices can exist in v4).
+    fn reg_invoice(
+        env: &Env,
+        client: &AllowanceGuardClient<'static>,
+        merchant: &Address,
+        amount: i128,
+        expiry: u32,
+        nonce: u64,
+    ) -> BytesN<32> {
+        let mandate_id = client.register_mandate(
+            merchant,
+            &purpose(env),
+            &(100 * XLM),
+            &(expiry + 1_000),
+            &nonce,
+        );
+        client.register_invoice(merchant, &amount, &purpose(env), &expiry, &nonce, &mandate_id)
+    }
+
     #[test]
     fn invoice_bound_spend_pays_exactly_once() {
         let (env, client, _o, _a, merchant, token_id) = setup();
         let expiry = env.ledger().sequence() + 100;
-        let id = client.register_invoice(&merchant, &(2 * XLM), &purpose(&env), &expiry, &42);
+        let id = reg_invoice(&env, &client, &merchant, 2 * XLM, expiry, 42);
         let stored = client.get_invoice(&id).unwrap();
         assert_eq!(stored.merchant, merchant);
         assert_eq!(stored.amount, 2 * XLM);
@@ -680,7 +882,7 @@ mod test {
     fn invoice_amount_or_merchant_tampering_is_rejected() {
         let (env, client, _o, _a, merchant, _t) = setup();
         let expiry = env.ledger().sequence() + 100;
-        let id = client.register_invoice(&merchant, &(2 * XLM), &purpose(&env), &expiry, &43);
+        let id = reg_invoice(&env, &client, &merchant, 2 * XLM, expiry, 43);
         // Agent (or an injector) tries to pay a different amount.
         let err = client.try_spend_invoice(&id, &merchant, &(9 * XLM)).unwrap_err();
         assert_eq!(err, Ok(Error::InvoiceMismatch));
@@ -697,7 +899,7 @@ mod test {
     fn expired_and_unknown_invoices_are_rejected() {
         let (env, client, _o, _a, merchant, _t) = setup();
         let expiry = env.ledger().sequence() + 5;
-        let id = client.register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &44);
+        let id = reg_invoice(&env, &client, &merchant, XLM, expiry, 44);
         env.ledger().set_sequence_number(expiry + 1);
         let err = client.try_spend_invoice(&id, &merchant, &XLM).unwrap_err();
         assert_eq!(err, Ok(Error::InvoiceExpired));
@@ -705,8 +907,11 @@ mod test {
         let err = client.try_spend_invoice(&unknown, &merchant, &XLM).unwrap_err();
         assert_eq!(err, Ok(Error::InvoiceNotFound));
         // Registering an already-expired invoice is rejected too.
+        let mandate_id = client.register_mandate(
+            &merchant, &purpose(&env), &(100 * XLM), &(expiry + 1_000), &45,
+        );
         let err = client
-            .try_register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &45)
+            .try_register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &45, &mandate_id)
             .unwrap_err();
         assert_eq!(err, Ok(Error::InvoiceExpired));
     }
@@ -717,14 +922,17 @@ mod test {
         let expiry = env.ledger().sequence() + 100;
         // A non-allowlisted stranger cannot issue invoices.
         let stranger = Address::generate(&env);
+        let mandate_id = client.register_mandate(
+            &merchant, &purpose(&env), &(100 * XLM), &(expiry + 1_000), &46,
+        );
         let err = client
-            .try_register_invoice(&stranger, &XLM, &purpose(&env), &expiry, &46)
+            .try_register_invoice(&stranger, &XLM, &purpose(&env), &expiry, &46, &mandate_id)
             .unwrap_err();
         assert_eq!(err, Ok(Error::MerchantNotAllowed));
-        // Same intent + nonce cannot be registered twice.
-        client.register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &47);
+        // Same intent + nonce + mandate cannot be registered twice.
+        client.register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &47, &mandate_id);
         let err = client
-            .try_register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &47)
+            .try_register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &47, &mandate_id)
             .unwrap_err();
         assert_eq!(err, Ok(Error::InvoiceAlreadyRegistered));
     }
@@ -734,10 +942,125 @@ mod test {
         let (env, client, _o, _a, merchant, _t) = setup();
         client.set_merchant_cap(&merchant, &(3 * XLM));
         let expiry = env.ledger().sequence() + 100;
-        let id = client.register_invoice(&merchant, &(5 * XLM), &purpose(&env), &expiry, &48);
+        let id = reg_invoice(&env, &client, &merchant, 5 * XLM, expiry, 48);
         // Invoice is valid intent, but 5 > 3 XLM merchant sub-cap.
         let err = client.try_spend_invoice(&id, &merchant, &(5 * XLM)).unwrap_err();
         assert_eq!(err, Ok(Error::MerchantCapExceeded));
         assert!(!client.get_invoice(&id).unwrap().used);
+    }
+    #[test]
+    fn invoice_only_mode_rejects_direct_spend_but_pays_mandate_invoice() {
+        let (env, client, _o, _a, merchant, token_id) = setup();
+        client.set_invoice_only(&true);
+        assert!(client.is_invoice_only());
+        assert!(client.get_state().invoice_only);
+        // The v3 bypass is closed: direct spend never moves funds.
+        let err = client.try_spend(&merchant, &XLM).unwrap_err();
+        assert_eq!(err, Ok(Error::InvoiceOnlyMode));
+        assert_eq!(TokenClient::new(&env, &token_id).balance(&merchant), 0);
+        // Mandate-bound invoice still pays, caps still stack.
+        let expiry = env.ledger().sequence() + 100;
+        let id = reg_invoice(&env, &client, &merchant, 2 * XLM, expiry, 60);
+        assert_eq!(client.spend_invoice(&id, &merchant, &(2 * XLM)), 23 * XLM);
+        assert_eq!(TokenClient::new(&env, &token_id).balance(&merchant), 2 * XLM);
+        // Owner can turn it back off (explicit, on-chain, auditable).
+        client.set_invoice_only(&false);
+        client.spend(&merchant, &XLM);
+    }
+
+    #[test]
+    fn merchant_cannot_issue_invoice_outside_buyer_mandate() {
+        let (env, client, _o, _a, merchant, _t) = setup();
+        client.set_invoice_only(&true);
+        let expiry = env.ledger().sequence() + 100;
+        // Buyer mandated: this merchant, purpose [7;32], max 3 XLM.
+        let mandate_id = client.register_mandate(
+            &merchant, &purpose(&env), &(3 * XLM), &(expiry + 100), &61,
+        );
+        // Invented purpose -> mismatch.
+        let fake_purpose = BytesN::from_array(&env, &[8u8; 32]);
+        let err = client
+            .try_register_invoice(&merchant, &XLM, &fake_purpose, &expiry, &62, &mandate_id)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::MandateMismatch));
+        // Amount above mandate max -> exceeded.
+        let err = client
+            .try_register_invoice(&merchant, &(4 * XLM), &purpose(&env), &expiry, &63, &mandate_id)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::MandateExceeded));
+        // Invoice expiring after the mandate -> mismatch.
+        let err = client
+            .try_register_invoice(&merchant, &XLM, &purpose(&env), &(expiry + 101), &64, &mandate_id)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::MandateMismatch));
+        // Unknown mandate -> not found.
+        let unknown = BytesN::from_array(&env, &[3u8; 32]);
+        let err = client
+            .try_register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &65, &unknown)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::MandateNotFound));
+        // Mandate for a different (allowlisted) merchant -> mismatch.
+        let merchant2 = Address::generate(&env);
+        client.add_merchant(&merchant2);
+        let err = client
+            .try_register_invoice(&merchant2, &XLM, &purpose(&env), &expiry, &66, &mandate_id)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::MandateMismatch));
+    }
+
+    #[test]
+    fn mandate_budget_is_cumulative_across_invoices() {
+        let (env, client, _o, _a, merchant, _t) = setup();
+        client.set_invoice_only(&true);
+        let expiry = env.ledger().sequence() + 100;
+        let mandate_id = client.register_mandate(
+            &merchant, &purpose(&env), &(3 * XLM), &(expiry + 100), &70,
+        );
+        // Two invoices, each individually within the 3 XLM mandate.
+        let id1 = client.register_invoice(&merchant, &(2 * XLM), &purpose(&env), &expiry, &71, &mandate_id);
+        let id2 = client.register_invoice(&merchant, &(2 * XLM), &purpose(&env), &expiry, &72, &mandate_id);
+        client.spend_invoice(&id1, &merchant, &(2 * XLM));
+        assert_eq!(client.get_mandate(&mandate_id).unwrap().spent, 2 * XLM);
+        // Second would take cumulative mandate spend to 4 > 3: rejected,
+        // and neither the invoice nor the mandate budget is burned.
+        let err = client.try_spend_invoice(&id2, &merchant, &(2 * XLM)).unwrap_err();
+        assert_eq!(err, Ok(Error::MandateExceeded));
+        assert!(!client.get_invoice(&id2).unwrap().used);
+        assert_eq!(client.get_mandate(&mandate_id).unwrap().spent, 2 * XLM);
+    }
+
+    #[test]
+    fn revoked_or_expired_mandate_blocks_registration_and_payment() {
+        let (env, client, _o, _a, merchant, _t) = setup();
+        client.set_invoice_only(&true);
+        let expiry = env.ledger().sequence() + 50;
+        let mandate_id = client.register_mandate(
+            &merchant, &purpose(&env), &(10 * XLM), &expiry, &80,
+        );
+        let id = client.register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &81, &mandate_id);
+        client.revoke_mandate(&mandate_id);
+        // Payment against a revoked mandate is rejected...
+        let err = client.try_spend_invoice(&id, &merchant, &XLM).unwrap_err();
+        assert_eq!(err, Ok(Error::MandateRevoked));
+        // ...and so is registering a fresh invoice against it.
+        let err = client
+            .try_register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &82, &mandate_id)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::MandateRevoked));
+        // Expiry: mandate dies before payment.
+        let mandate2 = client.register_mandate(
+            &merchant, &purpose(&env), &(10 * XLM), &expiry, &83,
+        );
+        let id2 = client.register_invoice(&merchant, &XLM, &purpose(&env), &expiry, &84, &mandate2);
+        env.ledger().set_sequence_number(expiry + 1);
+        let err = client.try_spend_invoice(&id2, &merchant, &XLM).unwrap_err();
+        // Invoice expiry is checked first; both are dead either way.
+        assert_eq!(err, Ok(Error::InvoiceExpired));
+        // Duplicate mandate registration is rejected.
+        client.register_mandate(&merchant, &purpose(&env), &(10 * XLM), &(expiry + 500), &85);
+        let err = client
+            .try_register_mandate(&merchant, &purpose(&env), &(10 * XLM), &(expiry + 500), &85)
+            .unwrap_err();
+        assert_eq!(err, Ok(Error::MandateAlreadyRegistered));
     }
 }
