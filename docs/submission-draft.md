@@ -67,8 +67,10 @@ judges can verify; all code was built during the hackathon (see BUILD_LOG.md).
   inside caps — beyond spending-limit prior art (see README prior-art section).
 - Market fit (25): agent operators buying API/data/compute; merchants get
   amount-exact single-use payment intents; USDC-proven for production.
-- Code quality (20): 16 contract + 28 JS tests, constructor init, localhost
-  token-guarded write API, provenance-labelled audit, honest limitations.
+- Code quality (20): 16 contract + 43 JS tests (incl. security-audit regression tests),
+  constructor init, localhost token-guarded write API (token served only
+  over true loopback), fully-bound merchant redeem, owner/agent key
+  separation, provenance-labelled audit, honest limitations.
 
 ## Tech stack
 
