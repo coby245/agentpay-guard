@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { loadWallets } from '../src/stellar.mjs';
 import { rpc, NATIVE_SAC, invokeContract, addr, i128, registerMandate, latestLedger } from '../src/contract.mjs';
+import { premiumSignalCommitment, computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 
 const WASM_CANDIDATES = [
   process.env.WASM_PATH,
@@ -83,8 +84,12 @@ console.log(`deposit 50 XLM: ${deposit.txHash}`);
 
 // Buyer mandate: owner authorizes agent purchases of exactly this
 // purpose from this merchant, up to 20 XLM total, ~58 days.
-const purposeHashHex = crypto.createHash('sha256').update('premium-market-signal').digest('hex');
 const mandateExpiry = (await latestLedger()) + 1_000_000;
+const commitment = premiumSignalCommitment({
+  merchant: merchant.publicKey(), asset: NATIVE_SAC,
+  amountBoundStroops: '30000000', expiryLedger: mandateExpiry,
+});
+const purposeHashHex = computePurchaseCommitment(commitment);
 const mandate = await registerMandate({
   contractId, ownerKeypair: owner, merchant: merchant.publicKey(),
   purposeHashHex, maxAmount: 20, expiryLedger: mandateExpiry, nonce: 4,
@@ -116,7 +121,7 @@ const deployment = {
   },
   demoMandate: {
     mandateId: mandate.mandateId, merchant: merchant.publicKey(),
-    purpose: 'premium-market-signal', purposeHashHex,
+    purpose: 'premium-market-signal', purposeHashHex, commitment,
     maxAmountXLM: 20, expiryLedger: mandateExpiry,
   },
   deployedAt: new Date().toISOString(),

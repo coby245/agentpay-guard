@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { loadWallets } from '../src/stellar.mjs';
+import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import {
   loadDeployment, contractSpend, registerInvoice, spendInvoice,
   latestLedger, readMandate, readContractState,
@@ -24,7 +25,7 @@ if (!deployment?.demoMandate) {
 const { agent, merchant } = await loadWallets();
 const contractId = deployment.contractId;
 const mandate = deployment.demoMandate;
-const amount = 1.5;
+const amount = Number(process.env.DEMO_AMOUNT || 1.5);
 const expiryLedger = Math.min((await latestLedger()) + 200, mandate.expiryLedger);
 const show = (label, r) => console.log(`${label}: ${JSON.stringify(r)}`);
 
@@ -37,7 +38,9 @@ show('1 direct spend (expect InvoiceOnlyMode)', direct);
 
 const outside = await registerInvoice({
   contractId, merchantKeypair: merchant, amount,
-  purposeHashHex: crypto.createHash('sha256').update('unmandated-purpose').digest('hex'),
+  purposeHashHex: mandate.commitment
+    ? computePurchaseCommitment({ ...mandate.commitment, sku: 'premium-market-signal-pro', path: '/api/merchant/premium-plus' })
+    : crypto.createHash('sha256').update('unmandated-purpose').digest('hex'),
   expiryLedger, nonce: crypto.randomInt(1, 2 ** 31), mandateId: mandate.mandateId,
 });
 show('2 outside-mandate invoice (expect MandateMismatch)', outside);
@@ -54,7 +57,7 @@ const tamper = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: 
 show('4 tampered amount (expect InvoiceMismatch)', tamper);
 
 const pay = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: merchant.publicKey(), amount });
-show('5 pay exact invoice 1.5 XLM', pay);
+show(`5 pay exact invoice ${amount} XLM`, pay);
 
 const replay = await spendInvoice({ contractId, agentKeypair: agent, invoiceId: reg.invoiceId, merchant: merchant.publicKey(), amount });
 show('6 replay (expect InvoiceAlreadyUsed)', replay);
@@ -68,7 +71,7 @@ deployment.demoEvidence = {
   invoiceRegister: reg.txHash,
   invoiceId: reg.invoiceId,
   invoiceTamperAttempt: tamper.ok ? tamper.txHash : `rejected at simulation: ${tamper.error}`,
-  mandateInvoiceSpend1_5XLM: pay.txHash || null,
+  mandateInvoiceSpend: pay.txHash || null, amountXLM: amount, commitmentHash: mandate.purposeHashHex,
   invoiceReplayAttempt: replay.ok ? replay.txHash : `rejected at simulation: ${replay.error}`,
   ranAt: new Date().toISOString(),
 };

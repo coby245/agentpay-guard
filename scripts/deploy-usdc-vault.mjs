@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { loadWallets, horizon } from '../src/stellar.mjs';
 import { rpc, invokeContract, contractSpend, addr, i128, registerMandate, registerInvoice, spendInvoice, latestLedger } from '../src/contract.mjs';
+import { premiumSignalCommitment, computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 
 export const USDC_ISSUER = 'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5'; // Circle, Stellar testnet
 export const USDC = new StellarSdk.Asset('USDC', USDC_ISSUER);
@@ -101,8 +102,13 @@ console.log(`deposit ${depositUSDC} USDC: ${deposit.txHash}`);
 
 // Buyer mandate (max 4 USDC) -> direct spend must reject ->
 // outside-mandate invoice must reject -> mandate invoice pays 0.5.
-const purposeHashHex = crypto.createHash('sha256').update('premium-market-signal').digest('hex');
 const mandateExpiry = (await latestLedger()) + 1_000_000;
+const commitment = premiumSignalCommitment({
+  merchant: merchant.publicKey(), asset: USDC_SAC,
+  amountBoundStroops: '10000000', expiryLedger: mandateExpiry,
+  origin: 'http://localhost:4030', path: '/api/premium-signal',
+});
+const purposeHashHex = computePurchaseCommitment(commitment);
 const mandate = await registerMandate({
   contractId, ownerKeypair: owner, merchant: merchant.publicKey(),
   purposeHashHex, maxAmount: 4, expiryLedger: mandateExpiry, nonce: 4,
@@ -143,7 +149,7 @@ const deployment = {
   },
   demoMandate: {
     mandateId: mandate.mandateId, merchant: merchant.publicKey(),
-    purpose: 'premium-market-signal', purposeHashHex,
+    purpose: 'premium-market-signal', purposeHashHex, commitment,
     maxAmountUSDC: 4, expiryLedger: mandateExpiry, invoiceId: reg.invoiceId,
   },
   demoEvidence: {
