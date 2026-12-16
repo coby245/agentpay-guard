@@ -78,19 +78,19 @@
   autonomously, but a Soroban vault enforces per-transaction caps, a daily cap, per-merchant
   sub-caps, an allowlist and <strong>intent-bound invoices</strong> <strong>on-chain</strong> — limiting the
   financial damage even if the agent is prompt-injected or its host is compromised.</p>
-  <div class="rail" id="proofRail"><span><b>TESTNET</b> verified</span><span>Contract <b>v3</b></span>
+  <div class="rail" id="proofRail"><span><b>TESTNET</b> verified</span><span>Contract <b>v4</b></span>
   <span>Caps <b>10 / 25 XLM</b></span><span>Merchant sub-cap <b>5 XLM/day</b></span>
-  <span>Intent-bound invoices</span><span id="railRefresh">reading chain…</span></div>
+  <span><b>Invoice-only</b> · buyer mandate</span><span id="railRefresh">reading chain…</span></div>
 </header>
 <main>
   <section class="card span8">
     <div class="label">🤖 Agent console · planner: <span id="planner">…</span></div>
     <p class="muted">Give the agent a task in natural language. It requests a 402 quote, decides
-    against your budget, pays the exact merchant-registered invoice through the Soroban vault and reports back with a decision trace.</p>
+    against your budget, pays the exact mandate-bound invoice through the invoice-only Soroban vault and reports back with a decision trace.</p>
     <textarea id="task">Buy the premium XLM market signal for my report, budget max 3 XLM</textarea>
     <button onclick="runAgent(this)">▶ Run agent task (real testnet payment)</button>
     <button class="danger" onclick="runInjection(this)">☠ Prompt-injection demo: poisoned merchant data</button>
-    <button class="ghost" onclick="run('/api/demo/invoice-flow',this)">🧾 Intent-bound invoice: register → tamper ✗ → pay ✓ → replay ✗</button>
+    <button class="ghost" onclick="run('/api/demo/invoice-flow',this)">🧾 Buyer mandate: direct spend ✗ → outside-mandate ✗ → pay ✓ → replay ✗</button>
     <div id="agentOut"></div>
   </section>
 
