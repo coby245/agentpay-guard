@@ -95,3 +95,20 @@ the first prototype, contract, dashboard and videos were all created on
 - Live verifier + dashboard updated to v4 (mandate spent/max read live,
   direct-spend + replay simulation buttons).
 - Tests: 20 contract + 48 JS + 6 x402, all passing.
+
+## v5 — 2026-12-16 (post adversarial re-review)
+
+- Canonical purchase commitment (`sdk/purchase-commitment.mjs`,
+  `docs/purchase-commitment.md`): mandate purpose_hash now commits to
+  network+asset+merchant+method+origin+path+SKU+amount bound+expiry.
+  New commitment mandates registered on existing v4 vaults (no redeploy):
+  XLM mandate `a0a8a663…` tx `4794708d…`, USDC mandate `8dc7a3b4…`
+  tx `c6c27363…`; proof run pay tx `dfcc6644…`, tampered-SKU invoice
+  rejected `MandateMismatch`.
+- Judge bootstrap: `npm run judge` fresh-clone (committed wasm, sha256
+  pinned) + GitHub Actions CI (root + x402 tests).
+- x402 gate hardened: mandate+commitment binding, multi-merchant daily
+  accounting, reservation mutex, corrupt-audit fail-closed, payer-balance
+  check; demo settlement tx `74a76c3b…`.
+- MCP server (`mcp/server.mjs`): `guarded_fetch` + `mandate_status`.
+- Tests: 55 JS + 10 x402 + 20 contract.

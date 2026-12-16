@@ -8,7 +8,7 @@
   "owner": "GCZ7NHW6SOEI3QKUWGB72IIMUOPRT7535OALMABD6PEOMMT2QEI2T6RT",
   "agent": "GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ",
   "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
-  "version": 4,
+  "version": 5,
   "invoiceOnly": true,
   "perTxCapUSDC": 5,
   "dailyCapUSDC": 10,
@@ -26,13 +26,25 @@
     "mandateInvoiceSpend0_5USDC": "f1540b33dd867f848952a658d67da1645583e6fa5b431a16c415220ab94dfc3c"
   },
   "demoMandate": {
-    "mandateId": "f194628df3c449befa910e5e93b556f64f0b1af725b12280ff8b4cd964e7be2b",
+    "mandateId": "8dc7a3b4adcbde9eb7bfd39a45a74e6dacf8554bffb2e8caefda3ddd5b3bfe7b",
     "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
     "purpose": "premium-market-signal",
-    "purposeHashHex": "9da3bac8e5405516bcfcbc29d1284c59e077ca218643870681d667a1efd3a9ef",
+    "purposeHashHex": "bf868e899d19eea9ea3998950ba3e441f22ee7014988ccaca38e128897628e64",
+    "commitment": {
+      "network": "stellar:testnet",
+      "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
+      "method": "GET",
+      "origin": "http://localhost:4030",
+      "path": "/api/premium-signal",
+      "sku": "premium-market-signal",
+      "bodyHash": "",
+      "amountBoundStroops": "10000000",
+      "expiryLedger": "7274837"
+    },
     "maxAmountUSDC": 4,
-    "expiryLedger": 7274441,
-    "invoiceId": "9c6587651733e54e902207cfca4838759113c07f066d2a7a2f4569a6198fce32"
+    "expiryLedger": 7274837,
+    "registerTxHash": "c6c27363da0c291f7778ac3f77f34d85e7344d5f6eccfc79211f2a0dbbced434"
   },
   "demoEvidence": {
     "directSpendAttempt": "rejected at simulation: InvoiceOnlyMode",
@@ -44,5 +56,14 @@
     "contractId": "CBMFHLY36JQEIVH7GDWMIYBAZP2I5PYJIWMQBFMYPLU6TOXQPF6EKPYC",
     "version": 3,
     "deployedAt": "2026-12-16T04:10:43.727Z"
+  },
+  "previousMandate": {
+    "mandateId": "f194628df3c449befa910e5e93b556f64f0b1af725b12280ff8b4cd964e7be2b",
+    "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
+    "purpose": "premium-market-signal",
+    "purposeHashHex": "9da3bac8e5405516bcfcbc29d1284c59e077ca218643870681d667a1efd3a9ef",
+    "maxAmountUSDC": 4,
+    "expiryLedger": 7274441,
+    "invoiceId": "9c6587651733e54e902207cfca4838759113c07f066d2a7a2f4569a6198fce32"
   }
 }

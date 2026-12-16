@@ -9,30 +9,33 @@ whole allowance on the wrong thing.
 
 **▶ Live contract verifier (reads the real testnet vault in your browser):**
 https://coby245.github.io/agentpay-guard/live/
-**▶ Demo video:** 92s screen-recorded dashboard run (agent task + injection
-containment) — linked from the DoraHacks submission; script in
-[`docs/demo-script-v2.md`](docs/demo-script-v2.md).
+**▶ Demo video:** 80s v4 mandate-flow run (agent task, direct-spend /
+outside-mandate / replay rejects) — linked from the DoraHacks submission.
 
 **Verify it yourself in 1 minute — 3 proof links (Stellar testnet):**
 
 1. Contract v4 (invoice-only): [`CDMV3TQY…LCZHDQ`](https://stellar.expert/explorer/testnet/contract/CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ)
-   — owner registered a **buyer mandate** (merchant + purpose
-   `premium-market-signal` + max 20 XLM + expiry):
-   [`b9add54b…a946`](https://stellar.expert/explorer/testnet/tx/b9add54b5a72af4176011e463f3854887a795adcd9dac5cf69eb01fe6366a946)
-2. Agent pays a mandate-bound invoice (1.5 XLM):
-   [`8ee802e3…cb88`](https://stellar.expert/explorer/testnet/tx/8ee802e31a3aab7110107b9aaa6fb4e5e218c4a1e046045ad1197f0a33eecb88)
-   — direct `spend()` is rejected (`InvoiceOnlyMode`), an invoice for an
-   unmandated purpose is rejected (`MandateMismatch`), replay is rejected
-   (`InvoiceAlreadyUsed`), tampered amount is rejected (`InvoiceMismatch`).
-3. Same vault denominated in **Circle testnet USDC**: mandate invoice paid
-   0.5 USDC [`f1540b33…dfc3c`](https://stellar.expert/explorer/testnet/tx/f1540b33dd867f848952a658d67da1645583e6fa5b431a16c415220ab94dfc3c),
-   plus a real **x402** pay-per-call flow policy-gated by the vault
-   (see [`x402/`](x402/README.md)).
+   — owner registered a **buyer mandate** over a canonical purchase
+   commitment (network+asset+merchant+method+origin+path+SKU+amount
+   bound+expiry, max 20 XLM):
+   [`4794708d…9c2`](https://stellar.expert/explorer/testnet/tx/4794708d8e16967b6c7c234a6ec40d5a7f95514652b444fe869da3993a1399c2)
+2. Agent pays a mandate-bound invoice:
+   [`dfcc6644…ff2`](https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2)
+   — direct `spend()` is rejected (`InvoiceOnlyMode`), an invoice for a
+   tampered SKU/endpoint is rejected (`MandateMismatch`), replay is
+   rejected (`InvoiceAlreadyUsed`), tampered amount is rejected
+   (`InvoiceMismatch`).
+3. Same vault denominated in **Circle testnet USDC** (commitment mandate
+   [`c6c27363…434`](https://stellar.expert/explorer/testnet/tx/c6c27363da0c291f7778ac3f77f34d85e7344d5f6eccfc79211f2a0dbbced434)),
+   plus a real **x402** pay-per-call flow gated by vault policy + mandate
+   (settlement [`74a76c3b…683`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683);
+   see [`x402/`](x402/README.md)).
 
-**Run it (one command):**
+**Judge bootstrap (one command, fresh clone, no Rust/.env):**
 
 ```bash
-npm install && npm start   # dashboard at http://127.0.0.1:4020
+npm install && npm run judge   # fresh wallets -> deploy vault -> mandate -> proof, prints tx hashes
+npm start                      # dashboard at http://127.0.0.1:4020
 ```
 
 Built for **Stellar Hacks: Full Orbit** (Dec 2026). Testnet only — no real funds.
@@ -55,6 +58,13 @@ Soroban vault contract plus a human-in-the-loop policy layer:
   `MandateExpired`; replay → `InvoiceAlreadyUsed`; tampered amount →
   `InvoiceMismatch`. Purpose is bound to *buyer* authority, not merchant
   or agent say-so.
+- **Canonical purchase commitment (v5)** — the mandate `purpose_hash` is
+  not a label hash: it commits to network, asset, merchant, method,
+  canonical origin, path, SKU/body hash, per-purchase amount bound and
+  expiry ([`docs/purchase-commitment.md`](docs/purchase-commitment.md),
+  [`sdk/purchase-commitment.mjs`](sdk/purchase-commitment.mjs)). Same
+  label, different endpoint/SKU/asset → different hash → invoice cannot
+  register (`MandateMismatch`).
 - **Layered caps** — per-transaction cap (10 XLM), daily cap (25 XLM, UTC day),
   merchant allowlist, and per-merchant daily sub-caps (5 XLM/day) inside the
   global caps. Owner can pause, change limits, rotate/revoke the agent and
@@ -81,10 +91,11 @@ Soroban vault contract plus a human-in-the-loop policy layer:
   and refuses payments that break it. Honest scope: the gate enforces policy
   at signing time in the client — the vault is the policy source, not the
   x402 settlement payer (see x402 README limitations).
-- **guardedFetch SDK** — [`sdk/guarded-fetch.mjs`](sdk/guarded-fetch.mjs): one
-  function, `guardedFetch(url, { maxAmount, purpose, pay })`, returns
-  allow/reject + receipt; over-budget 402 quotes are rejected before any
-  payment is attempted.
+- **guardedFetch SDK + MCP server** — [`sdk/guarded-fetch.mjs`](sdk/guarded-fetch.mjs):
+  one function, `guardedFetch(url, { maxAmount, purpose, commitment, pay })`,
+  returns allow/reject + receipt; over-budget 402 quotes are rejected
+  before any payment is attempted. [`mcp/server.mjs`](mcp/README.md)
+  exposes `guarded_fetch` + `mandate_status` to Claude/Cursor-style hosts.
 - **Live contract verifier** — `live/` reads the vault directly from Soroban
   RPC in the browser and simulates spends against live state. It is a
   verifier, not a hosted spending demo: no server, no keys, nothing signed.
@@ -102,6 +113,13 @@ Spending limits for agents on Stellar are not new, and we don't claim they are:
   daily/per-transaction caps, merchant whitelist, pause, USDC and x402.
 - **OrbitGuard-402** (this hackathon) does x402 signer-firewall policy with
   session keys — strong protocol fidelity, policy at signing time.
+- **Stellar-Policy-Pay** (adjacent, pre-dates this hackathon window) explores
+  Stellar payment APIs with policy review workflows.
+- **AP2 (Agent Payments Protocol)** standardizes signed Checkout/Payment
+  Mandates off-chain ([spec](https://ap2-protocol.org/ap2/specification/));
+  AgentPay Guard is a contract-enforced analogue, not an AP2
+  implementation — mapping in
+  [`docs/purchase-commitment.md`](docs/purchase-commitment.md#mapping-to-ap2-agent-payments-protocol).
 
 AgentPay Guard deliberately extends that base in three ways:
 
@@ -117,9 +135,35 @@ AgentPay Guard deliberately extends that base in three ways:
    with real error codes and tx hashes (proof matrix below), plus a
    judge-verifiable live page.
 
+## Market evidence — problem proven, willingness-to-pay not yet
+
+The *problem* (agents need buyer-set spend authority, not unlimited
+credentials) is being built into production payment products:
+
+- **AP2** defines Checkout/Payment Mandates so merchants and processors can
+  verify a purchase was authorized ([spec](https://ap2-protocol.org/ap2/specification/)).
+- **Visa Intelligent Commerce** lets consumers set spending limits and
+  conditions for agent transactions
+  ([Visa](https://investor.visa.com/news/news-details/2025/Find-and-Buy-with-AI-Visa-Unveils-New-Era-of-Commerce/default.aspx)).
+- **Mastercard Agent Pay for Machines** gives agents a task + spending
+  limit over x402, with signed payment vouchers
+  ([Mastercard](https://www.mastercard.com/ie/en/news-and-trends/press/2026/october/Mastercard-Agent-Pay-for-Machines-in-action.html)).
+- **Stripe Treasury for agents** reports 24,000+ businesses giving agents
+  financial-data access, with limits and human approval for money movement
+  ([Stripe](https://stripe.com/blog/give-your-agents-controlled-access-to-analyze-your-data-and-move-funds)).
+
+That is evidence the control layer is a real product requirement. It is
+**not** evidence anyone will pay for this specific Stellar vault: we have
+no customers, no pricing test and no willingness-to-pay data, and we do
+not claim any. The credible wedge is narrow: an open-source, on-chain
+purchase-mandate vault + SDK/MCP surface for teams letting agents spend
+USDC on Stellar without unrestricted wallet authority.
+
 ## Judging criteria mapping
 
-- **Working product (30)** — clone, `npm install && npm start`, dashboard runs
+- **Working product (30)** — clone, `npm install && npm run judge` (fresh
+  wallets → deploy → mandate → pay/reject proof with tx hashes, ~1 min,
+  no Rust/.env), or `npm start` for the dashboard, which runs
   the full loop on Stellar testnet: agent task → 402-style quote → merchant
   invoices against the buyer mandate → agent pays exact invoice from the
   invoice-only Soroban vault → merchant verifies on Horizon → data released.
@@ -139,7 +183,7 @@ AgentPay Guard deliberately extends that base in three ways:
   guard works for USDC in production. The x402 flow in `x402/` shows the
   same policy gating real x402 settlement, and `guardedFetch` is the
   one-function surface agent developers actually call.
-- **Code quality (20)** — 20 Soroban contract unit tests + 48 JS unit tests + 6 x402 policy-gate tests (incl. security-audit regression tests),
+- **Code quality (20)** — 20 Soroban contract unit tests + 55 JS unit tests + 10 x402 policy-gate tests (incl. security-audit regression tests),
   small single-responsibility modules, one JS dependency, secrets only in
   gitignored `.env`, constructor-initialized contract (no front-run window),
   localhost-only token-guarded write API, honest limitations below.
@@ -151,25 +195,25 @@ AgentPay Guard deliberately extends that base in three ways:
 | **Soroban contract v4 (XLM, invoice-only + buyer mandate)** | [`CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ`](https://stellar.expert/explorer/testnet/contract/CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ) |
 | **Circle USDC vault v4 (same wasm)** | [`CAF7RTARTHVYZLGNF2OQESPPDLVUZLEODFSZ6KBW24K5EML6TF7XPDC4`](https://stellar.expert/explorer/testnet/contract/CAF7RTARTHVYZLGNF2OQESPPDLVUZLEODFSZ6KBW24K5EML6TF7XPDC4) |
 | Wasm hash (v4) | `a7d6f6180ab4fac27a5dedf80c335575c551d39b18acf6a02fdb10c3c096f9aa` |
-| Buyer mandate (XLM): merchant + `premium-market-signal` + max 20 XLM | id `05a64fb2baa7d0a8…`, registered [`b9add54b…`](https://stellar.expert/explorer/testnet/tx/b9add54b5a72af4176011e463f3854887a795adcd9dac5cf69eb01fe6366a946) |
-| Mandate invoice paid 1.5 XLM | [`8ee802e3…`](https://stellar.expert/explorer/testnet/tx/8ee802e31a3aab7110107b9aaa6fb4e5e218c4a1e046045ad1197f0a33eecb88) |
-| Buyer mandate (USDC, max 4) + invoice paid 0.5 USDC | [`c2c40f68…`](https://stellar.expert/explorer/testnet/tx/c2c40f6862277b958ad868a9a54008f1996648c81492f875386a7a1545a006b6) / [`f1540b33…`](https://stellar.expert/explorer/testnet/tx/f1540b33dd867f848952a658d67da1645583e6fa5b431a16c415220ab94dfc3c) |
+| Buyer mandate (XLM): canonical purchase commitment + max 20 XLM | id `a0a8a6636d77cc90…`, registered [`4794708d…`](https://stellar.expert/explorer/testnet/tx/4794708d8e16967b6c7c234a6ec40d5a7f95514652b444fe869da3993a1399c2) |
+| Mandate invoice paid (commitment mandate) | [`dfcc6644…`](https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2) (earlier label-hash mandate: [`8ee802e3…`](https://stellar.expert/explorer/testnet/tx/8ee802e31a3aab7110107b9aaa6fb4e5e218c4a1e046045ad1197f0a33eecb88)) |
+| Buyer mandate (USDC commitment, max 4) | id `8dc7a3b4adcbde9e…`, registered [`c6c27363…`](https://stellar.expert/explorer/testnet/tx/c6c27363da0c291f7778ac3f77f34d85e7344d5f6eccfc79211f2a0dbbced434) (earlier invoice paid 0.5 USDC [`f1540b33…`](https://stellar.expert/explorer/testnet/tx/f1540b33dd867f848952a658d67da1645583e6fa5b431a16c415220ab94dfc3c)) |
 | x402 settlement (policy-gated, Circle USDC) | see [`x402/README.md`](x402/README.md) evidence table |
 | Contract v3 (intent-bound invoices, superseded) | `CAW4O222CUZUNNJNDYOMVD5E5QFUVDGSQIQEBPE4AE4PFPC53X2OCXBH` |
 | Contract v2 / v1 (superseded) | `CCGON6IVZNSNJOZXM23LH4LIJP5YWMLKA5W47ZD4CKZJVGOHUHE46D2V` / `CAJ4TNUWEYGVUOUNWJBNES4TIYGFD27NDXA5W4LOMHY6DOQVBT6LVF6H` |
 | Owner / agent / merchant wallets | `GCZ7NHW6…6RT` / `GADTBPEM…XUQ` / `GCQ4WP3E…6Q` (full in `deployment.json`) |
 
-### Proof matrix — claim → test → on-chain evidence
+### Proof matrix — claim → test → command → expected → on-chain evidence
 
-| Claim | Contract test | Live evidence (testnet) |
-|---|---|---|
-| Direct `spend()` cannot bypass invoices | `invoice_only_mode_rejects_direct_spend_but_pays_mandate_invoice` | simulation reject `InvoiceOnlyMode` (XLM + USDC vaults, `deployment*.json` demoEvidence) |
-| Merchant cannot invent purpose/amount outside buyer mandate | `merchant_cannot_issue_invoice_outside_buyer_mandate` | simulation reject `MandateMismatch` (both vaults) |
-| Mandate budget is cumulative across invoices | `mandate_budget_is_cumulative_across_invoices` | mandate `spent` 1.5/20 XLM after paid invoice (live page reads it) |
-| Revoked/expired mandate blocks payment | `revoked_or_expired_mandate_blocks_registration_and_payment` | — (test only; demo mandate left live) |
-| Invoice pays exactly once; tamper/replay rejected | `invoice_bound_spend_pays_exactly_once`, `invoice_amount_or_merchant_tampering_is_rejected` | paid [`8ee802e3…`](https://stellar.expert/explorer/testnet/tx/8ee802e31a3aab7110107b9aaa6fb4e5e218c4a1e046045ad1197f0a33eecb88); rejects `InvoiceMismatch` / `InvoiceAlreadyUsed` |
-| Caps + per-merchant sub-cap still stack on invoice spend | `invoice_spend_still_obeys_caps`, `merchant_sub_cap_*` | live page: caps 10/25, sub-cap 5/day |
-| x402 payment gated by vault policy before signing | `x402/policy-gate.test.mjs` (6 tests) | settlement tx in [`x402/README.md`](x402/README.md); over-cap blocked pre-signing |
+| Claim | Test | Command | Expected | Live evidence (testnet) |
+|---|---|---|---|---|
+| Direct `spend()` cannot bypass invoices | `invoice_only_mode_rejects_direct_spend_but_pays_mandate_invoice` | `npm run judge` step 1 | reject `InvoiceOnlyMode` | simulation reject (XLM + USDC vaults, `deployment*.json` demoEvidence) |
+| Merchant cannot invent purpose/amount outside buyer mandate | `merchant_cannot_issue_invoice_outside_buyer_mandate` + `test/purchase-commitment.test.mjs` | `npm run judge` step 2 (tampered SKU/endpoint) | reject `MandateMismatch` | simulation reject (both vaults) |
+| Mandate budget is cumulative across invoices | `mandate_budget_is_cumulative_across_invoices` | `node scripts/demo-mandate.mjs` | `spent` increases, never exceeds max | mandate `spent` on live page / `deployment.json` |
+| Revoked/expired mandate blocks payment | `revoked_or_expired_mandate_blocks_registration_and_payment` | `npm run test:contract` | reject `MandateRevoked`/`MandateExpired` | — (test only; demo mandate left live) |
+| Invoice pays exactly once; tamper/replay rejected | `invoice_bound_spend_pays_exactly_once`, `invoice_amount_or_merchant_tampering_is_rejected` | `npm run judge` steps 3–5 | pay tx, then reject `InvoiceAlreadyUsed` | paid [`dfcc6644…`](https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2); rejects `InvoiceMismatch` / `InvoiceAlreadyUsed` |
+| Caps + per-merchant sub-cap still stack on invoice spend | `invoice_spend_still_obeys_caps`, `merchant_sub_cap_*` | live verifier | caps 10/25, sub-cap 5/day shown from chain | live page reads caps from Soroban RPC |
+| x402 payment gated by vault policy + mandate before signing | `x402/policy-gate.test.mjs` (10 tests) | `cd x402 && npm run demo` | over-cap/mandate mismatch blocked pre-signing; $0.01 settles; replay 402 | settlement [`74a76c3b…`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
 
 Rejected-at-simulation evidence (nothing signed/submitted, by design) is
 recorded in [`deployment.json`](deployment.json) /
@@ -182,6 +226,7 @@ Requirements: Node.js ≥ 20.
 
 ```bash
 npm install
+npm run judge      # fresh-clone proof: wallets -> deploy -> mandate -> pay/rejects (tx hashes printed)
 npm start          # dashboard at http://127.0.0.1:4020
 ```
 
@@ -216,9 +261,9 @@ npm start
 Other commands:
 
 ```bash
-npm test               # 48 JS unit tests (policy, merchant, agent loop, injection, audit fixes, guardedFetch)
+npm test               # 55 JS unit tests (policy, merchant, agent loop, injection, audit fixes, guardedFetch, commitment, MCP)
 npm run test:contract  # 20 Soroban contract unit tests (cargo test)
-cd x402 && npm test    # 6 x402 policy-gate unit tests
+cd x402 && npm test    # 10 x402 policy-gate unit tests
 npm run demo           # scripted end-to-end demo with real testnet transactions
 npm run live           # serve the live contract verifier locally
 npm run extend-ttl     # extend vault state TTL (~30 days; permissionless rent)
@@ -255,7 +300,11 @@ random per process if unset), `CONTRACT_ID`, `LLM_API_KEY` + `LLM_API_URL` +
   `register_invoice`, `spend_invoice`, direct `spend` (rejected when
   invoice-only), owner controls, views; 20 unit tests
 - `src/contract.mjs` — Soroban RPC: state/mandate reads, mandate + invoice register/pay, error mapping
+- `sdk/purchase-commitment.mjs` — canonical purchase commitment (purpose_hash)
 - `sdk/guarded-fetch.mjs` — one-function agent SDK surface (allow/reject/receipt)
+- `mcp/server.mjs` — stdio MCP tools `guarded_fetch` + `mandate_status`
+- `scripts/judge.mjs` — one-command fresh-clone bootstrap + proof
+- `contracts/allowance-guard.wasm` — committed wasm (sha256 pinned in judge script) so judges need no Rust
 - `x402/` — real `@x402/stellar` pay-per-call, policy-gated by the USDC vault
 - `src/agent-loop.mjs` — task parser/planner (rule-based + optional LLM), injection detector, decision trace
 - `src/merchant.mjs` — 402-style invoices, Horizon verification, replay protection
@@ -330,6 +379,15 @@ findings were fixed and regression-tested (`test/security-fixes.test.mjs`):
   is not the settlement payer (standard x402 exact settles from the payer
   account; see `x402/README.md`). Vault-funded, fully chain-enforced spends
   are the mandate-invoice path.
+- **Demo key co-location:** in this local demo the merchant secret lives in
+  the same `.env`/host as the agent secret (one machine plays every role).
+  Production separation is owner (`.env.owner`, never loaded by the server)
+  vs agent; merchant keys would live on the merchant's own host. A host
+  compromise here therefore also yields the merchant key — it still cannot
+  exceed the buyer mandate, caps or sub-cap on-chain.
+- The x402 gate is **advisory/client-side**: it refuses to sign outside
+  policy+mandate, but a host bypassing the client can spend the agent
+  wallet's own small USDC balance (see `x402/README.md`).
 - Single agent, single merchant, JSON-file store; dashboard is a local demo
   (token-guarded, localhost-only — still not a production service).
 - Merchant data payload is a demo signal, not a real data product.
@@ -351,7 +409,8 @@ findings were fixed and regression-tested (`test/security-fixes.test.mjs`):
 
 - [`BUILD_LOG.md`](BUILD_LOG.md) — what was built during the hackathon, with txs
 - [`docs/rules-check.md`](docs/rules-check.md) — official rules verification
-- [`docs/demo-script-v2.md`](docs/demo-script-v2.md) — demo video script
+- [`docs/purchase-commitment.md`](docs/purchase-commitment.md) — commitment spec + AP2 mapping
+- [`mcp/README.md`](mcp/README.md) — MCP server connection
 - `deployment.json` / `deployment-usdc.json` — contract IDs and deployment txs
 
 ## License

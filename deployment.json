@@ -6,7 +6,7 @@
   "owner": "GCZ7NHW6SOEI3QKUWGB72IIMUOPRT7535OALMABD6PEOMMT2QEI2T6RT",
   "agent": "GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ",
   "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
-  "version": 4,
+  "version": 5,
   "invoiceOnly": true,
   "perTxCapXLM": 10,
   "dailyCapXLM": 25,
@@ -20,12 +20,25 @@
     "registerMandate": "b9add54b5a72af4176011e463f3854887a795adcd9dac5cf69eb01fe6366a946"
   },
   "demoMandate": {
-    "mandateId": "05a64fb2baa7d0a8e797d63ef71284b7684a716c2a6a776e71959201412775ab",
+    "mandateId": "a0a8a6636d77cc90313777c8a2529275d28197498a14ff389bef90ff2e531c6c",
     "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
     "purpose": "premium-market-signal",
-    "purposeHashHex": "9da3bac8e5405516bcfcbc29d1284c59e077ca218643870681d667a1efd3a9ef",
+    "purposeHashHex": "055277f08f28dd07289c60be02396c78a84aa9d20b03747e7acfe27798b7ed64",
+    "commitment": {
+      "network": "stellar:testnet",
+      "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
+      "method": "GET",
+      "origin": "http://127.0.0.1:4020",
+      "path": "/api/merchant/data",
+      "sku": "premium-market-signal",
+      "bodyHash": "",
+      "amountBoundStroops": "30000000",
+      "expiryLedger": "7274837"
+    },
     "maxAmountXLM": 20,
-    "expiryLedger": 7274430
+    "expiryLedger": 7274837,
+    "registerTxHash": "4794708d8e16967b6c7c234a6ec40d5a7f95514652b444fe869da3993a1399c2"
   },
   "deployedAt": "2026-12-16T04:36:49.426Z",
   "previous": {
@@ -34,14 +47,24 @@
     "deployedAt": "2026-12-16T04:10:13.409Z"
   },
   "demoEvidence": {
-    "mandateId": "05a64fb2baa7d0a8e797d63ef71284b7684a716c2a6a776e71959201412775ab",
+    "mandateId": "a0a8a6636d77cc90313777c8a2529275d28197498a14ff389bef90ff2e531c6c",
     "directSpendAttempt": "rejected at simulation: InvoiceOnlyMode",
     "outsideMandateInvoice": "rejected at simulation: MandateMismatch",
-    "invoiceRegister": "5ce904c3768ab3d1037c7243ca1644ecb7d2a5fd00b433bccbbebc75a5d62c2f",
-    "invoiceId": "58a6f370161e75a2fd117a6ba2ef9baecd60b9ae3da1e5bf49e5946e221dfb17",
+    "invoiceRegister": "02011cca67ba7aa73b714c8e37e6ba44f7cbe7a0f27e57c169e343614d5525ac",
+    "invoiceId": "a4253efd75defae32b582f8b94754334bb24de011d2fed8552b9d6c2ca8b9d61",
     "invoiceTamperAttempt": "rejected at simulation: InvoiceMismatch",
-    "mandateInvoiceSpend1_5XLM": "8ee802e31a3aab7110107b9aaa6fb4e5e218c4a1e046045ad1197f0a33eecb88",
+    "mandateInvoiceSpend": "dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2",
+    "amountXLM": 0.5,
+    "commitmentHash": "055277f08f28dd07289c60be02396c78a84aa9d20b03747e7acfe27798b7ed64",
     "invoiceReplayAttempt": "rejected at simulation: InvoiceAlreadyUsed",
-    "ranAt": "2026-12-16T04:37:14.192Z"
+    "ranAt": "2026-12-16T05:11:15.830Z"
+  },
+  "previousMandate": {
+    "mandateId": "05a64fb2baa7d0a8e797d63ef71284b7684a716c2a6a776e71959201412775ab",
+    "merchant": "GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q",
+    "purpose": "premium-market-signal",
+    "purposeHashHex": "9da3bac8e5405516bcfcbc29d1284c59e077ca218643870681d667a1efd3a9ef",
+    "maxAmountXLM": 20,
+    "expiryLedger": 7274430
   }
 }
