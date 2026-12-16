@@ -38,15 +38,15 @@
 <header>
   <span class="badge">Live contract verifier · Stellar testnet · read-only</span>
   <h1>AgentPay <span>Guard</span></h1>
-  <p class="sub">An on-chain allowance for AI agents, with intent-bound invoices. This verifier page reads the deployed Soroban vault
-  <strong>directly from Soroban RPC in your browser</strong> — no server, no keys. Spend buttons run
+  <p class="sub">An on-chain purchase mandate for AI agents: invoice-only vault, buyer-mandated purpose. This verifier page reads the deployed Soroban vault
+  <strong>directly from Soroban RPC in your browser</strong> — no server, no keys. Simulation buttons run
   <strong>simulation only</strong> (nothing is signed or submitted) so you can watch the contract
   accept or reject exactly as it would on-chain. Full agent demo: clone the
   <a href="https://github.com/coby245/agentpay-guard">repo</a> and run <code>npm start</code>.</p>
-  <div class="rail"><span><b>TESTNET</b> verified</span><span>Contract <b>v3</b></span>
+  <div class="rail"><span><b>TESTNET</b> verified</span><span>Contract <b>v4</b></span>
   <span>Caps <b>10 / 25 XLM</b></span><span>Merchant sub-cap <b>5 XLM/day</b></span>
-  <span>Intent-bound invoices</span><span id="railRefresh">reading chain…</span>
-  <span><a target="_blank" href="https://stellar.expert/explorer/testnet/contract/CAW4O222CUZUNNJNDYOMVD5E5QFUVDGSQIQEBPE4AE4PFPC53X2OCXBH">Explorer ↗</a></span></div>
+  <span><b>Invoice-only</b> · buyer mandate</span><span id="railRefresh">reading chain…</span>
+  <span><a target="_blank" href="https://stellar.expert/explorer/testnet/contract/CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ">Explorer ↗</a></span></div>
 </header>
 <main>
   <div class="grid">
@@ -59,15 +59,17 @@
       <div class="row"><span>Caps per-tx / daily</span><strong id="caps">…</strong></div>
       <div class="row"><span>Merchant sub-cap</span><strong id="subcap">…</strong></div>
       <div class="row"><span>Paused</span><strong id="paused">…</strong></div>
+      <div class="row"><span>Invoice-only mode</span><strong id="invoiceOnly">…</strong></div>
+      <div class="row"><span>Buyer mandate spent / max</span><strong id="mandate">…</strong></div>
       <button class="ghost" onclick="load()">↻ Refresh from chain</button>
     </section>
     <section class="card">
-      <div class="label">Simulate agent spend (no signing)</div>
+      <div class="label">Simulate contract rejects (no signing)</div>
       <p class="sub">Simulation asks the contract itself. Rejections below are the contract's
       real error codes, evaluated against live state.</p>
-      <button onclick="sim(2,MERCHANT,'spend 2 XLM to allowlisted merchant')">Simulate spend 2 XLM → merchant</button>
-      <button class="ghost" onclick="sim(50,MERCHANT,'spend 50 XLM (over per-tx cap)')">Simulate 50 XLM → expect PerTxCapExceeded</button>
-      <button class="ghost" onclick="sim(1,STRANGER,'spend 1 XLM to stranger')">Simulate stranger → expect MerchantNotAllowed</button>
+      <button onclick="sim(2,MERCHANT,'direct spend() 2 XLM — the v3 bypass')">Simulate direct spend() → expect InvoiceOnlyMode</button>
+      <button class="ghost" onclick="simReplay()">Simulate replay of paid mandate invoice → expect InvoiceAlreadyUsed</button>
+      <button class="ghost" onclick="sim(1,STRANGER,'direct spend() 1 XLM to stranger')">Simulate stranger spend() → expect InvoiceOnlyMode</button>
       <div id="out" style="margin-top:14px">Loading live contract state…</div>
     </section>
   </div>
@@ -81,12 +83,15 @@
 <script src="stellar-sdk.min.js"></script>
 <script>
 // Public testnet deployment (see deployment.json in the repo). Updated at deploy time.
-const CONTRACT_ID = 'CAW4O222CUZUNNJNDYOMVD5E5QFUVDGSQIQEBPE4AE4PFPC53X2OCXBH'; // v3 intent-bound invoices
+const CONTRACT_ID = 'CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ'; // v4 invoice-only + buyer mandate
 const AGENT = 'GADTBPEMB7QF5VGTMFLLS46RSIDTIA3ROKMBXOLV2ZUAQULZBZHVQXUQ';
 const MERCHANT = 'GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q';
 const STRANGER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+const MANDATE_ID = '05a64fb2baa7d0a8e797d63ef71284b7684a716c2a6a776e71959201412775ab';
+const PAID_INVOICE_ID = '58a6f370161e75a2fd117a6ba2ef9baecd60b9ae3da1e5bf49e5946e221dfb17'; // already paid on-chain; replay must reject
+const hexBytes = h => Uint8Array.from(h.match(/../g).map(x => parseInt(x, 16)));
 const ERRORS = {1:'AlreadyInitialized',2:'NotInitialized',3:'Paused',4:'InvalidAmount',
-  5:'MerchantNotAllowed',6:'PerTxCapExceeded',7:'DailyCapExceeded',8:'InsufficientBalance',9:'MerchantCapExceeded',10:'InvoiceAlreadyUsed',11:'InvoiceExpired',12:'InvoiceMismatch',13:'InvoiceAlreadyRegistered',14:'InvoiceNotFound'};
+  5:'MerchantNotAllowed',6:'PerTxCapExceeded',7:'DailyCapExceeded',8:'InsufficientBalance',9:'MerchantCapExceeded',10:'InvoiceAlreadyUsed',11:'InvoiceExpired',12:'InvoiceMismatch',13:'InvoiceAlreadyRegistered',14:'InvoiceNotFound',15:'MandateNotFound',16:'MandateMismatch',17:'MandateExpired',18:'MandateExceeded',19:'MandateRevoked',20:'MandateAlreadyRegistered',21:'InvoiceOnlyMode'};
 const rpc = new StellarSdk.rpc.Server('https://soroban-testnet.stellar.org');
 const $ = id => document.getElementById(id);
 const fromStroops = v => Number(BigInt(v)) / 1e7;
@@ -110,6 +115,12 @@ async function load() {
     $('remaining').textContent = fromStroops(s.remaining_today) + ' / ' + fromStroops(s.daily_cap) + ' XLM';
     $('caps').textContent = fromStroops(s.per_tx_cap) + ' / ' + fromStroops(s.daily_cap) + ' XLM';
     $('paused').textContent = s.paused ? 'YES' : 'no';
+    $('invoiceOnly').textContent = s.invoice_only ? 'ON — direct spend() rejected' : 'off';
+    try {
+      const m = await simulate(c.call('get_mandate', StellarSdk.nativeToScVal(hexBytes(MANDATE_ID), { type: 'bytes' })));
+      const mv = StellarSdk.scValToNative(m.result.retval);
+      $('mandate').textContent = mv ? fromStroops(mv.spent) + ' / ' + fromStroops(mv.max_amount) + ' XLM' : 'not found';
+    } catch { $('mandate').textContent = '—'; }
     $('bar').style.width = Math.max(0, Math.min(100, 100 * fromStroops(s.remaining_today) / fromStroops(s.daily_cap))) + '%';
     try {
       const arg = StellarSdk.nativeToScVal(MERCHANT, { type: 'address' });
@@ -145,6 +156,25 @@ async function sim(amountXLM, dest, label) {
       $('out').textContent = '✅ Contract ACCEPTS (simulation): ' + label
         + '\nremaining today after spend would be ' + fromStroops(remaining) + ' XLM'
         + '\nSimulation only — run the repo locally to submit for real.';
+    }
+  } catch (e) { $('out').textContent = 'Simulation failed: ' + e.message; }
+}
+async function simReplay() {
+  $('out').textContent = 'Simulating: replay paid mandate invoice …';
+  try {
+    const c = new StellarSdk.Contract(CONTRACT_ID);
+    const op = c.call('spend_invoice',
+      StellarSdk.nativeToScVal(hexBytes(PAID_INVOICE_ID), { type: 'bytes' }),
+      StellarSdk.nativeToScVal(MERCHANT, { type: 'address' }),
+      StellarSdk.nativeToScVal(BigInt(15000000), { type: 'i128' }));
+    const r = await simulate(op);
+    if (StellarSdk.rpc.Api.isSimulationError(r)) {
+      const m = JSON.stringify(r.error || '').match(/Error\(Contract, #(\d+)\)/);
+      $('out').textContent = '⛔ Contract REJECTS (simulation): replay of paid mandate invoice'
+        + '\nerror: ' + (m ? (ERRORS[Number(m[1])] || ('#' + m[1])) : r.error)
+        + '\nNothing was signed or submitted.';
+    } else {
+      $('out').textContent = '✅ Contract ACCEPTS replay?! (simulation)';
     }
   } catch (e) { $('out').textContent = 'Simulation failed: ' + e.message; }
 }
