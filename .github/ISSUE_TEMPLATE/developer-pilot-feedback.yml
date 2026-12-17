@@ -1,0 +1,88 @@
+name: "Developer Pilot Feedback (60-Second Trial)"
+description: "External developer trial report & workflow feedback for AgentPay Guard v6.6"
+title: "[Pilot Feedback] External Developer Trial — "
+labels: ["pilot-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing **AgentPay Guard v6.6**!
+        - **Fastest 60s Browser Trial (Zero Wallet, Zero Install):** https://coby245.github.io/agentpay-guard/
+          1. Click **60s Browser Pilot** -> check consent -> click **▶ Run 3 Live Pilot Checks**.
+          2. Answer the 4 multiple-choice dropdowns and click **Submit via GitHub Issue ↗** (or paste **Copy Judge Scorecard** / **Copy Pilot JSON** below).
+
+  - type: checkboxes
+    id: external-attestation
+    attributes:
+      label: "1. External Developer Self-Attestation"
+      description: "To keep pilot reporting strictly honest, internal team runs are excluded from external developer counts."
+      options:
+        - label: "I confirm I am an external human developer (not part of the AgentPay Guard team) and ran the checks myself."
+          required: true
+
+  - type: dropdown
+    id: route-tested
+    attributes:
+      label: "2. Which trial path did you run?"
+      options:
+        - "60s Guided Browser Pilot (Live Testnet 3-Step Trial)"
+        - "GitHub Pages Web App (1-Click 31-Check Cockpit + Tamper Ticket)"
+        - "Live Testnet Vault Deployer (4-Step Browser Auto-Pilot Sandbox)"
+        - "Standalone 1-File HTML (Offline / Local)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: observed-scorecard
+    attributes:
+      label: "3. Observed Pilot JSON or Audit Scorecard / Ledger Number"
+      description: "Paste the output from 'Copy Pilot JSON' or 'Copy Scorecard' (automatically pre-filled when opened from the Web Terminal)."
+      placeholder: "31 / 31 Verified · Ledger #6291..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: verdict-clarity
+    attributes:
+      label: "4. When price stayed 1.5 XLM and only ?tier=pro changed, was the difference between Layer 1 (SDK Pre-Sign) and Layer 2 (Soroban #16) clear?"
+      options:
+        - "5 — Immediately clear without explanation"
+        - "4 — Clear after looking at the diff/hash table"
+        - "3 — Somewhat clear, needed a second read"
+        - "2 — Confusing (explain below)"
+        - "1 — Did not work / hit an RPC or UI error (explain below)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: workflow-fit
+    attributes:
+      label: "5. Would you use a vault-backed purchase mandate for an AI agent calling paid MCP / HTTP 402 APIs?"
+      options:
+        - "Yes — fits an active or planned agent/MCP workflow"
+        - "Maybe — useful concept, but needs a feature listed below"
+        - "No — my agents do not make paid API/on-chain calls"
+        - "No — too much setup/friction for my use case"
+    validations:
+      required: true
+
+  - type: textarea
+    id: friction-and-critique
+    attributes:
+      label: "6. Honest Critique: First Blocker, Confusion, or Missing Feature"
+      description: "What was the very first point where you hesitated, hit an error, or wished something worked differently? Candid negative feedback is especially helpful."
+      placeholder: "e.g., Where buyer approval would sit in my MCP client, UI wording that confused me, or a missing asset/chain guardrail..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: quote-consent
+    attributes:
+      label: "7. Permission to Cite Feedback"
+      description: "May we cite this GitHub issue / excerpt in our hackathon documentation? You may revoke permission at any time by commenting on or closing this issue."
+      options:
+        - "Yes — you may cite my feedback and link this public GitHub issue"
+        - "Anonymized only — you may summarize my technical feedback without my handle"
+        - "Private QA only — do not quote in documentation"
+    validations:
+      required: true
