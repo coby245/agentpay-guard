@@ -18,7 +18,7 @@ The online Cockpit totals **31 checks** across Live Vault (1), same-price orders
 | Criterion | What to verify |
 | --- | --- |
 | **Working product (30)** | Compare three same-price orders, check cancellation and refund, run 12 application fault simulations, and follow the recorded HTTP 402 → 200 USDC settlement. [Local verifier instructions](#try-v66) · [v6.4 evidence](docs/evidence-v64-flagship.json) |
-| **Innovation (25)** | Query and SKU substitutions at the original price fail on-chain. A domain-bound invoice proof authorizes the vault payment, and the buyer or merchant can cancel a single unpaid invoice. [Security and resource audit](docs/SECURITY.md) · [Compared code paths](docs/competition.md) |
+| **Innovation (25)** | Query and SKU substitutions at the original price fail on-chain. A domain-bound invoice proof authorizes the vault payment, and the buyer or merchant can cancel a single unpaid invoice. [Security and resource audit](docs/SECURITY.md) · [Commitment specification](docs/purchase-commitment.md) |
 | **Market fit (25)** | The initial audience is developers integrating paid API calls into agent workflows. The MCP catalog and consent-based pilot give developers a way to evaluate integration. **0 external human developers have participated.** [MCP integration](mcp/README.md) · [Pilot protocol](docs/pilot.md) |
 | **Code quality (20)** | The audit records 35 core Rust tests and four cap or expiry boundary tests, including a 180-step conservation invariant and a 19-call privilege matrix. Both deployed vaults can be verified against the pinned 28,638-byte WASM. [Security verification](docs/SECURITY.md#invariant-fuzzing-privilege-matrix-and-deployed-bytecode) · [Contract source](contracts/allowance-guard/src/lib.rs) |
 
@@ -248,10 +248,6 @@ Spending limits for agents on Stellar are not new, and we don't claim they are:
   token-scoped rules for AI agents at framework level ([docs](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)).
 - **SpendGuard** (Stellar Hacks, Apr 2026) built Soroban agent payments with
   daily/per-transaction caps, merchant whitelist, pause, USDC and x402 ([repo](https://github.com/deegalabs/stellar-402-spendguard)).
-- **OrbitGuard-402** (this hackathon) does x402 signer-firewall policy with
-  session keys, session budgets and path scoping — strong protocol fidelity at signing time ([repo](https://github.com/YUELHE/orbitguard-x402)).
-- **Stellar-Policy-Pay** (adjacent, pre-dates this hackathon window) explores
-  Stellar payment APIs with policy review workflows.
 - **AP2 (Agent Payments Protocol)** standardizes signed Checkout/Payment
   Mandates off-chain ([spec](https://ap2-protocol.org/ap2/specification/));
   AgentPay Guard is a contract-enforced analogue, not an AP2
@@ -513,7 +509,7 @@ The internal review on 2026-12-16 led to regression tests (`test/security-fixes.
 ## Docs
 
 - [Security and resource audit](docs/SECURITY.md)
-- [Submission draft](docs/submission-draft.md) · [Competitor comparison](docs/competition.md) · [Team workflow](docs/team-workflow.md)
+- [Submission draft](docs/submission-draft.md) · [Team workflow](docs/team-workflow.md)
 - [`BUILD_LOG.md`](BUILD_LOG.md) — what was built during the hackathon, with txs
 - [`docs/rules-check.md`](docs/rules-check.md) — official rules verification
 - [`docs/purchase-commitment.md`](docs/purchase-commitment.md) — commitment spec + AP2 mapping

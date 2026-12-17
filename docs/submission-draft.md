@@ -25,4 +25,4 @@ The contract compares the hash supplied by the invoice to the buyer's mandate. T
 
 ## Developer audience and pilot
 
-The target market is developers integrating paid API access into agent workflows. **0 external human developers** have participated and there are **0 external pilot results**. Antigravity and nine Codex agents conducted internal development and QA across v6.2 → v6.3 → v6.4 → v6.5 → v6.6. [Pilot protocol](pilot.md) · [Team workflow](team-workflow.md) · [Competition comparison](competition.md)
+The target market is developers integrating paid API access into agent workflows. **0 external human developers** have participated and there are **0 external pilot results**. Antigravity and nine Codex agents conducted internal development and QA across v6.2 → v6.3 → v6.4 → v6.5 → v6.6. [Pilot protocol](pilot.md) · [Team workflow](team-workflow.md)
