@@ -1,10 +1,26 @@
-# AgentPay Guard × x402 — policy-gated USDC pay-per-call on Stellar testnet
+# AgentPay Guard v6.6 and x402 Exact on Stellar Testnet
 
-> ⚠️ **Advisory gate:** the policy/mandate check runs client-side before
-> signing. It is not chain-enforced settlement — a compromised host that
-> bypasses this client can still spend the agent wallet's own small USDC
-> balance. Chain-enforced spends are the mandate-invoice path in the
-> parent project. See Honest limitations.
+The x402 package is version `0.5.0` and uses `@stellar/stellar-sdk` `^17.5.0`, aligned with the repository root. In the v6.6 Judge Cockpit, use the receipt-recovery walkthrough to inspect HTTP 503 reconciliation or the cross-asset preset to inspect pre-sign rejection. [Judge Cockpit](../README.md#judge-quick-start-60-seconds--zero-wallet-extension-required)
+
+| Payment path | Asset payer and fee sponsor | Evidence |
+| --- | --- | --- |
+| Recorded v6.4 HTTP x402 Exact | The Circle Testnet USDC vault pays **0.01 USDC**. Hosted x402.org sponsors the envelope. The Ed25519 agent signing key holds **0 XLM / 0 USDC**. | [HTTP settlement](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) |
+| Recorded v6.4 direct SEP-41 | The flagship XLM vault pays **1.5 XLM**. A dedicated Testnet account sponsors the envelope. | [SAC transfer](https://stellar.expert/explorer/testnet/tx/99b153e7fed7df5deea945f98ecef37e0d74162a51c4873f0692ca8c09790f86) |
+| Historical client-gated x402 | The agent wallet pays from its own USDC balance after a client-side policy check. | [Earlier HTTP settlement](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
+
+## Vault Smart Account payment
+
+v6.6 uses the same 28,638-byte WASM already deployed on both vaults, SHA-256 `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`. The merchant registers a one-time invoice linked to a buyer mandate. The vault signer binds the invoice ID to the Soroban authorization payload using the `agentpay-x402-v1` domain. The vault validates the exact SAC transfer context and invoice, then the outer SEP-41 transfer moves the vault's funds. The sponsor can pay fees without receiving custody or discretionary spending authority. [Vault signer](vault-signer.mjs) · [Contract source](../contracts/allowance-guard/src/lib.rs) · [Security audit](../docs/SECURITY.md)
+
+The recorded workflow starts with Circle Testnet USDC acquisition and setup of the [USDC vault](https://stellar.expert/explorer/testnet/contract/CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5). The unpaid request returned HTTP **402**. The client sent a vault-authorized payment through hosted x402.org. The paid request returned **200**, the same header replay returned **402**, and the vault balance moved from **1.00 → 0.99 USDC**. The signer `GCKARQ3KB6BJNG5CY5YNSXPWXRQHIVDSNBWHS4RAHBHTOCFYHYFBA4ZB` remained unfunded. [SDEX swap](https://stellar.expert/explorer/testnet/tx/382a5b1ce9d6d4eede5e5c6b5cdcbadc8f2e2b5d0b3b4ec8a0dc8c193dccec23) · [Vault deployment](https://stellar.expert/explorer/testnet/tx/8d3c965bc6b19d7cbfde67cd4768ee8d0ddd9e7f20afef2cf7791d1e84fa11f0) · [v6.4 evidence](../docs/evidence-v64-flagship.json)
+
+The separate XLM simulation measured **20,489 stroops** (40.98% of the Stellar Exact **50,000-stroop** default ceiling) and a single SAC transfer event. It rejected amount mismatch (`#12`) and invoice replay (`#10`). Owner cancellation of another unpaid invoice invalidated its valid proof with `#26`. Soroban auth diagnostics can carry the inner rejection code under `Error(Auth, InvalidAction)`. [Cancellation](https://stellar.expert/explorer/testnet/tx/7dd272e6255272cee3f3ef159a53e62211e07384843b013a1b7dc2c1bcd2b9cf)
+
+Use `npm run verify:evidence` from the root for read-only ledger verification. For v6.6, register the vault signer and confirmed invoice in advance. The agent client exposes `payOnceFromVault`. At the low-level `payHttp402FromVault` boundary, pass `expectedPayTo` and `expectedAsset` from the buyer approval. `expectedNetwork` defaults to `stellar:testnet`. The client checks these expectations before creating the authorization payload. If paid delivery breaks or exceeds `maxBodyBytes` (1 MiB by default), use the attached `settle` / `receipt` to reconcile the payment. [Agent client](agent.mjs) · [Vault HTTP client](vault-x402.mjs)
+
+From the repository root, `npm run simulate:chaos` runs 12 fault simulations and Node integration checks. The matrix covers quote substitution, post-settlement delivery loss and UTC-day rollover. [Scenario matrix](../docs/SECURITY.md#chaos--fault-simulation-matrix)
+
+## Historical agent-wallet HTTP demo
 
 A working [x402](https://www.x402.org/) flow using the official
 [`@x402/stellar`](https://www.npmjs.com/package/@x402/stellar) packages
@@ -13,10 +29,8 @@ Coinbase's hosted testnet facilitator (`https://www.x402.org/facilitator`,
 fees sponsored, no API key) — with every payment **gated by the AgentPay
 Guard vault policy + buyer mandate read on-chain before the agent signs**.
 
-**x402 is the transport; the AgentPay Guard vault is the policy.**
-x402 standardises how an agent pays an HTTP 402 invoice. It does not decide
-*how much* the agent may spend, *to whom*, or *how often*. Before signing,
-`agent.mjs` reads the USDC vault
+x402 standardizes payment for an HTTP 402 invoice. In this demo the
+client checks the vault's spending policy before signing. `agent.mjs` reads the USDC vault
 (`CAF7RTARTHVYZLGNF2OQESPPDLVUZLEODFSZ6KBW24K5EML6TF7XPDC4`, see
 `../deployment-usdc.json`) via Soroban RPC simulation — `get_state`,
 `is_allowed`, `get_merchant_cap`, `get_merchant_spent_today`,
@@ -34,11 +48,11 @@ wedged, and a lockfile next to the audit log serializes gate sections
 across processes. Decisions are appended to `policy-audit.jsonl`
 (gitignored).
 
-## Run it (one command)
+### Run the agent-wallet demo
 
 ```bash
 cd x402
-npm install
+npm ci
 npm run demo
 npm test   # policy-gate unit tests, no network
 ```
@@ -63,7 +77,7 @@ it is only in `../.env.owner` (mode 600), used by owner/deploy scripts and
 the one-time `fund-agent.mjs` setup (agent USDC trustline + 1 testnet USDC
 from the owner wallet).
 
-## Evidence (2026-12-16, Stellar testnet)
+## Historical agent-wallet evidence (Stellar Testnet)
 
 | Step | Result |
 |---|---|
@@ -80,7 +94,7 @@ from the owner wallet).
 PayTo: `GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q`
 (USDC trustline set, on the vault allowlist with a 5 USDC/day sub-cap).
 
-## Files
+## Legacy client and merchant files
 
 - `policy-gate.mjs` — reads vault policy on-chain (simulation only),
   evaluates the payment requirement, audit-logs the decision, throws
@@ -97,26 +111,8 @@ PayTo: `GCQ4WP3EC5KDXNWZRRBXV4PYBR6TPOSMLRIREZXWFTYTKKSCQCESAW6Q`
 Config via env: `X402_PAY_TO`, `X402_FACILITATOR_URL`, `X402_PORT`,
 `X402_MERCHANT_URL`, `X402_VAULT_CONTRACT_ID`, `STELLAR_RPC_URL`.
 
-## Honest limitations
+## Scope and integration
 
-- **The vault is the policy source, not the settlement payer.** x402
-  `exact` on Stellar settles a SEP-41 `transfer(from,to,amount)` authorised
-  by the payer account; the vault is a contract without a custom-account
-  `__check_auth`, so it cannot be the payer in the standard
-  scheme/facilitator flow. The gate enforces vault policy at signing time
-  in the agent client, and settlement pays from the agent wallet — it does
-  **not** decrement the vault's on-chain `spent_today` (the gate compensates
-  by counting today's approved x402 payments from its audit log). A
-  compromised agent host that bypasses this client could still spend the
-  agent wallet's own USDC balance; keep that balance small. Vault-funded spends with full on-chain enforcement are the
-  mandate-bound `spend_invoice` path in the parent project (the v4 vault
-  is invoice-only: direct `spend()` is rejected on-chain).
-- **Testnet only.** Coinbase's facilitator supports Stellar on testnet
-  only; mainnet would use the OpenZeppelin Built-on-Stellar facilitator
-  (`https://channels.openzeppelin.com/x402`, API key required) or a
-  self-hosted facilitator.
-- Price is fixed per merchant instance; no dynamic pricing or `upto` scheme.
-- `@stellar/stellar-sdk` must be ≥17 here: older SDKs cannot parse the
-  Soroban auth entries `@x402/stellar` 2.34 produces.
-- Facilitator verify can be slow; the middleware default timeout is 90s.
-  The 1-stroop fee clone in `agent.mjs` is load-bearing.
+- A host that bypasses the agent-wallet client can spend that wallet's USDC balance. The client-side audit log tracks these payments separately from the USDC vault's on-chain counters.
+- The examples run on Testnet. The HTTP demo uses fixed prices and the Exact scheme. It uses the locked Stellar SDK 17.x dependency, its middleware timeout defaults to 90 seconds, and its one-stroop fee clone is part of the sponsored payload construction.
+- The MCP guide covers the sample catalog in `src/catalog.mjs`, separate merchant mandates and local checkout integration. The pilot CLI is `npm run pilot:session` from the repo root. **0 external human developers** have participated and there are **0 external pilot results**. [MCP guide](../mcp/README.md) · [Catalog source](../src/catalog.mjs) · [Pilot protocol](../docs/pilot.md)

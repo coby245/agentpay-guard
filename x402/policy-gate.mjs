@@ -13,19 +13,17 @@
 // vault's on-chain spent_today or mandate spent, so the gate adds today's
 // gate-approved/reserved x402 payments (local audit log) on top of the
 // on-chain figures — daily total across ALL merchants, sub-cap per
-// merchant. Reservations are taken under an in-process mutex before
+// merchant. Reservations are taken under a cross-process lock before
 // signing and confirmed/released by the caller after settlement, so
 // parallel payments cannot race past a cap. A corrupt audit log fails
 // closed (gate refuses) instead of silently resetting the accounting.
 // Reservations expire (default 10 min): if the process dies between
 // reserve and confirm/release, startup reconciliation releases the
 // expired reservation so caps are not wedged forever, and an expired
-// unconfirmed reservation no longer counts toward caps. A lockfile
-// next to the audit log serializes gate sections across processes.
-import {
-  appendFileSync, existsSync, readFileSync, openSync, closeSync,
-  writeSync, unlinkSync, statSync,
-} from "node:fs";
+// unconfirmed reservation no longer counts toward caps. A lock directory
+// next to the audit log serializes journal updates across processes.
+import fs from "node:fs";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
@@ -122,22 +120,62 @@ export async function readPayerBalance(sourcePub, assetContractId) {
 // from the moment it is taken, so concurrent payments see each other.
 
 export function parseAudit(text) {
-  const events = [];
-  for (const [i, line] of text.split("\n").entries()) {
-    if (!line.trim()) continue;
+  if (!text) return [];
+  const lines = text.split("\n");
+  const trailing = lines.pop();
+  if (trailing !== "") {
+    throw new Error(`policy audit log corrupt at line ${lines.length + 1}; refusing to gate (fail closed)`);
+  }
+  return lines.map((line, i) => {
     try {
-      events.push(JSON.parse(line));
+      const event = JSON.parse(line);
+      if (!event || !Number.isFinite(Date.parse(event.at))) throw new Error();
+      switch (event.decision) {
+        case "reserved":
+        case "allowed": {
+          const amount = event.amountStroops;
+          if (!(typeof amount === "string" && /^\d+$/.test(amount) || Number.isSafeInteger(amount)) ||
+              BigInt(amount) <= 0n || typeof event.payTo !== "string" || !event.payTo ||
+              (event.decision === "reserved" && !validReservationId(event.reservationId)) ||
+              (event.expiresAt != null && !Number.isFinite(Date.parse(event.expiresAt)))) {
+            throw new Error();
+          }
+          break;
+        }
+        case "released":
+        case "confirmed":
+          if (!validReservationId(event.reservationId)) throw new Error();
+          break;
+        case "blocked":
+          break;
+        default:
+          throw new Error();
+      }
+      return event;
     } catch {
       throw new Error(`policy audit log corrupt at line ${i + 1}; refusing to gate (fail closed)`);
     }
+  });
+}
+
+function validReservationId(value) {
+  return typeof value === "string" && value.length > 0;
+}
+
+function readAudit(auditPath) {
+  try {
+    return parseAudit(fs.readFileSync(auditPath, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
   }
-  return events;
 }
 
 /**
  * Today's (UTC) gate-approved x402 totals from audit events:
- * { total, merchant } in stroops. Reserved-but-unreleased and confirmed
- * payments count; released reservations are subtracted back out.
+ * { total, merchant } in stroops. Active reservations hold capacity until
+ * settlement or expiry, including across midnight. Settled totals belong
+ * to the UTC day of the first confirmation.
  */
 export const RESERVATION_TTL_MS = Number(process.env.X402_RESERVATION_TTL_MS || 10 * 60 * 1000);
 
@@ -148,38 +186,44 @@ function reservationExpiryMs(e) {
 }
 
 export function approvedTodayFromEvents(events, merchant, now = new Date()) {
-  const day = now.toISOString().slice(0, 10);
-  const released = new Set(
-    events.filter((e) => e.decision === "released" && e.reservationId)
-      .map((e) => e.reservationId),
-  );
-  const confirmed = new Set(
-    events.filter((e) => e.decision === "confirmed" && e.reservationId)
-      .map((e) => e.reservationId),
-  );
+  const startOfDay = Date.parse(now.toISOString().slice(0, 10));
+  const nowMs = now.getTime();
+  const released = new Set();
+  const confirmed = new Map();
+  for (const event of events) {
+    const at = Date.parse(event.at);
+    if (at > nowMs || !event.reservationId) continue;
+    if (event.decision === "released") released.add(event.reservationId);
+    if (event.decision === "confirmed" && !confirmed.has(event.reservationId)) {
+      confirmed.set(event.reservationId, at);
+    }
+  }
   let total = 0n;
   let merchantTotal = 0n;
-  for (const e of events) {
-    if (!e.at?.startsWith(day)) continue;
-    if (e.decision !== "allowed" && e.decision !== "reserved" && e.decision !== "confirmed") continue;
-    if (e.decision === "confirmed") continue; // its reservation already counted
-    if (e.reservationId && released.has(e.reservationId)) continue;
-    // Expired + never confirmed = abandoned (process died mid-payment):
-    // stop counting it. Confirmed settlements count even if the
-    // confirmation landed after the reservation expiry.
-    if (e.decision === "reserved" && e.reservationId
-        && !confirmed.has(e.reservationId)
-        && reservationExpiryMs(e) <= now.getTime()) continue;
-    const amt = BigInt(e.amountStroops);
+  for (const event of events) {
+    const at = Date.parse(event.at);
+    if (at > nowMs) continue;
+    if (event.decision === "allowed") {
+      if (at < startOfDay || released.has(event.reservationId)) continue;
+    } else if (event.decision === "reserved") {
+      const confirmedAt = confirmed.get(event.reservationId);
+      if (confirmedAt !== undefined) {
+        if (confirmedAt < startOfDay) continue;
+      } else if (released.has(event.reservationId) || reservationExpiryMs(event) <= nowMs) {
+        continue;
+      }
+    } else {
+      continue;
+    }
+    const amt = BigInt(event.amountStroops);
     total += amt;
-    if (e.payTo === merchant) merchantTotal += amt;
+    if (event.payTo === merchant) merchantTotal += amt;
   }
   return { total, merchant: merchantTotal };
 }
 
 export function approvedTodayFromAudit(merchant, now = new Date(), auditPath = AUDIT_PATH) {
-  if (!existsSync(auditPath)) return { total: 0n, merchant: 0n };
-  return approvedTodayFromEvents(parseAudit(readFileSync(auditPath, "utf8")), merchant, now);
+  return approvedTodayFromEvents(readAudit(auditPath), merchant, now);
 }
 
 /**
@@ -270,56 +314,137 @@ export class PolicyBlockedError extends Error {
   }
 }
 
-// In-process mutex: gate evaluation + reservation append are atomic with
-// respect to other gatePayment calls in this process.
-let gateChain = Promise.resolve();
-function withGateLock(fn) {
-  const run = gateChain.then(fn, fn);
-  gateChain = run.then(() => {}, () => {});
-  return run;
-}
-
 function appendAudit(record, auditPath = AUDIT_PATH) {
-  appendFileSync(auditPath, JSON.stringify({ at: new Date().toISOString(), ...record }) + "\n");
+  fs.appendFileSync(auditPath, JSON.stringify({ at: new Date().toISOString(), ...record }) + "\n");
 }
 
-/**
- * Cross-process lockfile next to the audit log: the gate's
- * read-accounting -> evaluate -> append-reservation section must be
- * atomic not only within this process (mutex above) but against a
- * second agent process sharing the same audit log. Basic O_EXCL
- * lockfile with stale stealing: a lock older than staleMs is assumed
- * abandoned by a dead process and taken over.
- */
+const lockSleep = new Int32Array(new SharedArrayBuffer(4));
+const lockFsBusy = ({ code }) => code === "EPERM" || code === "EACCES" || code === "EBUSY";
+const pathChanged = ({ code }) => ["ENOENT", "ENOTDIR", "EISDIR"].includes(code);
+
+function processIsAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === "ESRCH") return false;
+    if (error.code === "EPERM") return true;
+    throw error;
+  }
+}
+
+function removeLockOwner(directory, owner) {
+  // The handle was closed before publication. Removing this owner's unique
+  // marker and then only an empty directory cannot remove a successor's lock.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      try {
+        if (owner) fs.unlinkSync(join(directory, owner));
+      } catch (error) {
+        if (!pathChanged(error)) throw error;
+      }
+      fs.rmdirSync(directory);
+      return;
+    } catch (error) {
+      if (pathChanged(error) || error.code === "ENOTEMPTY" || error.code === "EEXIST") return;
+      if (!lockFsBusy(error) || attempt === 9) throw error;
+      Atomics.wait(lockSleep, 0, 0, 2 * (attempt + 1));
+    }
+  }
+}
+
+function clearLegacyLock(lockPath, staleMs) {
+  const info = fs.statSync(lockPath);
+  if (!info.isFile() || Date.now() - info.mtimeMs <= staleMs) return;
+  let owner;
+  try {
+    owner = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  const pid = owner?.pid;
+  if (Number.isInteger(pid) && pid > 0 && pid <= 0x7fff_ffff && processIsAlive(pid)) return;
+  fs.unlinkSync(lockPath);
+}
+
+function tryAuditLock(lockPath, staleMs) {
+  try {
+    let owners;
+    try {
+      owners = fs.readdirSync(lockPath);
+    } catch (error) {
+      if (error.code === "ENOTDIR") {
+        clearLegacyLock(lockPath, staleMs);
+        return null;
+      }
+      if (error.code !== "ENOENT") throw error;
+    }
+    if (owners) {
+      const match = owners.length === 1 && /^owner-(\d+)-[\da-f-]{36}$/.exec(owners[0]);
+      if (match && !processIsAlive(Number(match[1]))) removeLockOwner(lockPath, owners[0]);
+      else if (owners.length === 0) removeLockOwner(lockPath);
+      return null;
+    }
+
+    // Publish a populated directory atomically. An empty lock directory left
+    // by a crash during removal can be reclaimed with rmdir.
+    const owner = `owner-${process.pid}-${randomUUID()}`;
+    const staging = fs.mkdtempSync(`${lockPath}.${owner}.`);
+    try {
+      fs.writeFileSync(join(staging, owner), "", { flag: "wx" });
+      fs.renameSync(staging, lockPath);
+    } catch (error) {
+      removeLockOwner(staging, owner);
+      throw error;
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      removeLockOwner(lockPath, owner);
+      released = true;
+    };
+  } catch (error) {
+    if (lockFsBusy(error) || pathChanged(error) || error.code === "ENOTEMPTY" || error.code === "EEXIST") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function lockPollDelay(lockPath, deadline, pollMs) {
+  const remaining = deadline - performance.now();
+  if (remaining <= 0) {
+    throw new Error(`policy audit lock ${lockPath} held by another process; refusing to gate (fail closed)`);
+  }
+  return Math.min(remaining, pollMs);
+}
+
+/** Acquire the cross-process audit lock and return its synchronous release function. */
 export async function acquireAuditLock(auditPath = AUDIT_PATH, {
   timeoutMs = 30_000, staleMs = 120_000, pollMs = 25,
 } = {}) {
   const lockPath = `${auditPath}.lock`;
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   for (;;) {
-    try {
-      const fd = openSync(lockPath, "wx");
-      writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }) + "\n");
-      let released = false;
-      return () => {
-        if (released) return;
-        released = true;
-        try { closeSync(fd); } catch {}
-        try { unlinkSync(lockPath); } catch {}
-      };
-    } catch (e) {
-      if (e.code !== "EEXIST") throw e;
+    const release = tryAuditLock(lockPath, staleMs);
+    if (release) return release;
+    await new Promise((resolve) => setTimeout(resolve, lockPollDelay(lockPath, deadline, pollMs)));
+  }
+}
+
+function withAuditLock(auditPath, action) {
+  const lockPath = `${auditPath}.lock`;
+  const deadline = performance.now() + 30_000;
+  for (;;) {
+    const release = tryAuditLock(lockPath, 120_000);
+    if (release) {
       try {
-        if (Date.now() - statSync(lockPath).mtimeMs > staleMs) {
-          unlinkSync(lockPath);
-          continue;
-        }
-      } catch { continue; } // lock vanished; retry immediately
-      if (Date.now() >= deadline) {
-        throw new Error(`policy audit lock ${lockPath} held by another process; refusing to gate (fail closed)`);
+        return action();
+      } finally {
+        release();
       }
-      await new Promise((r) => setTimeout(r, pollMs));
     }
+    Atomics.wait(lockSleep, 0, 0, lockPollDelay(lockPath, deadline, 10));
   }
 }
 
@@ -331,8 +456,10 @@ export async function acquireAuditLock(auditPath = AUDIT_PATH, {
  * Call once at startup and at the start of every gate section.
  */
 export function reconcileReservations(auditPath = AUDIT_PATH, now = new Date()) {
-  if (!existsSync(auditPath)) return [];
-  const events = parseAudit(readFileSync(auditPath, "utf8")); // corrupt -> throw, fail closed
+  return withAuditLock(auditPath, () => reconcileAudit(readAudit(auditPath), auditPath, now));
+}
+
+function reconcileAudit(events, auditPath, now) {
   const settled = new Set(
     events.filter((e) => (e.decision === "confirmed" || e.decision === "released") && e.reservationId)
       .map((e) => e.reservationId),
@@ -342,6 +469,7 @@ export function reconcileReservations(auditPath = AUDIT_PATH, now = new Date()) 
     if (e.decision !== "reserved" || !e.reservationId || settled.has(e.reservationId)) continue;
     if (reservationExpiryMs(e) > now.getTime()) continue;
     appendAudit({
+      at: now.toISOString(),
       decision: "released", reservationId: e.reservationId,
       reason: "reservation-expired-reconciled",
     }, auditPath);
@@ -353,12 +481,21 @@ export function reconcileReservations(auditPath = AUDIT_PATH, now = new Date()) 
 
 /** Confirm a reservation after successful settlement (accounting only). */
 export function confirmReservation(reservationId, auditPath = AUDIT_PATH) {
-  if (reservationId) appendAudit({ decision: "confirmed", reservationId }, auditPath);
+  recordReservationOutcome("confirmed", reservationId, auditPath);
 }
 
 /** Release a reservation after a failed/abandoned settlement. */
 export function releaseReservation(reservationId, auditPath = AUDIT_PATH) {
-  if (reservationId) appendAudit({ decision: "released", reservationId }, auditPath);
+  recordReservationOutcome("released", reservationId, auditPath);
+}
+
+function recordReservationOutcome(decision, reservationId, auditPath) {
+  if (!validReservationId(reservationId)) return;
+  const at = new Date().toISOString();
+  withAuditLock(auditPath, () => {
+    readAudit(auditPath);
+    appendAudit({ at, decision, reservationId }, auditPath);
+  });
 }
 
 /**
@@ -372,19 +509,19 @@ export async function gatePayment({
   sourcePub, amountStroops, payTo, asset, network,
   mandateId, commitment, auditPath = AUDIT_PATH,
 }) {
-  return withGateLock(async () => {
-   const releaseLock = await acquireAuditLock(auditPath);
-   try {
-    // Recover reservations abandoned by a crashed/restarted process
-    // before accounting, so expired holds never wedge the caps.
-    reconcileReservations(auditPath);
-    const [policy, mandate, payerBalance] = await Promise.all([
-      readVaultPolicy(sourcePub, payTo),
-      mandateId ? readMandate(sourcePub, mandateId) : Promise.resolve(null),
-      readPayerBalance(sourcePub, asset),
-    ]);
-    // Throws on corrupt audit -> fail closed, no signing.
-    const approved = approvedTodayFromAudit(payTo, new Date(), auditPath);
+  reconcileReservations(auditPath);
+  const [policy, mandate, payerBalance] = await Promise.all([
+    readVaultPolicy(sourcePub, payTo),
+    mandateId ? readMandate(sourcePub, mandateId) : Promise.resolve(null),
+    readPayerBalance(sourcePub, asset),
+  ]);
+  return withAuditLock(auditPath, () => {
+    const events = readAudit(auditPath);
+    const now = new Date();
+    // Expired pending entries stop counting immediately and reconciliation
+    // records their release in the same critical section.
+    reconcileAudit(events, auditPath, now);
+    const approved = approvedTodayFromEvents(events, payTo, now);
     const { allowed, reasons } = evaluatePolicy(policy, {
       amountStroops: BigInt(amountStroops),
       payTo, asset, network,
@@ -394,10 +531,11 @@ export async function gatePayment({
     });
     const reservationId = allowed ? randomUUID() : null;
     appendAudit({
+      at: now.toISOString(),
       decision: allowed ? "reserved" : "blocked",
       reservationId,
       ...(allowed
-        ? { expiresAt: new Date(Date.now() + RESERVATION_TTL_MS).toISOString() }
+        ? { expiresAt: new Date(now.getTime() + RESERVATION_TTL_MS).toISOString() }
         : {}),
       amountStroops: String(amountStroops),
       payTo, asset, network,
@@ -407,8 +545,5 @@ export async function gatePayment({
     }, auditPath);
     if (!allowed) throw new PolicyBlockedError(reasons);
     return { ...policy, reservationId, mandate };
-   } finally {
-    releaseLock();
-   }
   });
 }

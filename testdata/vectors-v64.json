@@ -1,0 +1,246 @@
+{
+  "schema": "agentpay-guard/vectors-v64@1",
+  "queries": [
+    [
+      "b=2&a=1",
+      "a=1&b=2"
+    ],
+    [
+      "?a=1&b=2",
+      "a=1&b=2"
+    ],
+    [
+      "z=3&y=2&x=1",
+      "x=1&y=2&z=3"
+    ],
+    [
+      "y=2&x=1&z=3",
+      "x=1&y=2&z=3"
+    ],
+    [
+      "x=hello+world",
+      "x=hello%20world"
+    ],
+    [
+      "x=hello%20world",
+      "x=hello%20world"
+    ],
+    [
+      "x=hello%2bworld",
+      "x=hello%2Bworld"
+    ],
+    [
+      "q=+",
+      "q=%20"
+    ],
+    [
+      "q=%20",
+      "q=%20"
+    ],
+    [
+      "q=%2B",
+      "q=%2B"
+    ],
+    [
+      "b=0&a=one&a=two",
+      "a=one&a=two&b=0"
+    ],
+    [
+      "a=one&b=0&a=two",
+      "a=one&a=two&b=0"
+    ],
+    [
+      "a=two&b=0&a=one",
+      "a=two&a=one&b=0"
+    ],
+    [
+      "%62=2&%61=1",
+      "a=1&b=2"
+    ],
+    [
+      "a%2Bb=x&a+b=y",
+      "a%20b=y&a%2Bb=x"
+    ],
+    [
+      "?&&flag&&",
+      "flag="
+    ],
+    [
+      "",
+      ""
+    ],
+    [
+      "?",
+      ""
+    ],
+    [
+      "q=a%26b%3Dc",
+      "q=a%26b%3Dc"
+    ],
+    [
+      "x=a=b",
+      "x=a%3Db"
+    ],
+    [
+      "%C3%A9=2&z=1",
+      "z=1&%C3%A9=2"
+    ],
+    [
+      [
+        [
+          "b",
+          "+"
+        ],
+        [
+          "a",
+          " "
+        ],
+        [
+          "b",
+          " "
+        ]
+      ],
+      "a=%20&b=%2B&b=%20"
+    ],
+    [
+      {
+        "b": [
+          "+",
+          " "
+        ],
+        "a": " "
+      },
+      "a=%20&b=%2B&b=%20"
+    ],
+    [
+      "=x&k=",
+      "=x&k="
+    ],
+    [
+      "a=%00",
+      "a=%00"
+    ],
+    [
+      "a=%FF",
+      null
+    ],
+    [
+      "a=1#fragment",
+      null
+    ]
+  ],
+  "descriptor": {
+    "version": 2,
+    "network": "stellar:testnet",
+    "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "merchant": "GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G",
+    "method": "GET",
+    "origin": "http://127.0.0.1:4020",
+    "path": "/api/merchant/data",
+    "query": "",
+    "sku": "premium-market-signal",
+    "bodyHash": "",
+    "amountBoundStroops": "30000000",
+    "expiryLedger": "7275845"
+  },
+  "commitments": [
+    {
+      "overrides": {
+        "version": 1
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=1\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "32e89e666da97a294728981d74b0791f7f8f697c3fb68ca1a0e5b0ffc968af37"
+    },
+    {
+      "overrides": {
+        "version": 2
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=0:\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "c94c0db7571073745735df6e34aff11aefaa827925d5f9836bacc1f5e376082a"
+    },
+    {
+      "overrides": {
+        "query": "tier=pro"
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=8:tier=pro\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "45a8a9ce8f3e090bb8d05d74040cbec905c8a791164d6d9183ecf42ede664df0"
+    },
+    {
+      "overrides": {
+        "sku": "premium-market-signal-pro"
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=0:\nsku=25:premium-market-signal-pro\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "7a2aea95746a86b4fd57afee44c5aef29a1c58731c1ca42bc95f8c6a92b9c103"
+    },
+    {
+      "overrides": {
+        "query": "b=2&a=1"
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=7:a=1&b=2\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "9c34829f055fcab6d799d193c3f76c6ac8dfe189e5142d1d85dd8551ecf65600"
+    },
+    {
+      "overrides": {
+        "query": "a=1&b=2"
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=7:a=1&b=2\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "9c34829f055fcab6d799d193c3f76c6ac8dfe189e5142d1d85dd8551ecf65600"
+    },
+    {
+      "overrides": {
+        "query": "q=a+b"
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=7:q=a%20b\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "2abda8e5bec239fb09c156e4fcbf7f48d448df86f11fb0ad0bba49c22fd1ae56"
+    },
+    {
+      "overrides": {
+        "query": "q=a%20b"
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=7:q=a%20b\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "2abda8e5bec239fb09c156e4fcbf7f48d448df86f11fb0ad0bba49c22fd1ae56"
+    },
+    {
+      "overrides": {
+        "query": "q=a%2Bb"
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=7:q=a%2Bb\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "1fa6c32e2431c177d248d0d8adf1be78f73557f5042d718c5883e361db708454"
+    },
+    {
+      "overrides": {
+        "query": "q=1&q=2"
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=7:q=1&q=2\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "5bb8d37f0ce62a1b0ea401b315a02b2ceb6fc948b5356cc009ef5b267d55ab77"
+    },
+    {
+      "overrides": {
+        "query": "q=2&q=1"
+      },
+      "preimage": "agentpay-guard/purchase-commitment\nversion=2\nnetwork=15:stellar:testnet\nasset=56:CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC\nmerchant=56:GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G\nmethod=3:GET\norigin=21:http://127.0.0.1:4020\npath=18:/api/merchant/data\nquery=7:q=2&q=1\nsku=21:premium-market-signal\nbodyHash=0:\namountBoundStroops=8:30000000\nexpiryLedger=7:7275845\n",
+      "sha256": "d5bbfa1e506e9335ee5d6236c1324120edfe4f71249d04bd370339a66e1c53b2"
+    }
+  ],
+  "ids": [
+    {
+      "key": "registerMandate",
+      "envelopeXdr": "AAAAAgAAAAChtef9um9YFNjPGvF+vyoIn7/RFDEV5kCxypGURReQvQASbR4AX9tRAAAABwAAAAEAAAAAAAAAAAAAAABrIqsmAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABCgvjihV8q6yMHDQfgx7Uscya3wNCeW2g5o5R4pdfIo4AAAAQcmVnaXN0ZXJfbWFuZGF0ZQAAAAUAAAASAAAAAAAAAADNF4uHrVk9NOCUHgULz1/5Ai41a9p3lo82Wa8mXJNYVwAAAA0AAAAgyUwNt1cQc3RXNd9uNK/xGu+qgnkl1fmDa6zB9eN2CCoAAAAKAAAAAAAAAAAAAAAAC+vCAAAAAAMAbwVFAAAABQAAAAABNSlgAAAAAQAAAAAAAAAAAAAAAQoL44oVfKusjBw0H4Me1LHMmt8DQnltoOaOUeKXXyKOAAAAEHJlZ2lzdGVyX21hbmRhdGUAAAAFAAAAEgAAAAAAAAAAzReLh61ZPTTglB4FC89f+QIuNWvad5aPNlmvJlyTWFcAAAANAAAAIMlMDbdXEHN0VzXfbjSv8RrvqoJ5JdX5g2uswfXjdggqAAAACgAAAAAAAAAAAAAAAAvrwgAAAAADAG8FRQAAAAUAAAAAATUpYAAAAAAAAAABAAAAAAAAAAIAAAAGAAAAAQoL44oVfKusjBw0H4Me1LHMmt8DQnltoOaOUeKXXyKOAAAAFAAAAAEAAAAHEYQ/CXBC6njeVvuj12orA4ajvfRofmf6N2NhhMBxKroAAAABAAAABgAAAAEKC+OKFXyrrIwcNB+DHtSxzJrfA0J5baDmjlHil18ijgAAABAAAAABAAAAAgAAAA8AAAAHTWFuZGF0ZQAAAAANAAAAIE437x8oesZukkizIkqZmdTWH7KjiS+TF6ZIHdNcZD9AAAAAAQAPRcEAAAAAAAABhAAAAAAAAyreAAAAAUUXkL0AAABAIL8y9/KBcLxXqCKq08+XPWJU2PR8dlzBhww13ro19RTurW/pjutaDwefAMxMFLWaBn+qhgR78ihXdlmBWmVRCw==",
+      "preimageHex": "6167656e747061792d6d616e64617465000000120000000000000000a1b5e7fdba6f5814d8cf1af17ebf2a089fbfd1143115e640b1ca9194451790bd000000120000000000000000cd178b87ad593d34e0941e050bcf5ff9022e356bda77968f3659af265c935857c94c0db7571073745735df6e34aff11aefaa827925d5f9836bacc1f5e376082a0000000a0000000000000000000000000bebc20000000003006f054500000005000000000135296000000012000000010a0be38a157cabac8c1c341f831ed4b1cc9adf0342796da0e68e51e2975f228e",
+      "sha256": "4e37ef1f287ac66e9248b3224a9999d4d61fb2a3892f9317a6481dd35c643f40"
+    },
+    {
+      "key": "registerKeptInvoice",
+      "envelopeXdr": "AAAAAgAAAADNF4uHrVk9NOCUHgULz1/5Ai41a9p3lo82Wa8mXJNYVwASxgwAX9tRAAAAAQAAAAEAAAAAAAAAAAAAAABrIqsuAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABCgvjihV8q6yMHDQfgx7Uscya3wNCeW2g5o5R4pdfIo4AAAAQcmVnaXN0ZXJfaW52b2ljZQAAAAYAAAASAAAAAAAAAADNF4uHrVk9NOCUHgULz1/5Ai41a9p3lo82Wa8mXJNYVwAAAAoAAAAAAAAAAAAAAAAA5OHAAAAADQAAACDJTA23VxBzdFc13240r/Ea76qCeSXV+YNrrMH143YIKgAAAAMAX91QAAAABQAAAAAAAA+hAAAADQAAACBON+8fKHrGbpJIsyJKmZnU1h+yo4kvkxemSB3TXGQ/QAAAAAEAAAAAAAAAAAAAAAEKC+OKFXyrrIwcNB+DHtSxzJrfA0J5baDmjlHil18ijgAAABByZWdpc3Rlcl9pbnZvaWNlAAAABgAAABIAAAAAAAAAAM0Xi4etWT004JQeBQvPX/kCLjVr2neWjzZZryZck1hXAAAACgAAAAAAAAAAAAAAAADk4cAAAAANAAAAIMlMDbdXEHN0VzXfbjSv8RrvqoJ5JdX5g2uswfXjdggqAAAAAwBf3VAAAAAFAAAAAAAAD6EAAAANAAAAIE437x8oesZukkizIkqZmdTWH7KjiS+TF6ZIHdNcZD9AAAAAAAAAAAEAAAAAAAAAAwAAAAYAAAABCgvjihV8q6yMHDQfgx7Uscya3wNCeW2g5o5R4pdfIo4AAAAQAAAAAQAAAAIAAAAPAAAAB01hbmRhdGUAAAAADQAAACBON+8fKHrGbpJIsyJKmZnU1h+yo4kvkxemSB3TXGQ/QAAAAAEAAAAGAAAAAQoL44oVfKusjBw0H4Me1LHMmt8DQnltoOaOUeKXXyKOAAAAFAAAAAEAAAAHEYQ/CXBC6njeVvuj12orA4ajvfRofmf6N2NhhMBxKroAAAABAAAABgAAAAEKC+OKFXyrrIwcNB+DHtSxzJrfA0J5baDmjlHil18ijgAAABAAAAABAAAAAgAAAA8AAAAHSW52b2ljZQAAAAANAAAAIEtkL14BPaJmhUCF/ti8SHJ5AnI8ZBmMR3AtAd3ulnaEAAAAAQAQtdAAAAAAAAABsAAAAAAAA4PMAAAAAVyTWFcAAABA45//OmNF3KPpSlcnYJsSGLGzp3C+qhx7RCFBwu/prxZDIta/MjOl1zdvvlOpVvFJgLllW4G6x6jTglze38MJAQ==",
+      "preimageHex": "000000120000000000000000cd178b87ad593d34e0941e050bcf5ff9022e356bda77968f3659af265c9358570000000a00000000000000000000000000e4e1c0c94c0db7571073745735df6e34aff11aefaa827925d5f9836bacc1f5e376082a00000003005fdd50000000050000000000000fa14e37ef1f287ac66e9248b3224a9999d4d61fb2a3892f9317a6481dd35c643f4000000012000000010a0be38a157cabac8c1c341f831ed4b1cc9adf0342796da0e68e51e2975f228e",
+      "sha256": "4b642f5e013da266854085fed8bc48727902723c64198c47702d01ddee967684"
+    }
+  ],
+  "x402": {
+    "envelopeXdr": "AAAABQAAAAC65dM8sBr2+rP+DTVqUWZN/2lOqpNz2Q7iu/oEEnaKxgAAAAAAAFE2AAAAAgAAAAC8KVw14L0V7OQc7d+q+LyldQLKNgZHSBO7N3aq8o6rHAAAUNIAFaxaAABjMQAAAAEAAAAAAAAAAAAAAABrIqxjAAAAAAAAAAEAAAAAAAAAGAAAAAAAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAE+EnRFkpaJf1OWOQYZ2RU1/ufcDCRI5MmrsatAav60ZQAAABIAAAAAAAAAAM0Xi4etWT004JQeBQvPX/kCLjVr2neWjzZZryZck1hXAAAACgAAAAAAAAAAAAAAAAABhqAAAAABAAAAAgAAAAE+EnRFkpaJf1OWOQYZ2RU1/ufcDCRI5MmrsatAav60ZVmrnxwnFhUPAF/bsQAAABEAAAABAAAAAgAAAA8AAAAKaW52b2ljZV9pZAAAAAAADQAAACA/leBoQS1yzKzga9XRMgCCFVLb61rlmZlPiWLTG41aDwAAAA8AAAAJc2lnbmF0dXJlAAAAAAAADQAAAEAgT9w3Btil0LB8/IqeL71tnNUAypJKMBJH/DeDGWGxKdDxaCdEqqlC4jpMVsGoOarB598DaQciM/d91NB3OnsOAAAAAAAAAAFQRc1ewHKado/VrQJQWFLfTwKNzoMOWsUiCbpISDsvAQAAAAh0cmFuc2ZlcgAAAAMAAAASAAAAAT4SdEWSlol/U5Y5BhnZFTX+59wMJEjkyauxq0Bq/rRlAAAAEgAAAAAAAAAAzReLh61ZPTTglB4FC89f+QIuNWvad5aPNlmvJlyTWFcAAAAKAAAAAAAAAAAAAAAAAAGGoAAAAAAAAAABAAAAAAAAAAIAAAAGAAAAAVBFzV7Acpp2j9WtAlBYUt9PAo3Ogw5axSIJukhIOy8BAAAAFAAAAAEAAAAHEYQ/CXBC6njeVvuj12orA4ajvfRofmf6N2NhhMBxKroAAAAGAAAAAQAAAADNF4uHrVk9NOCUHgULz1/5Ai41a9p3lo82Wa8mXJNYVwAAAAFVU0RDAAAAAEI+fQXy7K+/7BkrIVo/G+lq7bjY5wJUq+NBPgIH3layAAAABgAAAAE+EnRFkpaJf1OWOQYZ2RU1/ufcDCRI5MmrsatAav60ZQAAABAAAAABAAAAAgAAAA8AAAAHSW52b2ljZQAAAAANAAAAID+V4GhBLXLMrOBr1dEyAIIVUtvrWuWZmU+JYtMbjVoPAAAAAQAAAAYAAAABPhJ0RZKWiX9TljkGGdkVNf7n3AwkSOTJq7GrQGr+tGUAAAAQAAAAAQAAAAIAAAAPAAAAB01hbmRhdGUAAAAADQAAACAHPV1HPKSYSXUU4tpRJsFcpI0xKIiZAPd5UooVuioE9AAAAAEAAAAGAAAAAT4SdEWSlol/U5Y5BhnZFTX+59wMJEjkyauxq0Bq/rRlAAAAFAAAAAEAAAAGAAAAAT4SdEWSlol/U5Y5BhnZFTX+59wMJEjkyauxq0Bq/rRlAAAAFVmrnxwnFhUPAAAAAAAAAAYAAAABUEXNXsBymnaP1a0CUFhS308Cjc6DDlrFIgm6SEg7LwEAAAAQAAAAAQAAAAIAAAAPAAAAB0JhbGFuY2UAAAAAEgAAAAE+EnRFkpaJf1OWOQYZ2RU1/ufcDCRI5MmrsatAav60ZQAAAAEAJc5SAAAAdAAACHgAAAAAAABQbgAAAAHyjqscAAAAQBqQe7utKvYA7FAXA29HAj5hDRw5jX3yB2P6+60DGpKKbtwjLKUqZSA4VRiYLmtaagR54RXUW531f8ECpiKtnQQAAAAAAAAAARJ2isYAAABA3pWt31laBOCwLiXRKgxnogGLDNOmZOl6aDb5af8mILXXJfRnmkRPt8CNn6wfcdDYVV/P9Qa3qZGJSJBC4rlSCw==",
+    "authPreimageHex": "0000000acee0302d59844d32bdca915c8203dd44b33fbb7edc19051ea37abedf28ecd47259ab9f1c2716150f005fdbb1000000013e1274459296897f5396390619d91535fee7dc0c2448e4c9abb1ab406afeb46500000000000000015045cd5ec0729a768fd5ad02505852df4f028dce830e5ac52209ba48483b2f01000000087472616e736665720000000300000012000000013e1274459296897f5396390619d91535fee7dc0c2448e4c9abb1ab406afeb465000000120000000000000000cd178b87ad593d34e0941e050bcf5ff9022e356bda77968f3659af265c9358570000000a000000000000000000000000000186a000000000",
+    "authPayloadHash": "da8113ec2837ee50fb4d3158e10971975d2cb50750dc1850b75161120dae9cb6",
+    "invoiceId": "3f95e068412d72ccace06bd5d13200821552dbeb5ae599994f8962d31b8d5a0f",
+    "signingDigest": "bc0e11b4ea1a938057d467744a681e79f24e128cda6ce9df7354136fd5bb630c"
+  }
+}

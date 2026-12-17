@@ -1,0 +1,172 @@
+{
+  "network": "Stellar testnet",
+  "verifiedAt": "2026-12-16T12:19:45.494Z",
+  "isolatedVault": true,
+  "note": "Fresh isolated vault with disposable testnet wallets; public historical vaults were not modified.",
+  "contractId": "CB4SWFMPOBSQWLJ63FQYVRWDJA2W76MBOW6ENJRFYNEV5ANS7FK5N4YT",
+  "explorerContract": "https://stellar.expert/explorer/testnet/contract/CB4SWFMPOBSQWLJ63FQYVRWDJA2W76MBOW6ENJRFYNEV5ANS7FK5N4YT",
+  "wasmSha256": "e33db018a88f6ff014687e907dfb7d0da7b152ce9bf3f312499cc26687e6b3b7",
+  "onChainExecutableWasmSha256": "e33db018a88f6ff014687e907dfb7d0da7b152ce9bf3f312499cc26687e6b3b7",
+  "wallets": {
+    "owner": "GCMXMZDIQO5ZZ6MVBL247AOQFEIVNR4WXUG4JJLMH27RGSETRZD7W3ZG",
+    "agent": "GASBOPIG7HSDVG2RM2ECDBJCDQKHOC7KYQSKCOHI5XBWMXKCXMVMFJVL",
+    "merchant": "GDHW64X2F7VAAYNLHNQGOASR57YPKB6LJMJP5IBYK4W57DLLSN27YFFV"
+  },
+  "mandate": {
+    "mandateId": "709d89880aaa58474872442023cc7122ab8c1d6f414c4b78ae262c9f3736f861",
+    "purposeHashHex": "2a5824e35ce7c26722a245ca0d9ec0bcc34cc2d3053f6cd7d29c053709171dee",
+    "commitment": {
+      "version": 2,
+      "network": "stellar:testnet",
+      "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "merchant": "GDHW64X2F7VAAYNLHNQGOASR57YPKB6LJMJP5IBYK4W57DLLSN27YFFV",
+      "method": "GET",
+      "origin": "http://127.0.0.1:4020",
+      "path": "/api/merchant/data",
+      "query": "",
+      "sku": "premium-market-signal",
+      "bodyHash": "",
+      "amountBoundStroops": "30000000",
+      "expiryLedger": "7279972"
+    },
+    "maxAmountXLM": 20,
+    "spentAfterRefundXLM": 1.5,
+    "expiryLedger": 7279972
+  },
+  "invoices": {
+    "unpaidInvoiceId": "85900e9b6a92ff425b20ffc6a867f82288339339baf5d7da30a55f5ea88894b1",
+    "paidAndRefundedInvoiceId": "117a2ea1875d17e80c9218c5b12a453b5c89325a6569b5188e2bdd21f7874d22"
+  },
+  "balancesStroops": {
+    "vaultBeforeSpend": "500000000",
+    "vaultAfterSpend": "485000000",
+    "vaultAfterRefund": "500000000",
+    "merchantBeforeSpend": "99999645952",
+    "merchantAfterSpend": "100014645952",
+    "merchantAfterRefund": "99999579796",
+    "agentBeforeSpend": "100000000000",
+    "agentAfterSpend": "99999934732",
+    "agentFinalAfterUnauthTest": "99999924767"
+  },
+  "feesStroops": {
+    "agentSpendInvoiceFee": "65268",
+    "merchantRefundInvoiceFee": "66156"
+  },
+  "transactions": {
+    "uploadWasm": "6c4cbd97f6d12a3e4ddab9523d644f309a7da28407ce3ecf1d0b888581e0c851",
+    "createContract": "c2d5f37b58402e25d9b56023f5aada63c13642db0a9b7c8fe084e96c063f7570",
+    "addMerchantWithCap": "b3cb5d8e8557c4c95efecdd1f5aa1df7d3887a7b7df9e91e4a4cb769f89f1948",
+    "deposit50XLM": "dadb8697da84d70eb3eef0f2f7fd676bb898cfddf5cef1ada9f6d39bf73ef13b",
+    "registerMandate": "e04baefe0b6a15bd38c0800e8329dc9cb4e504bfa6e6a7a0ac2a1657d668723c",
+    "registerUnpaidInvoice": "3f186a9270a93236f6499c67f775770b93a5019e4dfc3124b0d37cc26b397a9c",
+    "registerPaidInvoice": "b016d385411d5259753f527d540b8a0dfe2d89855f18b6a6535498916d575de3",
+    "spendInvoice1_5XLM": "6cef14a0a7dbf78e18965e1ee1b6c742ed71a864bc3ebd4a4c7e5a703854d959",
+    "refundInvoice1_5XLM": "ea09d7cf890d2079f0a447af01f0c03249355a73bd64fed2d0c60111b6137443"
+  },
+  "negativeChecks": {
+    "legacyPublicVaultContract": "CCMHNV3TLJK6LL77VZNALOZUX637XE5RZA6PYTTT7DNSNSSC6LS57KQD",
+    "legacyVaultClassification": "UNSUPPORTED_VAULT_VERSION",
+    "unpaidInvoiceRefundError": "InvoiceUnpaid (#22)",
+    "unauthorizedCallerDetail": "requires merchant auth (GDHW64X2F7VAAYNLHNQGOASR57YPKB6LJMJP5IBYK4W57DLLSN27YFFV); tx 4b3602c961956ae48430bd167836c945ca0e9f2e971f8347e38387736765c3fd FAILED on-chain without merchant auth",
+    "duplicateRefundContractError": "InvoiceAlreadyRefunded (#23)",
+    "postRefundSpendReplayError": "InvoiceAlreadyUsed"
+  },
+  "checks": [
+    {
+      "label": "WASM SHA-256 matches compiled refund-enabled contract",
+      "pass": true,
+      "detail": "e33db018a88f6ff014687e907dfb7d0da7b152ce9bf3f312499cc26687e6b3b7"
+    },
+    {
+      "label": "legacy public vault without refund_invoice is classified as UNSUPPORTED_VAULT_VERSION (simulation only)",
+      "pass": true,
+      "detail": "contract=CCMHNV3TLJK6LL77VZNALOZUX637XE5RZA6PYTTT7DNSNSSC6LS57KQD code=UNSUPPORTED_VAULT_VERSION"
+    },
+    {
+      "label": "fresh isolated vault deployed",
+      "pass": true,
+      "detail": "CB4SWFMPOBSQWLJ63FQYVRWDJA2W76MBOW6ENJRFYNEV5ANS7FK5N4YT (https://stellar.expert/explorer/testnet/contract/CB4SWFMPOBSQWLJ63FQYVRWDJA2W76MBOW6ENJRFYNEV5ANS7FK5N4YT)"
+    },
+    {
+      "label": "on-chain vault executable WASM hash verified via RPC getLedgerEntries",
+      "pass": true,
+      "detail": "e33db018a88f6ff014687e907dfb7d0da7b152ce9bf3f312499cc26687e6b3b7"
+    },
+    {
+      "label": "unpaid test invoice registered",
+      "pass": true,
+      "detail": "85900e9b6a92ff425b20ffc6a867f82288339339baf5d7da30a55f5ea88894b1"
+    },
+    {
+      "label": "refund_invoice on unpaid invoice rejected with InvoiceUnpaid (#22)",
+      "pass": true,
+      "detail": "HostError: Error(Contract, #22)"
+    },
+    {
+      "label": "checkout invoice registered on-chain",
+      "pass": true,
+      "detail": "117a2ea1875d17e80c9218c5b12a453b5c89325a6569b5188e2bdd21f7874d22 (https://stellar.expert/explorer/testnet/tx/b016d385411d5259753f527d540b8a0dfe2d89855f18b6a6535498916d575de3)"
+    },
+    {
+      "label": "spend_invoice paid 1.5 XLM with pre-submit bindPayment",
+      "pass": true,
+      "detail": "https://stellar.expert/explorer/testnet/tx/6cef14a0a7dbf78e18965e1ee1b6c742ed71a864bc3ebd4a4c7e5a703854d959"
+    },
+    {
+      "label": "vault and merchant balances after spend match exact 1.5 XLM transfer (fee isolated to agent)",
+      "pass": true,
+      "detail": "vault: 50 -> 48.5 XLM · merchant: +15,000,000 stroops · agent fee: 65268 stroops"
+    },
+    {
+      "label": "unauthorized refund_invoice without merchant signature is rejected",
+      "pass": true,
+      "detail": "requires merchant auth (GDHW64X2F7VAAYNLHNQGOASR57YPKB6LJMJP5IBYK4W57DLLSN27YFFV); tx 4b3602c961956ae48430bd167836c945ca0e9f2e971f8347e38387736765c3fd FAILED on-chain without merchant auth"
+    },
+    {
+      "label": "is_refunded remains false after unauthorized attempt",
+      "pass": true,
+      "detail": "is_refunded=false"
+    },
+    {
+      "label": "checkout unavailable triggers automatic on-chain refund_invoice (HTTP 503 + status=refunded)",
+      "pass": true,
+      "detail": "refund tx https://stellar.expert/explorer/testnet/tx/ea09d7cf890d2079f0a447af01f0c03249355a73bd64fed2d0c60111b6137443"
+    },
+    {
+      "label": "vault restored to exact 50.0 XLM and merchant balance equals post-spend minus 1.5 XLM minus exact refund tx fee",
+      "pass": true,
+      "detail": "vault: 48.5 -> 50.0 XLM · merchant delta: -15,000,000 stroops - 66156 fee stroops"
+    },
+    {
+      "label": "is_refunded is true on-chain while gross mandate spend (1.5 XLM) and invoice used flag remain consumed",
+      "pass": true,
+      "detail": "is_refunded=true · mandate.spent=1.5/20 XLM"
+    },
+    {
+      "label": "Horizon asset_balance_changes confirm vault->merchant on payment and merchant->vault on refund",
+      "pass": true,
+      "detail": "pay CB4SWF…->GDHW64… 1.5 XLM · refund GDHW64…->CB4SWF… 1.5 XLM"
+    },
+    {
+      "label": "audit log records both REFUND_PENDING (original tx) and REFUNDED (ON-CHAIN refund tx)",
+      "pass": true,
+      "detail": "order=19c4f935-d3fd-47dd-bd28-78ae90c5650c"
+    },
+    {
+      "label": "second refund_invoice rejected by contract with InvoiceAlreadyRefunded (#23)",
+      "pass": true,
+      "detail": "HostError: Error(Contract, #23)"
+    },
+    {
+      "label": "SDK refundInvoice() checks is_refunded and returns idempotently without submitting a duplicate tx",
+      "pass": true,
+      "detail": "confirmed=true, txHash=null"
+    },
+    {
+      "label": "replaying spend_invoice after refund still rejected with InvoiceAlreadyUsed (#10)",
+      "pass": true,
+      "detail": "error=InvoiceAlreadyUsed"
+    }
+  ],
+  "elapsedSeconds": 103
+}

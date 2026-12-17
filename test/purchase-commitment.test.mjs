@@ -162,3 +162,14 @@ test('missing fields are rejected, not silently hashed', () => {
   assert.throws(() => computePurchaseCommitment({ ...base, sku: '', bodyHash: '' }), /sku or bodyHash/);
   assert.throws(() => computePurchaseCommitment({ ...base, amountBoundStroops: '0' }), /positive integer/);
 });
+test('an explicit invoice amount must be positive, integral and exact', () => {
+  const hash = computePurchaseCommitment(base);
+  for (const amountStroops of [0n, -1n, '0', '1.5', '0x20', '', null, undefined, true, [], Number.MAX_SAFE_INTEGER + 1]) {
+    const result = verifyPurchaseCommitment(base, hash, { amountStroops });
+    assert.equal(result.ok, false);
+    assert.match(result.reasons[0], /positive integer/);
+  }
+  for (const amountStroops of [1, 1n, '30000000']) {
+    assert.equal(verifyPurchaseCommitment(base, hash, { amountStroops }).ok, true);
+  }
+});

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { guardedFetch } from '../sdk/guarded-fetch.mjs';
+import { premiumSignalCommitment } from '../sdk/purchase-commitment.mjs';
 
 const res = (status, body, headers = {}) => ({
   status,
@@ -74,4 +75,221 @@ test('guardedFetch: policy gate blocking pay -> reject with reason', async () =>
   });
   assert.equal(r.decision, 'reject');
   assert.match(r.reason, /per-tx cap/);
+});
+test('invalid prices and quotes above the committed limit stop before pay', async () => {
+  const commitment = premiumSignalCommitment({
+    merchant: 'test', asset: 'XLM', amountBoundStroops: '30000000', expiryLedger: 100,
+  });
+  let payments = 0;
+  for (const priceXLM of [0, -1, true, '0.00000001', 3.0000001, 4]) {
+    const result = await guardedFetch('https://m.example/data', {
+      maxAmount: 5, purpose: 'signal', commitment,
+      fetchImpl: async () => res(402, { priceXLM }),
+      pay: async () => { payments++; },
+    });
+    assert.equal(result.decision, 'reject');
+  }
+  assert.equal(payments, 0);
+});
+
+test('a new price or failed delivery preserves the receipt without paying twice', async () => {
+  for (const next of [2.5, 4, null]) {
+    let payments = 0;
+    const result = await guardedFetch('https://m.example/data', {
+      maxAmount: 3, purpose: 'signal',
+      fetchImpl: async () => {
+        if (!payments) return res(402, { priceXLM: 1.5 });
+        if (next === null) throw new Error('offline');
+        return res(402, { priceXLM: next });
+      },
+      pay: async () => { payments++; return { receipt: 'tx-1' }; },
+    });
+    assert.equal(payments, 1);
+    assert.equal(result.receipt, 'tx-1');
+    assert.equal(result.decision, 'reject');
+    assert.match(result.reason, next === null ? /Delivery/ : /Price changed/);
+  }
+});
+
+test('missing or blank receipt from pay callback rejects without retrying delivery', async () => {
+  for (const badPaid of [null, undefined, {}, { receipt: '' }, { receipt: '   ' }]) {
+    let fetchCalls = 0;
+    let payCalls = 0;
+    const r = await guardedFetch('https://m.example/data', {
+      maxAmount: 3,
+      purpose: 'signal',
+      fetchImpl: async () => { fetchCalls++; return res(402, { priceXLM: 1.5 }); },
+      pay: async () => { payCalls++; return badPaid; },
+    });
+    assert.equal(payCalls, 1);
+    assert.equal(fetchCalls, 1); // never retried without a receipt
+    assert.equal(r.decision, 'reject');
+    assert.equal(r.receipt, null);
+    assert.match(r.reason, /no receipt/);
+  }
+});
+
+test('initial fetch timeout and hung response body stop cleanly before pay', async () => {
+  const never = () => new Promise(() => {});
+  let payCalls = 0;
+
+  // 1) Initial fetch hangs
+  const r1 = await guardedFetch('https://m.example/data', {
+    maxAmount: 3,
+    purpose: 'signal',
+    timeoutMs: 35,
+    fetchImpl: () => never(),
+    pay: async () => { payCalls++; return { receipt: 'x' }; },
+  });
+  assert.equal(r1.decision, 'reject');
+  assert.equal(r1.receipt, null);
+  assert.match(r1.reason, /timed out/i);
+
+  // 2) 402 quote body hangs
+  const hung402 = {
+    status: 402,
+    headers: { get: () => null },
+    clone() { return this; },
+    json: () => never(),
+  };
+  const r2 = await guardedFetch('https://m.example/data', {
+    maxAmount: 3,
+    purpose: 'signal',
+    timeoutMs: 35,
+    fetchImpl: async () => hung402,
+    pay: async () => { payCalls++; return { receipt: 'x' }; },
+  });
+  assert.equal(r2.decision, 'reject');
+  assert.equal(r2.receipt, null);
+  assert.match(r2.reason, /Timed out reading 402 quote body/);
+
+  // 3) Free 200 body hangs
+  const hung200 = { ...hung402, status: 200 };
+  const r3 = await guardedFetch('https://m.example/data', {
+    maxAmount: 3,
+    purpose: 'signal',
+    timeoutMs: 35,
+    fetchImpl: async () => hung200,
+    pay: async () => { payCalls++; return { receipt: 'x' }; },
+  });
+  assert.equal(r3.decision, 'reject');
+  assert.equal(r3.receipt, null);
+  assert.match(r3.reason, /Timed out reading response body/);
+  assert.equal(payCalls, 0);
+});
+
+test('hung delivery body after payment times out and preserves receipt without double paying', async () => {
+  let payCalls = 0;
+  const r = await guardedFetch('https://m.example/data', {
+    maxAmount: 3,
+    purpose: 'signal',
+    timeoutMs: 40,
+    fetchImpl: async () => {
+      if (!payCalls) return res(402, { priceXLM: 1.5 });
+      return {
+        status: 200,
+        headers: { get: () => null },
+        clone() { return this; },
+        json: () => new Promise(() => {}),
+      };
+    },
+    pay: async () => { payCalls++; return { receipt: 'tx-hung-body' }; },
+  });
+  assert.equal(payCalls, 1);
+  assert.equal(r.decision, 'reject');
+  assert.equal(r.receipt, 'tx-hung-body');
+  assert.match(r.reason, /Timed out reading delivery response/);
+});
+
+test('last-second quote change before signing is blocked via refreshQuote and verifyFinalQuote', async () => {
+  const commitment = premiumSignalCommitment({
+    merchant: 'G' + 'A'.repeat(55),
+    asset: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
+    amountBoundStroops: '30000000',
+    expiryLedger: 7000000,
+  });
+
+  // 1) refreshQuote detects price changed from 1.5 -> 2.0 before pay is called
+  let payCalls = 0;
+  const r1 = await guardedFetch('https://m.example/data', {
+    maxAmount: 3,
+    purpose: 'signal',
+    commitment,
+    refreshQuote: async () => ({ priceXLM: 2.0 }),
+    fetchImpl: async () => res(402, { priceXLM: 1.5 }),
+    pay: async () => { payCalls++; return { receipt: 'should-not-run' }; },
+  });
+  assert.equal(payCalls, 0);
+  assert.equal(r1.decision, 'reject');
+  assert.match(r1.reason, /Quote changed from 1\.5 to 2/);
+
+  // 2) verifyFinalQuote inside pay callback blocks changed price, expired quote, or tampered commitment
+  for (const liveInvoice of [
+    { priceXLM: 1.75 },
+    { priceXLM: 1.5, expiresAt: new Date(0).toISOString() },
+    { priceXLM: 1.5, commitment: { ...commitment, sku: 'wrong-sku' } },
+  ]) {
+    const r2 = await guardedFetch('https://m.example/data', {
+      maxAmount: 3,
+      purpose: 'signal',
+      commitment,
+      fetchImpl: async () => res(402, { priceXLM: 1.5 }),
+      pay: async ({ verifyFinalQuote }) => {
+        verifyFinalQuote(liveInvoice);
+        return { receipt: 'should-not-sign' };
+      },
+    });
+    assert.equal(r2.decision, 'reject');
+    assert.equal(r2.receipt, null);
+  }
+
+  // 3) Malformed expiry string in final quote is rejected
+  const r3 = await guardedFetch('https://m.example/data', {
+    maxAmount: 3,
+    purpose: 'signal',
+    commitment,
+    fetchImpl: async () => res(402, { priceXLM: 1.5 }),
+    pay: async ({ verifyFinalQuote }) => {
+      verifyFinalQuote({ priceXLM: 1.5, expiresAt: 'invalid-date' });
+      return { receipt: 'should-not-sign' };
+    },
+  });
+  assert.equal(r3.decision, 'reject');
+  assert.match(r3.reason, /malformed expiry/i);
+});
+
+test('truncated delivery JSON, array receipts, and hung pay callbacks reject safely', async () => {
+  // 1) Truncated JSON on HTTP 200 delivery after payment preserves receipt and rejects
+  const broken200 = new Response('{"signal":', { status: 200, headers: { 'content-type': 'application/json' } });
+  const r1 = await guardedFetch('https://m.example/data', {
+    maxAmount: 3,
+    purpose: 'signal',
+    fetchImpl: async (_, opts) => (opts?.headers ? broken200 : Response.json({ priceXLM: 1.5 }, { status: 402 })),
+    pay: async () => ({ receipt: 'tx-broken-json' }),
+  });
+  assert.equal(r1.decision, 'reject');
+  assert.equal(r1.receipt, 'tx-broken-json');
+  assert.match(r1.reason, /Malformed or unreadable delivery JSON/);
+
+  // 2) Array receipt like [null] is rejected without retrying delivery
+  let fetches = 0;
+  const r2 = await guardedFetch('https://m.example/data', {
+    maxAmount: 3,
+    purpose: 'signal',
+    fetchImpl: async () => { fetches++; return Response.json({ priceXLM: 1.5 }, { status: 402 }); },
+    pay: async () => ({ receipt: [null] }),
+  });
+  assert.equal(r2.decision, 'reject');
+  assert.equal(fetches, 1);
+
+  // 3) Hung pay callback times out with paymentUncertain flag
+  const r3 = await guardedFetch('https://m.example/data', {
+    maxAmount: 3,
+    purpose: 'signal',
+    timeoutMs: 35,
+    fetchImpl: async () => Response.json({ priceXLM: 1.5 }, { status: 402 }),
+    pay: () => new Promise(() => {}),
+  });
+  assert.equal(r3.decision, 'reject');
+  assert.equal(r3.paymentUncertain, true);
 });

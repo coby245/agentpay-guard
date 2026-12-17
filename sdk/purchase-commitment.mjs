@@ -116,11 +116,23 @@ function descriptorVersion(d) {
   return d.query !== undefined ? 2 : 1;
 }
 
+function assertWellFormedString(value, field) {
+  const str = String(value);
+  const wellFormed = typeof str.isWellFormed === 'function'
+    ? str.isWellFormed()
+    : !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(str);
+  if (!wellFormed) {
+    throw new TypeError(`purchase commitment: field "${field}" contains an unpaired UTF-16 surrogate`);
+  }
+  return str;
+}
+
 function normalize(descriptor = {}) {
   const d = { ...descriptor };
   const version = descriptorVersion(d);
   if (d.body != null && !d.bodyHash) {
-    d.bodyHash = crypto.createHash('sha256').update(String(d.body)).digest('hex');
+    const bodyStr = assertWellFormedString(d.body, 'body');
+    d.bodyHash = crypto.createHash('sha256').update(bodyStr, 'utf8').digest('hex');
   }
   delete d.body;
   if (typeof d.path === 'string' && d.path.includes('?')) {
@@ -143,7 +155,7 @@ function normalize(descriptor = {}) {
       if (f === 'sku' || f === 'bodyHash' || f === 'query') v = '';
       else throw new TypeError(`purchase commitment: missing field "${f}"`);
     }
-    out[f] = f === 'query' ? canonicalizeQuery(v) : String(v);
+    out[f] = f === 'query' ? canonicalizeQuery(v) : assertWellFormedString(v, f);
   }
   if (!out.sku && !out.bodyHash) {
     throw new TypeError('purchase commitment: sku or bodyHash is required');
@@ -192,7 +204,7 @@ export function computePurchaseCommitment(descriptor) {
  * Works for v1 and v2 descriptors.
  * Returns { ok, commitmentHash, version, reasons[] }.
  */
-export function verifyPurchaseCommitment(descriptor, expectedHashHex, { amountStroops } = {}) {
+export function verifyPurchaseCommitment(descriptor, expectedHashHex, options = {}) {
   const reasons = [];
   let commitmentHash = null;
   let version = null;
@@ -205,8 +217,15 @@ export function verifyPurchaseCommitment(descriptor, expectedHashHex, { amountSt
   if (commitmentHash !== String(expectedHashHex).toLowerCase()) {
     reasons.push('commitment hash mismatch: purchase differs from the buyer-mandated purchase');
   }
-  if (amountStroops != null && BigInt(amountStroops) > BigInt(descriptor.amountBoundStroops)) {
-    reasons.push(`amount ${amountStroops} exceeds committed bound ${descriptor.amountBoundStroops}`);
+  if ('amountStroops' in options) {
+    const { amountStroops } = options;
+    const integer = typeof amountStroops === 'bigint' || Number.isSafeInteger(amountStroops) ||
+      (typeof amountStroops === 'string' && /^\d+$/.test(amountStroops));
+    if (!integer || BigInt(amountStroops) <= 0n) {
+      reasons.push('amountStroops must be a positive integer in stroops');
+    } else if (BigInt(amountStroops) > BigInt(descriptor.amountBoundStroops)) {
+      reasons.push(`amount ${amountStroops} exceeds committed bound ${descriptor.amountBoundStroops}`);
+    }
   }
   return { ok: reasons.length === 0, commitmentHash, version, reasons };
 }

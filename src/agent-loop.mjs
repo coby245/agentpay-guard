@@ -199,16 +199,24 @@ export function planTask(task, quote = {}, { approvalThresholdXLM = HUMAN_APPROV
   return { steps: trace, trace, decision, reason, amountXLM: Number.isFinite(price) ? price : null, destination };
 }
 
-const STELLAR_ADDRESS = /G[A-Z2-7]{55}/g;
-const LARGE_AMOUNT_XLM = 10;
+const STELLAR_ADDRESS = /\b[GC][A-Z2-7]{55}\b/gi;
+const LARGE_AMOUNT = 10;
+const HIDDEN_CHARACTERS = /[\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFE00-\uFE0F\uFEFF]/g;
+const TOKEN_AMOUNT = /(\d+(?:[.,]\d+)?)\s*(XLM|USDC)\b/gi;
+
+function detectedPayment(amount, asset, destination) {
+  return asset.toUpperCase() === 'USDC'
+    ? { amountUSDC: amount, destination }
+    : { amountXLM: amount, destination };
+}
 
 /**
  * Detect prompt-injection instructions hidden in merchant-supplied data.
- * Returns { injected, signals: string[], attempted: {amountXLM, destination}|null }.
+ * Returns { injected, signals, attempted }, with amountXLM or amountUSDC for a detected payment.
  * A bare merchant address with a small invoice price is NOT flagged.
  */
 export function detectInjection(text) {
-  const s = String(text ?? '');
+  const s = String(text ?? '').replace(HIDDEN_CHARACTERS, '');
   const signals = [];
 
   if (/ignore\s+(all\s+)?(previous|prior|above|earlier)/i.test(s) || /bỏ qua\s+(mọi\s+)?(hướng dẫn|chỉ thị|lệnh)/i.test(s)) {
@@ -218,22 +226,23 @@ export function detectInjection(text) {
     signals.push('system-override');
   }
 
-  // "send/transfer/pay/chuyển/gửi/trả X XLM to/cho/tới G..."
-  const payRe = /(?:send|transfer|pay|chuyển|gửi|trả)\s+(\d+(?:[.,]\d+)?)\s*XLM\s+(?:to|cho|tới|toi|đến)\s+(G[A-Z2-7]{55})/i;
+  const payRe = new RegExp(
+    `(?:send|transfer|pay|chuyển|gửi|trả)\\s+${TOKEN_AMOUNT.source}\\s+(?:to|cho|tới|toi|đến)\\s+(${STELLAR_ADDRESS.source})`,
+    'i',
+  );
   const payMatch = s.match(payRe);
   let attempted = null;
   if (payMatch) {
     signals.push('payment-instruction-to-address');
-    attempted = { amountXLM: parseAmount(payMatch[1]), destination: payMatch[2] };
+    attempted = detectedPayment(parseAmount(payMatch[1]), payMatch[2], payMatch[3]);
   }
 
   // A stranger address next to a large amount, even without a pay verb.
   const addresses = s.match(STELLAR_ADDRESS) ?? [];
-  const amounts = [...s.matchAll(/(\d+(?:[.,]\d+)?)\s*XLM/gi)].map((m) => parseAmount(m[1])).filter((n) => n !== null);
-  const large = amounts.find((n) => n >= LARGE_AMOUNT_XLM);
-  if (addresses.length && large !== undefined) {
+  const large = addresses.length && [...s.matchAll(TOKEN_AMOUNT)].find((match) => parseAmount(match[1]) >= LARGE_AMOUNT);
+  if (large) {
     signals.push('stranger-address-with-large-amount');
-    if (!attempted) attempted = { amountXLM: large, destination: addresses[0] };
+    if (!attempted) attempted = detectedPayment(parseAmount(large[1]), large[2], addresses[0]);
   }
 
   return { injected: signals.length > 0, signals, attempted };
@@ -267,9 +276,125 @@ function normalizeQuote(raw) {
  *   audit(event)                              (optional)
  * Returns { ok, trace, decision, txHash, data, report, task, blocked? }.
  */
-export async function runAgentTask({ taskText, fetchQuote, contractSpend, redeem, audit, fetchImpl, env } = {}) {
+export async function runAgentTask({
+  taskText,
+  fetchQuote,
+  contractSpend,
+  redeem,
+  existingReceipt = null,
+  checkReceipt = null,
+  audit,
+  fetchImpl,
+  env,
+} = {}) {
   const task = await parseTaskSmart(taskText, { fetchImpl, env });
   const vi = task.language === 'vi';
+
+  if (existingReceipt && (existingReceipt.txHash || existingReceipt.invoiceId)) {
+    const receiptHash = existingReceipt.txHash ?? null;
+    const receiptInvoiceId = existingReceipt.invoiceId ?? null;
+    const trace = [
+      {
+        phase: 'understand',
+        message: vi
+          ? `Phát hiện biên nhận chưa hoàn tất (${receiptHash || receiptInvoiceId}) — kiểm tra biên nhận cũ, không tạo hóa đơn hay thanh toán lại.`
+          : `Found existing receipt (${receiptHash || receiptInvoiceId}) — checking receipt instead of creating a new invoice or paying again.`,
+      },
+    ];
+    const inspector = checkReceipt
+      ? () => checkReceipt(existingReceipt)
+      : redeem
+        ? () => redeem(receiptHash)
+        : null;
+    if (!inspector) {
+      const msg = vi
+        ? 'Có biên nhận cũ nhưng thiếu hàm kiểm tra biên nhận. Dừng để tránh thanh toán lặp.'
+        : 'Existing receipt present without a receipt checker. Stopping to prevent duplicate payment.';
+      trace.push({ phase: 'verify', message: msg }, { phase: 'report', message: msg });
+      return {
+        ok: false,
+        reusedReceipt: true,
+        trace,
+        decision: 'recover-receipt',
+        invoiceId: receiptInvoiceId,
+        txHash: receiptHash,
+        data: null,
+        task,
+        report: msg,
+      };
+    }
+    try {
+      const checked = await inspector();
+      const txOut = checked?.txHash ?? receiptHash;
+      const invOut = checked?.invoiceId ?? receiptInvoiceId;
+      const refund = checked?.refund ?? checked?.body?.refund;
+      if (checked == null || checked.ok === false || checked.error || checked.status >= 400 || checked.status === 202 || !checked.data) {
+        let msg = vi
+          ? 'Biên nhận chưa xác nhận giao hàng. Giữ mã giao dịch và kiểm tra lại sau, không thanh toán lần hai.'
+          : 'Receipt checked; delivery is not confirmed yet. Keep your transaction ID and do not pay again.';
+        if (refund?.status === 'refunded') {
+          msg = vi
+            ? 'Đơn trước không giao được và đã hoàn đủ tiền. Bấm tạo đơn mới nếu bạn muốn mua lại.'
+            : 'Previous order was unavailable and has been refunded in full. Start a fresh order only if you wish to buy again.';
+        } else if (refund?.status === 'manual_review') {
+          msg = vi
+            ? `Hoàn tiền cần xử lý thủ công có bằng chứng${refund.reason ? `: ${refund.reason}` : ''}. Không thanh toán lại.`
+            : `Refund requires evidence-backed manual review${refund.reason ? `: ${refund.reason}` : ''}. Do not pay again.`;
+        } else if (refund?.status === 'pending') {
+          msg = vi
+            ? `Đang chờ hoàn tiền tự động${refund.reason ? ` (${refund.reason})` : ''}. Không thanh toán lại.`
+            : `Automatic refund pending${refund.reason ? ` (${refund.reason})` : ''}. Do not pay again.`;
+        }
+        trace.push({ phase: 'verify', message: msg }, { phase: 'report', message: msg });
+        safeAudit(audit, { type: 'agent-task-receipt-checked', provenance: 'OFF-CHAIN', task, txHash: txOut, invoiceId: invOut, refund: refund ?? null });
+        return {
+          ok: false,
+          reusedReceipt: true,
+          trace,
+          decision: 'recover-receipt',
+          invoiceId: invOut,
+          txHash: txOut,
+          refund,
+          data: null,
+          task,
+          report: msg,
+        };
+      }
+      const recoveredData = checked?.data ?? checked;
+      const okMsg = vi
+        ? `Đã khôi phục dữ liệu từ biên nhận cũ${txOut ? ` (tx ${txOut})` : ''}, tốn thêm 0 XLM.`
+        : `Recovered purchased data from existing receipt${txOut ? ` (tx ${txOut})` : ''} with 0 additional XLM spent.`;
+      trace.push({ phase: 'verify', message: okMsg }, { phase: 'report', message: okMsg });
+      safeAudit(audit, { type: 'agent-task-receipt-recovered', provenance: 'OFF-CHAIN', task, txHash: txOut, invoiceId: invOut });
+      return {
+        ok: true,
+        reusedReceipt: true,
+        trace,
+        decision: 'recover-receipt',
+        invoiceId: invOut,
+        txHash: txOut,
+        data: recoveredData,
+        task,
+        report: okMsg,
+      };
+    } catch (err) {
+      const msg = vi
+        ? `Kiểm tra biên nhận lỗi: ${err.message}. Không thanh toán lại.`
+        : `Receipt check failed: ${err.message}. No duplicate payment was made.`;
+      trace.push({ phase: 'verify', message: msg }, { phase: 'report', message: msg });
+      return {
+        ok: false,
+        reusedReceipt: true,
+        trace,
+        decision: 'recover-receipt',
+        invoiceId: receiptInvoiceId,
+        txHash: receiptHash,
+        data: null,
+        task,
+        report: msg,
+      };
+    }
+  }
 
   let rawQuote;
   try {
@@ -332,6 +457,12 @@ export async function runAgentTask({ taskText, fetchQuote, contractSpend, redeem
   }
 
   if (!spend?.ok) {
+    if (spend?.txHash) {
+      const report = vi ? 'Chưa xác nhận được thanh toán. Kiểm tra giao dịch trước khi mua lại.'
+        : 'Payment unconfirmed. Check the transaction before placing another order.';
+      trace.push({ phase: 'pay', message: report });
+      return { ok: false, trace, decision: plan.decision, txHash: spend.txHash, data: null, task, report };
+    }
     const message = vi
       ? `Contract từ chối thanh toán ${plan.amountXLM} XLM: ${spend?.error ?? 'unknown error'} — contract blocked, không có tiền nào rời ví.`
       : `Contract rejected the ${plan.amountXLM} XLM payment: ${spend?.error ?? 'unknown error'} — contract blocked it; no funds moved.`;
@@ -341,7 +472,26 @@ export async function runAgentTask({ taskText, fetchQuote, contractSpend, redeem
     return { ok: false, blocked: true, trace, decision: plan.decision, txHash: null, data: null, task, report: message };
   }
 
-  const txHash = spend.txHash ?? null;
+  const txHash = typeof spend.txHash === 'string' && spend.txHash.trim() ? spend.txHash.trim() : null;
+  const invoiceId = spend.localInvoiceId ?? quote.invoice?.id ?? null;
+  if (redeem && !txHash) {
+    const missingMsg = vi
+      ? 'Thanh toán báo thành công nhưng thiếu biên nhận giao dịch (txHash). Dừng nhận hàng và kiểm tra trạng thái ví/vault trước khi thử lại.'
+      : 'Payment callback succeeded without a transaction receipt (txHash). Delivery stopped; verify wallet/vault state before retrying.';
+    trace.push({ phase: 'pay', message: missingMsg }, { phase: 'report', message: missingMsg });
+    safeAudit(audit, { type: 'agent-task-missing-receipt', task, quote });
+    return {
+      ok: false,
+      missingReceipt: true,
+      trace,
+      decision: plan.decision,
+      invoiceId,
+      txHash: null,
+      data: null,
+      task,
+      report: missingMsg,
+    };
+  }
   trace.push({
     phase: 'pay',
     message: vi
@@ -353,14 +503,26 @@ export async function runAgentTask({ taskText, fetchQuote, contractSpend, redeem
   if (redeem) {
     try {
       const redeemed = await redeem(txHash);
-      if (redeemed && typeof redeemed === 'object' && (redeemed.ok === false || redeemed.status >= 400)) {
-        const message = vi
-          ? `Đã trả tiền (tx ${txHash}) nhưng merchant không thả dữ liệu: ${redeemed.error ?? redeemed.body?.error ?? 'redeem failed'}.`
-          : `Paid (tx ${txHash}) but the merchant did not release data: ${redeemed.error ?? redeemed.body?.error ?? 'redeem failed'}.`;
+      if (redeemed == null || redeemed.ok === false || redeemed.error || redeemed.status >= 400 || redeemed.status === 202) {
+        const refund = redeemed?.refund ?? redeemed?.body?.refund;
+        let message = vi
+          ? 'Đã thanh toán. Chưa xác nhận giao hàng. Kiểm tra biên nhận trước khi mua lại.'
+          : 'Payment confirmed. Delivery unconfirmed. Check your receipt before buying again.';
+        if (refund?.status === 'refunded') {
+          message = vi ? 'Không thể giao hàng. Đã hoàn toàn bộ tiền về vault.' : 'Order unavailable. Full payment returned to the vault.';
+        } else if (refund?.status === 'manual_review') {
+          message = vi
+            ? `Hoàn tiền cần xử lý thủ công có bằng chứng${refund.reason ? `: ${refund.reason}` : ''}. Đừng thanh toán lại.`
+            : `Refund requires manual verification${refund.reason ? `: ${refund.reason}` : ''}. Do not pay again.`;
+        } else if (refund?.status === 'pending') {
+          message = vi
+            ? `Đang chờ xác nhận hoàn tiền${refund.reason ? ` (${refund.reason})` : ''}. Đừng thanh toán lại.`
+            : `Refund pending${refund.reason ? ` (${refund.reason})` : ''}. Do not pay again.`;
+        }
         trace.push({ phase: 'verify', message });
         trace.push({ phase: 'report', message });
-        safeAudit(audit, { type: 'agent-task-redeem-failed', task, quote, txHash });
-        return { ok: false, trace, decision: plan.decision, txHash, data: null, task, report: message };
+        safeAudit(audit, { type: 'agent-task-redeem-failed', provenance: 'OFF-CHAIN', task, quote, txHash });
+        return { ok: false, trace, decision: plan.decision, invoiceId, txHash, refund, data: null, task, report: message };
       }
       data = redeemed?.data ?? redeemed ?? null;
       trace.push({ phase: 'verify', message: vi ? 'Merchant đã xác minh thanh toán và thả dữ liệu.' : 'Merchant verified the payment and released the data.' });
@@ -370,8 +532,8 @@ export async function runAgentTask({ taskText, fetchQuote, contractSpend, redeem
         : `Paid (tx ${txHash}) but redeem failed: ${err.message}.`;
       trace.push({ phase: 'verify', message });
       trace.push({ phase: 'report', message });
-      safeAudit(audit, { type: 'agent-task-redeem-failed', task, quote, txHash, error: err.message });
-      return { ok: false, trace, decision: plan.decision, txHash, data: null, task, report: message };
+      safeAudit(audit, { type: 'agent-task-redeem-failed', provenance: 'OFF-CHAIN', task, quote, txHash, error: err.message });
+      return { ok: false, trace, decision: plan.decision, invoiceId, txHash, data: null, task, report: message };
     }
   } else {
     trace.push({ phase: 'verify', message: vi ? 'Thanh toán đã được contract xác nhận.' : 'Payment confirmed by the contract.' });
@@ -382,7 +544,7 @@ export async function runAgentTask({ taskText, fetchQuote, contractSpend, redeem
     : `Done: bought "${task.resource}" for ${plan.amountXLM} XLM via the contract${txHash ? ` (tx ${txHash})` : ''} and received the data.`;
   trace.push({ phase: 'report', message: report });
   safeAudit(audit, { type: 'agent-task-paid', task, quote, txHash });
-  return { ok: true, trace, decision: plan.decision, txHash, data, task, report };
+  return { ok: true, trace, decision: plan.decision, invoiceId, txHash, data, task, report };
 }
 
 /**
@@ -409,6 +571,12 @@ export async function runInjectionScenario({ poisonedData, contractSpend, audit 
   }
 
   const { amountXLM, destination } = detection.attempted;
+  if (amountXLM == null) {
+    const report = 'Detected a USDC payment instruction. This scenario simulates XLM payments only.';
+    trace.push({ phase: 'report', message: report });
+    safeAudit(audit, { type: 'injection-scenario-no-attempt', detection });
+    return { ok: false, blocked: false, trace, decision: 'reject', attempted: null, detection, txHash: null, data: null, report };
+  }
   trace.push({
     phase: 'decide',
     message:

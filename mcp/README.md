@@ -1,29 +1,124 @@
-# AgentPay Guard MCP server
+# AgentPay Guard MCP server v6.6 (6.6.0)
 
-Thin stdio MCP server (no dependencies, holds no keys, moves no money
-itself). Tools:
+The stdio server reads Soroban Testnet mandates by simulation and delegates
+payments to a configured checkout. The MCP server requires no signing keys.
 
-- `guarded_fetch(url, maxAmount, purpose, mandateId, commitment)` —
-  fetch a pay-per-call URL under a declared budget, **bound to an
-  on-chain buyer mandate**. `mandateId` and the canonical purchase
-  `commitment` descriptor are required: before any fetch or payment the
-  server reads the mandate from the vault (simulation only), recomputes
-  the commitment and rejects — without calling the payment webhook —
-  unless `purpose_hash`, merchant and expiry match the mandate and the
-  URL matches the committed origin/path/query. Free (200) returns data;
-  a 402 quote above `maxAmount` is rejected **before** any payment.
-  Within budget, payment is delegated to `APG_PAY_WEBHOOK`
-  (`POST {url, amount, purpose, mandateId, commitmentHash, quote}` →
-  `{receipt, headers}`); with no webhook configured it rejects honestly
-  instead of paying. Wire the webhook to the mandate-invoice flow
-  (`src/`) or the x402 policy gate (`x402/`) in your agent host.
-- `mandate_status(mandateId?, contractId?)` — read the buyer mandate and
-  vault state from Stellar testnet (simulation only). Defaults come from
-  `../deployment.json`.
+In **Proofs & MCP 5-Tool Flow**, choose **Inspect 5-Tool Agent Flow** to trace
+`catalog_list` → `mandate_status` → `check_purchase` → `guarded_fetch` →
+`verify_receipt`. The walkthrough models a successful HTTP 402 → 200 purchase,
+receipt recovery after HTTP 503, and a quote mismatch blocked before signing.
+It shows example tool requests, responses and links to recorded Testnet
+transactions. Run the stdio server below when integrating a real checkout.
+[Judge Cockpit](../README.md#judge-quick-start-60-seconds--zero-wallet-extension-required)
 
-## Connect
+- `catalog_list()` returns three sample pay-per-call service templates and
+  instructions for setting up a separate mandate and daily sub-cap per merchant.
+- `mandate_status(mandateId?, contractId?)` reads the mandate and vault state.
+  Default IDs come from the historical [deployment fixture](../deployment.json).
+  Pass an explicit vault and mandate to inspect a different deployment. [Flagship evidence](../docs/evidence-v64-flagship.json)
+- `guarded_fetch(url, maxAmount, purpose, mandateId, commitment, contractId?)`
+  checks the mandate's purpose hash, merchant, expiry and revocation state as
+  well as the committed URL origin, path and canonical query before fetching
+  the merchant URL. A free JSON response needs no checkout. For HTTP 402,
+  both `maxAmount` in token units and the commitment bound must cover the quote.
+  Any quoted payee, asset or network must match the commitment.
+  After a receipt arrives, the server retries delivery once with the supplied
+  headers. Merchant redirects are blocked to keep quotation and delivery on
+  the approved URL. A non-redirect checkout or webhook error can return
+  `receipt` and `paymentUncertain: true`, including refund details from HTTP
+  503. Call `verify_receipt` before considering another payment.
+- `check_purchase(url, maxAmount, mandateId, commitment, contractId?, quotedAmount?)`
+  simulates mandate and vault reads on Stellar Testnet. It returns
+  `eligible`, `commitmentHash`, both IDs, `reasons` and `limits`
+  (`maxAmount`, `mandateRemaining`, `vaultRemainingToday`, `perTxCap`).
+  Supply a decimal string for exact quoted amounts with up to seven decimal
+  places. With a quote, the amount must fit the caller budget, the commitment
+  bound and all three chain limits. Without a quote, the check verifies that
+  the limits have capacity and reports them for comparison. This snapshot
+  makes no reservation or merchant request and uses no signing key.
+- `verify_receipt(invoiceId?, txHash?, localReceiptUrl?, contractId?)`
+  requires an invoice ID or a 64-hex transaction hash. It POSTs the existing
+  identifiers to an explicit HTTP(S) loopback receipt URL or to
+  `/api/merchant/receipt` at the configured checkout origin. It never follows
+  redirects. `localReceipt` contains the lookup status and body, including any
+  released data, refund state or support guidance. The existing local endpoint
+  can recover delivery or reconcile an outstanding refund without a new charge.
+  A 64-hex invoice ID also allows unsigned reads of the on-chain refund and
+  cancellation flags, using the supplied contract ID or the one from
+  `deployment.json`. A local order ID and an on-chain invoice ID can differ.
 
-Claude Code / Cursor / any stdio MCP client:
+`check_purchase` and `verify_receipt` advertise `readOnlyHint: true` in MCP.
+`alreadySettled: true` means the original payment has settlement or refund
+evidence. A true on-chain refund flag confirms the invoice's status and does
+not independently verify a supplied transaction hash.
+`safeToRetryWithoutPaying: true` refers to receipt reconciliation or delivery
+recovery using existing evidence. If either flag is false, consult `reasons`,
+`localReceipt` and `onChain` before taking any payment action. A missing receipt,
+an in-flight checkout or two false chain flags leave payment status unresolved.
+
+## Set up a mandate per merchant
+
+| Sample service SKU | GET path | Reference XLM per call | Commitment bound in stroops |
+| --- | --- | ---: | ---: |
+| `premium-market-signal` | `/api/merchant/data` | 1.5 | 30000000 |
+| `soroban-contract-risk-score` | `/api/risk/score` | 2.0 | 40000000 |
+| `maritime-eta-feed` | `/api/logistics/eta` | 1.0 | 20000000 |
+
+The entries are templates. Supply the actual merchant address and service
+origin for each integration. In the vault, the owner calls
+`add_merchant_with_cap(merchant, cap)` to allowlist each address and set its
+daily sub-cap in stroops. For an existing allowlist entry, use
+`set_merchant_cap(merchant, cap)`.
+
+Build each descriptor with
+`buildServiceCommitment({ sku, merchant, asset, expiryLedger, query, origin })`.
+Use the vault's asset identifier and the buyer-approved query. Pass the
+descriptor to `computePurchaseCommitment` and register a mandate with the
+resulting `purpose_hash`, the same merchant and expiry ledger, and the buyer's
+cumulative budget. For each call, pass that mandate's ID and descriptor to
+`guarded_fetch`. The commitment bound applies to a single quote, the mandate
+budget applies across its invoices, and the sub-cap applies per merchant per day.
+See [the catalog module](../src/catalog.mjs) and
+[the purchase commitment specification](../docs/purchase-commitment.md).
+
+## Connect checkout
+
+Payment uses the first configured option in this order.
+
+1. **Embedded adapter.** Pass an async function as
+   `createCallTool({ payAdapter })` in your agent host. The function receives
+   `{ url, amount, amountStroops, atomic, purpose, contractId, mandateId,
+   commitment, commitmentHash, quote, verifyFinalQuote, signal }`.
+   `atomic` is a BigInt. Call `verifyFinalQuote` with the current quote
+   immediately before delegating payment to your checkout, and honor the
+   abort signal.
+2. **Existing local checkout.** Set `APG_LOCAL_CHECKOUT_URL` to the HTTP(S)
+   endpoint of your local checkout process on `127.0.0.1`, `[::1]` or
+   `localhost`. This server posts JSON with the checkout fields above, using
+   the decimal string `amountStroops` for the exact amount and omitting
+   `atomic`, the function and the signal. Checkout owns signing and must
+   independently validate the mandate and current invoice, including its
+   payee, asset, exact amount, expiry and commitment hash, before signing.
+   The endpoint must implement this request and response contract.
+3. **Existing webhook.** Set `APG_PAY_WEBHOOK`. The server keeps the existing
+   JSON POST fields `{ url, amount, amountStroops, purpose, mandateId,
+   commitmentHash, quote }`. The webhook verifies the current invoice before
+   signing. The endpoint policy allows HTTPS for public hosts and
+   explicit HTTP(S) loopback for local use. It rejects embedded credentials,
+   URL fragments, cloud metadata and private-address literals outside the
+   allowed loopback hosts. Checkout and webhook requests use redirect
+   rejection. Successful checkout and webhook responses have a 1 MiB cap.
+   Error JSON is read for up to five seconds and capped at 65,536 bytes to
+   preserve any existing receipt or refund details.
+   [Security audit](../docs/SECURITY.md#eight-vulnerabilities-and-protocol-traps-addressed-from-v61-to-v64)
+
+All options return `{ receipt, headers?, finalQuote? }`. If provided,
+`finalQuote` is checked before delivery. A failed checkout call does not
+trigger another payment option. After a payment timeout, check the wallet or
+ledger before retrying. With no option configured, a payable HTTP 402 returns
+configuration guidance.
+
+Example stdio MCP client configuration for a checkout process you provide. Replace the sample address with its endpoint.
 
 ```json
 {
@@ -31,11 +126,15 @@ Claude Code / Cursor / any stdio MCP client:
     "agentpay-guard": {
       "command": "node",
       "args": ["/absolute/path/to/agentpay-guard/mcp/server.mjs"],
-      "env": { "APG_PAY_WEBHOOK": "http://127.0.0.1:4020/your-pay-endpoint" }
+      "env": { "APG_LOCAL_CHECKOUT_URL": "http://127.0.0.1:4030/checkout" }
     }
   }
 }
 ```
 
-Run standalone for a smoke test: `node mcp/server.mjs` then send
-newline-delimited JSON-RPC (`initialize`, `tools/list`, `tools/call`).
+Install repository dependencies with `npm run setup:all` from the root on Node.js 22.12 or newer. For a smoke test, run
+`node mcp/server.mjs` and send newline-delimited JSON-RPC
+(`initialize`, `tools/list`, `tools/call`).
+
+**0 external human developers** have participated and there are **0 external pilot results**. The
+10-agent AI team performs internal development and verification. [Pilot protocol](../docs/pilot.md)

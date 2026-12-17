@@ -1,0 +1,266 @@
+{
+  "schema": "agentpay-guard/evidence-v63-flagship@1",
+  "recordedAt": "2026-12-16T13:37:56.419Z",
+  "network": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "horizonUrl": "https://horizon-testnet.stellar.org",
+  "wasm": {
+    "sha256": "606dc7d965d04d107312b8e1c569d1aa6ea431c9f01c4e6477c5eccc5f415689",
+    "bytes": 26814,
+    "onChainVerified": true,
+    "features": [
+      "persistent-storage",
+      "refund_invoice",
+      "CustomAccountInterface::__check_auth"
+    ]
+  },
+  "vault": {
+    "contractId": "CDZFQ3FCNBJL3U2IVRMF3RGL34DWQ5AONH7NQL3527SNJQ4L22L3HO6A",
+    "explorerUrl": "https://stellar.expert/explorer/testnet/contract/CDZFQ3FCNBJL3U2IVRMF3RGL34DWQ5AONH7NQL3527SNJQ4L22L3HO6A",
+    "token": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+    "owner": "GAEMFL2LNMQGMMD35KCEZA2MTC2PP2P4TASFWYFIJ5C6U4NILKNA74SY",
+    "agent": "GAU373BQUPAPM4GWLI2LMDFJC5O72YJW2VAKXO7BDGQF3K35LM4U7MDH",
+    "agentEd25519PubHex": "29bfec30a3c0f670d65a34b60ca9175dfd6136d540abbbe119a05dab7d5b394f",
+    "merchant": "GBBIGKHXUVMLYUZPH4PF4AG2JEXAV3VWHAYWPN7KJKA3WR6KQWOZEJAB",
+    "merchant2": "GDA6SYNFGSFHD7RBDI6KA6CUUXAFJ44HLMDB7X5W3QLGCKVAFOEFERQQ",
+    "facilitator": "GB77PJWGJIC5K4HALVFLUTYXKEOJMMKW75GG4LZRTLR5NIPKPBVISCCX",
+    "perTxCapXLM": 10,
+    "dailyCapXLM": 25,
+    "merchantSubCapXLM": 10,
+    "merchant2SubCapXLM": 5,
+    "invoiceOnly": true,
+    "initialDepositXLM": 50,
+    "finalBalanceXLM": 47,
+    "finalSpentTodayXLM": 4.5
+  },
+  "mandate": {
+    "mandateId": "c6da1537c60b8909567b81f5cf90f9029ea1f3bfcf32aefa2552cce59f3e232a",
+    "txHash": "20c612228e03ddfeaafe2b45242ba8e6455630b775eb3780ca57a4af568bf7a7",
+    "expiryLedger": 7275845,
+    "maxAmountXLM": 20,
+    "finalGrossSpentXLM": 4.5,
+    "approvedHash": "03dc157969f4f7cfbe8370eb99fdc75cde6b7e40a2b0112fe3c898025325770e",
+    "descriptor": {
+      "version": 2,
+      "network": "stellar:testnet",
+      "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+      "merchant": "GBBIGKHXUVMLYUZPH4PF4AG2JEXAV3VWHAYWPN7KJKA3WR6KQWOZEJAB",
+      "method": "GET",
+      "origin": "http://127.0.0.1:4020",
+      "path": "/api/merchant/data",
+      "query": "",
+      "sku": "premium-market-signal",
+      "bodyHash": "",
+      "amountBoundStroops": "30000000",
+      "expiryLedger": "7275845"
+    }
+  },
+  "comparison": {
+    "amountStroops": 15000000,
+    "nonce": 16122026,
+    "signed": false,
+    "submitted": false,
+    "cases": [
+      {
+        "name": "approved",
+        "hash": "03dc157969f4f7cfbe8370eb99fdc75cde6b7e40a2b0112fe3c898025325770e",
+        "ledger": 6280906,
+        "verdict": "ACCEPT"
+      },
+      {
+        "name": "query",
+        "hash": "4191ac442fd0d9cfd5f7714c980fea2c0bbd281a4c4ed52fe9c315a946654c4e",
+        "ledger": 6280906,
+        "verdict": "MandateMismatch (#16)"
+      },
+      {
+        "name": "sku",
+        "hash": "5f08ef67f8e1cceebac38213591555c02ea18f4d5c4df3ce74b029f95d43939f",
+        "ledger": 6280906,
+        "verdict": "MandateMismatch (#16)"
+      }
+    ]
+  },
+  "invoices": {
+    "kept": {
+      "invoiceId": "6a4e6abcc5fea0cd93360a192462fae1f05bdc3081e1a2af086f054ae01fdcae",
+      "registerTxHash": "232f5a41283083a2519e54b156bc6a9c81bf53f61ee5bd3922a8f6381bf7c529",
+      "spendTxHash": "862fec55c4119dfc9f0bd1e36ce89fbf3c025a04be70366ae506216d182de492",
+      "amountXLM": 1.5,
+      "refunded": false
+    },
+    "refunded": {
+      "invoiceId": "b5feef04a5206181346fca91edefdffa5092efdc6f68c6c1fcf1a1eacf15c0d3",
+      "registerTxHash": "353cb5c26fc85550daa7cd2aecf0ad511db7818d270c021b3d743b0062d0165d",
+      "spendTxHash": "b6fe19ff3adc6fad416e7d11ec9ce4121fdf0accddc7b5c09ec9c250942808ce",
+      "unauthorizedRefundAttempt": {
+        "txHash": "d2e9f3f03a786bf5c73f3fa72c027b5d2f0161980d68de2802a4a511f22905f7",
+        "status": "FAILED"
+      },
+      "refundTxHash": "d65c5c10a984988a1be02e7c95f355574280f5352c101b24e00a0e006fd342b0",
+      "amountXLM": 1.5,
+      "refunded": true,
+      "duplicateRefundSimulation": "Error(Contract, #23) InvoiceAlreadyRefunded"
+    },
+    "x402SmartAccount": {
+      "invoiceId": "703dbcf0d65a8b1a8192cff2aba1e3227161954c758e2b1149c11b074fe33494",
+      "registerTxHash": "d3966d0bb8b07e748760272342d34adf706a7bb777c0a56a655d336c21f4d455",
+      "transferTxHash": "975b214a3f036cf0295b70e7aa0433424d91594008f917582d11af9f42bc3651",
+      "sponsoredByFacilitator": "GB77PJWGJIC5K4HALVFLUTYXKEOJMMKW75GG4LZRTLR5NIPKPBVISCCX",
+      "amountXLM": 1.5,
+      "minResourceFeeStroops": 20409,
+      "wrongAmountSimulation": "Error(Contract, #12) InvoiceMismatch",
+      "replaySimulation": "Error(Contract, #10) InvoiceAlreadyUsed"
+    }
+  },
+  "txs": {
+    "uploadWasm": "ff90ad5eb4061e991f876aeb0c3668e38359df928f456fbbe98844866cb61ab0",
+    "createVault": "f0a08327ba6a4fc6e78332f610d2400d96670a1029bec92069bb756729832d9c",
+    "allowMerchant1": "1fe94efbcfd99ac38897b9dd5931c64e685429c009b0a4d3a907ae5ba04c29ec",
+    "allowMerchant2": "889e66eb9d1de186618d46171c902036b5a0231e77a47b0b73347cb41ae9ecca",
+    "setAgentSigner": "4204a0bfe1d856d8ecfd2b7d5e7ffd3317d68b8d87eee5cec5c04d51bff3152d",
+    "deposit50XLM": "8fcebccbe2446b9267d048c2a3cbb1534986fc2f13c49958a2a3f100ec8ecb76",
+    "registerMandate": "20c612228e03ddfeaafe2b45242ba8e6455630b775eb3780ca57a4af568bf7a7",
+    "registerKeptInvoice": "232f5a41283083a2519e54b156bc6a9c81bf53f61ee5bd3922a8f6381bf7c529",
+    "spendKeptInvoice": "862fec55c4119dfc9f0bd1e36ce89fbf3c025a04be70366ae506216d182de492",
+    "registerRefundInvoice": "353cb5c26fc85550daa7cd2aecf0ad511db7818d270c021b3d743b0062d0165d",
+    "spendRefundInvoice": "b6fe19ff3adc6fad416e7d11ec9ce4121fdf0accddc7b5c09ec9c250942808ce",
+    "unauthorizedRefundAttempt": "d2e9f3f03a786bf5c73f3fa72c027b5d2f0161980d68de2802a4a511f22905f7",
+    "merchantRefundInvoice": "d65c5c10a984988a1be02e7c95f355574280f5352c101b24e00a0e006fd342b0",
+    "registerX402Invoice": "d3966d0bb8b07e748760272342d34adf706a7bb777c0a56a655d336c21f4d455",
+    "x402SmartAccountTransfer": "975b214a3f036cf0295b70e7aa0433424d91594008f917582d11af9f42bc3651"
+  },
+  "elapsedMs": 169758,
+  "checksPassed": 26,
+  "checksTotal": 26,
+  "checks": [
+    {
+      "label": "WASM SHA-256 matches v6.3 contract (__check_auth + refund_invoice + persistent)",
+      "pass": true,
+      "detail": "606dc7d965d04d107312b8e1c569d1aa6ea431c9f01c4e6477c5eccc5f415689"
+    },
+    {
+      "label": "flagship v6.3 vault deployed",
+      "pass": true,
+      "detail": "CDZFQ3FCNBJL3U2IVRMF3RGL34DWQ5AONH7NQL3527SNJQ4L22L3HO6A (https://stellar.expert/explorer/testnet/contract/CDZFQ3FCNBJL3U2IVRMF3RGL34DWQ5AONH7NQL3527SNJQ4L22L3HO6A)"
+    },
+    {
+      "label": "on-chain executable WASM hash matches local v6.3 WASM",
+      "pass": true,
+      "detail": "606dc7d965d04d107312b8e1c569d1aa6ea431c9f01c4e6477c5eccc5f415689"
+    },
+    {
+      "label": "Ed25519 agent_signer registered on vault for __check_auth",
+      "pass": true,
+      "detail": "4204a0bfe1d856d8ecfd2b7d5e7ffd3317d68b8d87eee5cec5c04d51bff3152d"
+    },
+    {
+      "label": "vault funded with 50 XLM",
+      "pass": true,
+      "detail": "8fcebccbe2446b9267d048c2a3cbb1534986fc2f13c49958a2a3f100ec8ecb76"
+    },
+    {
+      "label": "mandate expiry 7275845 is well ahead of current testnet ledger",
+      "pass": true,
+      "detail": "current=6280902"
+    },
+    {
+      "label": "v2 buyer mandate registered on flagship vault",
+      "pass": true,
+      "detail": "c6da1537c60b8909567b81f5cf90f9029ea1f3bfcf32aefa2552cce59f3e232a (https://stellar.expert/explorer/testnet/tx/20c612228e03ddfeaafe2b45242ba8e6455630b775eb3780ca57a4af568bf7a7)"
+    },
+    {
+      "label": "3 unsigned register_invoice simulations match [ACCEPT, #16, #16]",
+      "pass": true,
+      "detail": "[\"approved:ACCEPT@6280906\",\"query:MandateMismatch (#16)@6280906\",\"sku:MandateMismatch (#16)@6280906\"]"
+    },
+    {
+      "label": "kept invoice paid via spend_invoice (50.0 -> 48.5 XLM)",
+      "pass": true,
+      "detail": "862fec55c4119dfc9f0bd1e36ce89fbf3c025a04be70366ae506216d182de492"
+    },
+    {
+      "label": "second invoice paid via spend_invoice (48.5 -> 47.0 XLM)",
+      "pass": true,
+      "detail": "b6fe19ff3adc6fad416e7d11ec9ce4121fdf0accddc7b5c09ec9c250942808ce"
+    },
+    {
+      "label": "unauthorized refund_invoice attempt rejected by network",
+      "pass": true,
+      "detail": "status=FAILED hash=d2e9f3f03a786bf5c73f3fa72c027b5d2f0161980d68de2802a4a511f22905f7"
+    },
+    {
+      "label": "merchant refund_invoice succeeded on-chain (47.0 -> 48.5 XLM)",
+      "pass": true,
+      "detail": "d65c5c10a984988a1be02e7c95f355574280f5352c101b24e00a0e006fd342b0"
+    },
+    {
+      "label": "duplicate refund_invoice simulation blocked with InvoiceAlreadyRefunded (#23)",
+      "pass": true,
+      "detail": "HostError: Error(Contract, #23)"
+    },
+    {
+      "label": "x402 invoice registered on flagship vault",
+      "pass": true,
+      "detail": "703dbcf0d65a8b1a8192cff2aba1e3227161954c758e2b1149c11b074fe33494"
+    },
+    {
+      "label": "x402 __check_auth rejects wrong transfer amount on-chain with InvoiceMismatch (#12)",
+      "pass": true,
+      "detail": "HostError: Error(Auth, InvalidAction) (inner ContractError=#12)"
+    },
+    {
+      "label": "x402 __check_auth rejects forged Ed25519 signature",
+      "pass": true,
+      "detail": "HostError: Error(Auth, InvalidAction)"
+    },
+    {
+      "label": "x402 __check_auth rejects swapped invoice_id under valid transfer signature (domain-separated binding)",
+      "pass": true,
+      "detail": "HostError: Error(Auth, InvalidAction)"
+    },
+    {
+      "label": "initial SAC.transfer simulation requests auth from vault C-address",
+      "pass": true
+    },
+    {
+      "label": "x402 __check_auth simulation succeeds with agent Ed25519 signature + matching mandate invoice",
+      "pass": true,
+      "detail": "minResourceFee=20409"
+    },
+    {
+      "label": "x402 __check_auth emits strictly 1 contract event (SAC transfer) for x402 facilitator compatibility",
+      "pass": true,
+      "detail": "contractEvents=1"
+    },
+    {
+      "label": "facilitator-sponsored x402 SAC.transfer accepted by network",
+      "pass": true,
+      "detail": "975b214a3f036cf0295b70e7aa0433424d91594008f917582d11af9f42bc3651"
+    },
+    {
+      "label": "x402 Smart-Account SAC.transfer settled SUCCESS on Stellar testnet",
+      "pass": true,
+      "detail": "975b214a3f036cf0295b70e7aa0433424d91594008f917582d11af9f42bc3651 (https://stellar.expert/explorer/testnet/tx/975b214a3f036cf0295b70e7aa0433424d91594008f917582d11af9f42bc3651)"
+    },
+    {
+      "label": "x402 __check_auth blocks replay of settled invoice with InvoiceAlreadyUsed (#10)",
+      "pass": true,
+      "detail": "HostError: Error(Auth, InvalidAction) (inner ContractError=#10)"
+    },
+    {
+      "label": "final vault balance equals 47.0 XLM (50 - 4.5 spent + 1.5 refunded)",
+      "pass": true,
+      "detail": "balance=47"
+    },
+    {
+      "label": "final mandate gross spent equals 4.5 / 20 XLM (refund preserved gross cap, x402 debited cap)",
+      "pass": true,
+      "detail": "spent=4.5/20"
+    },
+    {
+      "label": "Horizon indexed mandate, spend_invoice, refund_invoice, and x402 __check_auth transfer",
+      "pass": true
+    }
+  ]
+}

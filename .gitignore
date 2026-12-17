@@ -8,4 +8,11 @@ target/
 judge-evidence.json
 policy-audit.jsonl
 contracts/allowance-guard/test_snapshots/
+test_snapshots/
 /AgentPay-Guard-v6.1.html
+/AgentPay-Guard-v6.2.html
+/AgentPay-Guard-v6.3.html
+/AgentPay-Guard-v6.4.html
+/AgentPay-Guard-v6.5.html
+/AgentPay-Guard-v6.6.html
+/pilot-session-result.json

@@ -1,0 +1,71 @@
+name: Live Stellar Testnet Proof v6.6
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            x402/package-lock.json
+      - name: Install locked dependencies
+        run: npm run setup:all
+      - name: Check runner Chrome
+        run: google-chrome --version
+      - name: Verify Testnet evidence and run drills, chaos simulations, and Chrome tests
+        env:
+          APG_REQUIRE_BROWSER: '1'
+          APG_BROWSER_DRIVER: cdp
+        run: |
+          node --input-type=module <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { writeFileSync } from 'node:fs';
+
+          const checks = [
+            ['recordedEvidence', ['scripts/verify-onchain-evidence.mjs']],
+            ['liveComparisonAndDrills', ['scripts/compare.mjs', '--capabilities', '--drills']],
+            ['chaos', ['scripts/simulate-chaos.mjs']],
+            ['browser', ['scripts/e2e-browser.mjs']],
+          ];
+          const decode = (output) => {
+            try { return JSON.parse(output); } catch { return output.trim(); }
+          };
+          const results = {};
+          for (const [name, args] of checks) {
+            const result = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 180_000 });
+            const { status, signal, stdout, stderr, error } = result;
+            console.log(`[${name}] exit=${status}`);
+            if (stdout) process.stdout.write(stdout);
+            if (stderr) process.stderr.write(stderr);
+            results[name] = {
+              command: ['node', ...args], status, signal,
+              stdout: decode(stdout ?? ''), stderr: decode(stderr ?? ''),
+              ...(error && { error: error.message }),
+            };
+          }
+          const ok = Object.values(results).every(({ status }) => status === 0);
+          writeFileSync('live-proof-v6.6.json', JSON.stringify({
+            ok, commit: process.env.GITHUB_SHA, recordedAt: new Date().toISOString(), results,
+          }, null, 2) + '\n');
+          if (!ok) process.exitCode = 1;
+          NODE
+      - name: Upload live proof report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-proof-v6.6
+          path: live-proof-v6.6.json
+          if-no-files-found: warn

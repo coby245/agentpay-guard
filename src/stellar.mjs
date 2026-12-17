@@ -23,11 +23,19 @@ const OWNER_ENV_PATH = path.resolve(process.cwd(), '.env.owner');
 
 function parseEnv(text) {
   const out = {};
-  for (const line of text.split('\n')) {
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
     const m = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
     if (m) out[m[1]] = m[2].trim();
   }
   return out;
+}
+
+function rejectPlaceholder(name, value) {
+  if (typeof value === 'string' && /^[SG]\.{2,}$/.test(value)) {
+    throw new Error(`${name} contains an invalid template placeholder (${value}); replace with a real Testnet key or remove .env to auto-generate`);
+  }
 }
 
 /**
@@ -38,7 +46,7 @@ function parseEnv(text) {
  */
 export function writeEnvKeys(envPath, updates) {
   let lines = [];
-  if (fs.existsSync(envPath)) lines = fs.readFileSync(envPath, 'utf8').split('\n');
+  if (fs.existsSync(envPath)) lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
   else lines = ['# Stellar TESTNET keys for AgentPay Guard local demo. Never use on mainnet.'];
   const seen = new Set();
   lines = lines.map((line) => {
@@ -77,6 +85,9 @@ export async function loadWallets({ includeOwner = false } = {}) {
   const env = readEnvFile(ENV_PATH);
   const updates = {};
 
+  for (const [k, v] of [['AGENT_SECRET', env.AGENT_SECRET], ['MERCHANT_SECRET', env.MERCHANT_SECRET], ['OWNER_PUBLIC', env.OWNER_PUBLIC], ['OWNER_SECRET', env.OWNER_SECRET]]) {
+    rejectPlaceholder(k, v);
+  }
   if (!env.AGENT_SECRET) { env.AGENT_SECRET = StellarSdk.Keypair.random().secret(); updates.AGENT_SECRET = env.AGENT_SECRET; }
   if (!env.MERCHANT_SECRET) { env.MERCHANT_SECRET = StellarSdk.Keypair.random().secret(); updates.MERCHANT_SECRET = env.MERCHANT_SECRET; }
   if (!env.PORT) { env.PORT = '4020'; updates.PORT = env.PORT; }
@@ -85,9 +96,14 @@ export async function loadWallets({ includeOwner = false } = {}) {
   // .env). The server path never reads .env.owner.
   let ownerSecret = null;
   if (includeOwner) {
+    const ownerFileExists = fs.existsSync(OWNER_ENV_PATH);
     const ownerEnv = readEnvFile(OWNER_ENV_PATH);
+    rejectPlaceholder('OWNER_SECRET', ownerEnv.OWNER_SECRET);
     ownerSecret = ownerEnv.OWNER_SECRET || env.OWNER_SECRET || null;
     if (!ownerSecret) {
+      if (ownerFileExists && fs.readFileSync(OWNER_ENV_PATH, 'utf8').trim() !== '') {
+        throw new Error('.env.owner exists on disk but OWNER_SECRET could not be parsed; refusing to overwrite existing owner key file');
+      }
       ownerSecret = StellarSdk.Keypair.random().secret();
       writeEnvKeys(OWNER_ENV_PATH, {
         OWNER_SECRET: ownerSecret,
@@ -145,7 +161,7 @@ export async function getBalanceXLM(publicKey) {
 }
 
 /** Sign and submit a native XLM payment. Caller must run the policy check first. */
-export async function payXLM({ fromKeypair, destination, amountXLM, memo }) {
+export async function payXLM({ fromKeypair, destination, amountXLM, memo, beforeSubmit }) {
   const account = await horizon.loadAccount(fromKeypair.publicKey());
   const builder = new StellarSdk.TransactionBuilder(account, {
     fee: StellarSdk.BASE_FEE,
@@ -160,6 +176,8 @@ export async function payXLM({ fromKeypair, destination, amountXLM, memo }) {
   if (memo) builder.addMemo(StellarSdk.Memo.text(String(memo).slice(0, 28)));
   const tx = builder.setTimeout(60).build();
   tx.sign(fromKeypair);
+  const maxTime = Number(tx.timeBounds?.maxTime) || (Math.ceil(Date.now() / 1000) + 60);
+  beforeSubmit?.(Buffer.from(tx.hash()).toString('hex'), { maxTime });
   // Horizon occasionally drops the first submit; one retry is safe because the
   // transaction hash/sequence makes a duplicate submission fail harmlessly.
   try {

@@ -1,62 +1,106 @@
-﻿# AgentPay Guard v6.1 developer pilot
+# AgentPay Guard v6.6 developer pilot
 
 This 15-minute trial is for developers building agents that buy API access,
-data, or other digital goods. It measures whether a first-time user can run
-the comparison independently and explain what the buyer's mandate controls.
+data, or other digital goods. It measures whether a first-time developer can
+run three checks independently, interpret the results, and find a place for
+buyer approval in an existing workflow.
+
+**0 external human developers** have participated and there are
+**0 external pilot results**. The 10-agent team develops and tests the project internally.
+The v6.6 pilot uses the same deployed WASM on both Testnet vaults, pinned
+to SHA-256 `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`.
+v6.6 gives trial participants a one-click Judge Cockpit and a visual Tamper Playground.
+[Frozen v6.4 ledger evidence](evidence-v64-flagship.json) · [Verification boundaries](SECURITY.md#v66-judge-cockpit-verification-boundaries)
 
 ## Invitation and consent
 
-Participation and feedback are optional. You can stop at any time. Before
-collecting notes, ask for explicit consent to use redacted feedback for
-internal product research. Keep responses private by default. Ask separately
-for approval of the exact anonymized excerpt and where it would appear before
-publishing it. Participants can withdraw that permission before publication.
+Give participants this guide before the demo or recorded results. Ask them to
+work without hints and record the first point where they need help.
+Participation and each feedback answer are optional. The CLI asks for consent
+to private research use before it runs any checks. It asks separately about
+quoting anonymized responses. Confirm the exact excerpt and publication venue
+with the participant before sharing a quote. The participant can withdraw
+permission before publication.
 
 ## First-time trial
 
-Give participants only this guide until they've saved their observations.
-Ask them to work without hints and to record the step where they first need
-help. Keep the pitch and recorded results out of the invitation.
+1. Before running the checks, privately predict the results for the approved
+   purchase, a changed URL query, and a changed SKU. The merchant and amount
+   of 1.5 XLM stay the same for those three cases.
+2. From the repository root with Node.js 22.12 or newer, run `npm run setup:all` once to install the
+   locked dependencies. Start the interactive pilot with internet access:
 
-1. Before opening the verifier or running a command, write your prediction
-   for three cases: the approved purchase, only its URL query changed, and
-   only its SKU changed. The merchant and the 1.5 XLM amount stay the same.
-2. With Node.js 20+ and internet access, choose either route from your v6.1
-   checkout root. For the browser, run `npm run live`, open the
-   [local verifier](http://127.0.0.1:4021/), and click **Run comparison**.
-   The browser uses the bundled SDK. For the CLI, run `npm ci` once to
-   install the locked dependencies, then run `npm run compare`.
-3. Record each verdict and its reported ledger, when available. Save any
-   timeout or RPC error and note which case it affected. This comparison
-   simulates invoice registration on Stellar testnet and needs no wallet,
-   keys, signing, or submission.
-4. In your own words, explain what was held constant, what the comparison
-   showed, and whether any balance changed. Then describe one recent
-   spending workflow and where a buyer would approve a purchase in it.
-   Use fictional details for any example you share. After saving your
-   observations, you can read the [commitment specification](purchase-commitment.md).
+   ```sh
+   npm run pilot:session -- --output pilot-session-result.json
+   ```
 
-## Feedback template
+   You can also run `node scripts/pilot-session.mjs --output pilot-session-result.json`.
+   The CLI asks you to confirm that you are a human developer outside the
+   project team. Press Enter when ready for each of the three checks. It runs
+   the SDK request check against the approved request and a changed SKU,
+   uses the v6.4 flagship fixture (`docs/evidence-v64-flagship.json`) for live simulations, and checks whether a
+   second merchant's descriptor matches the first merchant's commitment.
+   These checks require no wallet, keys, transaction signing, or submission.
+   If the CLI reports `flagship_fixture_unavailable`,
+   record the fixture diagnostic and continue via the browser or CLI below.
+3. Read the three verdicts and the reported ledger for each case. Save the
+   first report, including any RPC error or split ledger, before retrying.
+   If the fixture expired or requires restoration, report the fixture
+   blocker. For a retry, choose a different output filename.
+4. Answer the four short questions about how you interpret the rules, the
+   effect on the vault balance, the first blocker or help needed, and where
+   approval fits your workflow. Press Enter to skip any question. Answer the
+   separate quote-consent prompt. Keep the report private and share it with
+   the organizer only if you choose to.
 
-Send feedback privately to the person who invited you. Omit names, company
-details, credentials, wallet addresses, internal URLs, and customer data.
+The session records total elapsed time after consent and participant
+confirmation. Each step has its own measured elapsed time starting when you
+press Enter. The report includes step exit codes, the two request CLI exit
+codes, comparison verdicts and ledgers, and diagnostic codes for issues such
+as RPC failures or timeouts. Feedback is stored as menu choices. Keep names,
+credentials, wallet addresses, internal URLs, and customer details out of any
+notes you share. With `--output`, the CLI writes the JSON to the given path.
+Without it, the CLI writes JSON to standard output and displays prompts on
+standard error.
 
-```text
-Participant code [assigned by organizer]
-I consent to private use of my redacted feedback for internal research [yes/no]
-OS / Node version / checkout commit / browser or CLI / elapsed time
-Prediction and reasoning [recorded before running]
-Approved purchase [verdict / ledger / error]
-Query changed [verdict / ledger / error]
-SKU changed [verdict / ledger / error]
-First blocker or help needed [include stopped step if incomplete]
-What stayed constant? What did the results show? Did any balance change?
-Recent workflow / where approval would happen / what would be missing
+For the v6.6 browser route, open `AgentPay-Guard-v6.6.html` in Chrome or Edge and
+click **Run Full 31-Check Judge Verification**. Use **Compare 3 Orders & Tamper Playground**
+to compare the approved query with `?tier=pro` and the SKU substitution. Offline, record
+the local hash checks and 12 Chaos outcomes as offline observations. Build the file with `node scripts/standalone.mjs` if
+needed. You can also run `npm run live` and open the local verifier at
+`http://127.0.0.1:4021/`. For a CLI scorecard, run `npm run judge`. For the three-order comparison alone, run `npm run compare`.
+Record the route, elapsed time, verdicts, ledgers, and first blocker manually
+using the current fixture. The recorded baseline is ACCEPT, #16, #16
+on ledger 6282076. Compare your live observations with the [v6.4 evidence](evidence-v64-flagship.json).
+After saving your observations, see the
+[commitment specification](purchase-commitment.md).
+
+## Internal checks and reporting
+
+Run a network-free self-test from the repository root:
+
+```sh
+npm run pilot:session -- --self-test --offline
 ```
 
-Aim to recruit three external developers. Count incomplete attempts in the
-total. A usability signal is at least two completing without help and
-correctly interpreting the three verdicts and the simulation scope. Assess
-workflow fit from concrete examples of where approval would occur. Record RPC
-blockers with the attempted route so they can be distinguished from usability
-issues. This is a pilot plan with no participant results yet.
+For internal product QA, run `npm run simulate:chaos` separately from the
+pilot session. These 12 modeled scenarios and their Node integration
+checks count as internal testing. The Judge Cockpit and Browser Test Wallet runs by the team also count as internal QA. [Scenario matrix](SECURITY.md#chaos--fault-simulation-matrix)
+
+Without `--offline`, `--self-test` runs live simulations against the v6.4 flagship vault on Stellar Testnet.
+Offline mode recomputes the three commitments and checks the recorded v6.4
+verdicts and ledger (`6282076`). Its comparison source is `recorded_fixture`.
+Self-test reports always use `participantType: "internal_self_test"` and
+`eligibleAsExternalTraction: false`. Interactive reports use
+`participantType: "external_developer_self_reported"`. The eligibility flag
+requires an external self-attestation, successful live checks, and four
+answers. Quote consent is recorded independently. The CLI exits successfully
+when all three technical checks pass and returns exit code 1 when a check
+fails or the session cannot start.
+
+Aim to recruit three external developers. Track incomplete attempts and RPC
+blockers separately from completed sessions. Look for at least two developers
+who complete the trial without help and correctly interpret the verdicts and
+simulation scope. Assess workflow fit using a concrete, anonymized example
+of where purchase approval would occur. Track completed integrations
+separately from stated interest.

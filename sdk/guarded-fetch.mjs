@@ -6,8 +6,9 @@
 // maxAmount BEFORE any payment is attempted; over-budget quotes are
 // rejected without calling `pay`. Within budget, the injected `pay`
 // callback performs the actual payment (x402 policy-gated signing, or
-// mandate-invoice spend — see ../x402 and ../src) and returns a receipt
-// + optional retry headers; guardedFetch retries once and returns
+// mandate-invoice spend — see ../x402 and ../src), verifies the final
+// quote right before signing, and returns a receipt + optional retry
+// headers; guardedFetch retries once and returns
 // { decision: 'allow' | 'reject', amount, purpose, receipt, data }.
 //
 // This wrapper itself moves no money and holds no keys: enforcement
@@ -17,82 +18,633 @@
 
 import { computePurchaseCommitment } from './purchase-commitment.mjs';
 
+export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
+export const DEFAULT_MAX_BODY_BYTES = 1_048_576;
+
+const ATOMIC_SCALE = 10_000_000n;
+const MAX_SAFE_ATOMIC = BigInt(Number.MAX_SAFE_INTEGER);
+
+function parseAtomicPrice(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  // Numbers below 0.000001 stringify in exponent notation. Only single-digit
+  // stroop amounts in that range can be represented at seven decimal places.
+  const decimal = typeof value === 'number'
+    ? String(value).replace(/^(\d)e-7$/, '0.000000$1')
+    : value;
+  const match = /^(\d+)(?:\.(\d{1,7}))?$/.exec(decimal);
+  if (!match || match[0] !== decimal) return null;
+  const [, whole, fraction = ''] = match;
+  const atomic = BigInt(whole) * ATOMIC_SCALE + BigInt(fraction.padEnd(7, '0'));
+  if (atomic <= 0n || (typeof value === 'number' && atomic > MAX_SAFE_ATOMIC)) return null;
+  return atomic;
+}
+
+function formatAtomicPrice(atomic) {
+  const whole = atomic / ATOMIC_SCALE;
+  const fraction = String(atomic % ATOMIC_SCALE).padStart(7, '0').replace(/0+$/, '');
+  return fraction ? `${whole}.${fraction}` : String(whole);
+}
+
+function quoteAmount(atomic) {
+  const decimal = formatAtomicPrice(atomic);
+  const number = Number(decimal);
+  return parseAtomicPrice(number) === atomic ? number : decimal;
+}
+
+function validAtomicInt(atomic) {
+  if (typeof atomic === 'bigint') return atomic > 0n;
+  if (!['string', 'number'].includes(typeof atomic) || !/^\d+$/.test(String(atomic))) return false;
+  if (typeof atomic === 'number' && !Number.isSafeInteger(atomic)) return false;
+  return BigInt(atomic) > 0n;
+}
+
 function parseQuote(res, body) {
   // x402 v2: base64 JSON in the payment-required header.
-  const header = res.headers?.get?.('payment-required') || res.headers?.get?.('x-payment-required');
+  const header = res?.headers?.get?.('payment-required') || res?.headers?.get?.('x-payment-required');
+  let req = body;
+  let atomic;
   if (header) {
     try {
       const decoded = JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
-      const req = decoded.accepts?.[0] || decoded;
-      const atomic = req.amount ?? req.maxAmountRequired;
-      if (atomic != null) return { amount: Number(atomic) / 1e7, raw: req };
-    } catch { /* fall through to body */ }
+      req = decoded.accepts?.[0] || decoded;
+      const rawAtomic = req.amount ?? req.maxAmountRequired;
+      if (!validAtomicInt(rawAtomic)) return null;
+      atomic = BigInt(rawAtomic);
+    } catch {
+      return null;
+    }
+  } else {
+    // 402-style JSON body (this repo's merchant).
+    const decimal = body?.priceXLM ?? body?.invoice?.priceXLM ?? body?.amount;
+    const rawAtomic = body?.amountStroops ?? body?.atomic ?? body?.maxAmountRequired;
+    atomic = parseAtomicPrice(decimal);
+    if (atomic === null && validAtomicInt(rawAtomic)) atomic = BigInt(rawAtomic);
   }
-  // 402-style JSON body (this repo's merchant): priceXLM / invoice.priceXLM.
-  const amount = body?.priceXLM ?? body?.invoice?.priceXLM ?? body?.amount;
-  if (amount != null && Number.isFinite(Number(amount))) {
-    return { amount: Number(amount), raw: body };
+  if (atomic === null) return null;
+  return {
+    amount: quoteAmount(atomic),
+    raw: req,
+    atomic,
+    payTo: req?.payTo ?? body?.destination ?? body?.invoice?.destination ?? body?.merchant ?? null,
+    asset: req?.asset ?? body?.asset ?? body?.tokenSac ?? null,
+    network: req?.network ?? body?.network ?? null,
+  };
+}
+
+function quoteBindingMismatch(quote, { expectedMerchant, expectedAsset, expectedNetwork, commitment }) {
+  const merchant = expectedMerchant ?? commitment?.merchant;
+  const asset = expectedAsset ?? commitment?.asset;
+  const network = expectedNetwork ?? commitment?.network;
+  if (merchant != null && quote.payTo != null && quote.payTo !== merchant) {
+    return 'Quote payTo destination differs from the committed merchant.';
+  }
+  if (asset != null && quote.asset != null && quote.asset !== asset) {
+    return 'Quote asset differs from the committed asset.';
+  }
+  if (network != null && quote.network != null && quote.network !== network) {
+    return 'Quote network differs from the committed network.';
   }
   return null;
 }
 
-async function readBody(res) {
-  try { return await res.clone().json(); } catch { return null; }
+function parseCandidateQuote(candidate) {
+  if (candidate == null) return null;
+  if (typeof candidate === 'number' || typeof candidate === 'string') {
+    const atomic = parseAtomicPrice(candidate);
+    return atomic === null ? null : { amount: quoteAmount(atomic), atomic };
+  }
+  if (typeof candidate === 'object') {
+    if (candidate.headers?.get) return parseQuote(candidate, candidate.body ?? null);
+    return parseQuote(null, candidate);
+  }
+  return null;
+}
+
+/**
+ * Verify a final quote right before signing inside a `pay` callback.
+ * Throws if the quote is malformed, changed from the initial 402 quote,
+ * exceeds maxAmount or commitment.amountBoundStroops, or mismatches
+ * commitmentHash / expiry.
+ */
+export function assertFinalQuote(finalQuote, {
+  expectedAtomic = null,
+  maxAmount = null,
+  commitment = null,
+  commitmentHash = null,
+  expectedMerchant,
+  expectedAsset,
+  expectedNetwork,
+} = {}) {
+  const parsed = parseCandidateQuote(finalQuote);
+  if (!parsed) {
+    throw new Error('Final quote has an invalid or missing price; refusing to sign.');
+  }
+  const mismatch = quoteBindingMismatch(parsed, { expectedMerchant, expectedAsset, expectedNetwork, commitment });
+  if (mismatch) throw new Error(`${mismatch} Refusing to sign.`);
+  if (commitment && parsed.atomic > BigInt(commitment.amountBoundStroops)) {
+    throw new Error('Final quote exceeds the buyer-approved price limit; refusing to sign.');
+  }
+  if (maxAmount != null) {
+    const maxAtomic = parseAtomicPrice(maxAmount);
+    if (maxAtomic === null) {
+      throw new Error('Final quote check received an invalid maxAmount limit; refusing to sign.');
+    }
+    if (parsed.atomic > maxAtomic) {
+      throw new Error(`Final quote ${parsed.amount} exceeds maxAmount ${maxAmount}; refusing to sign.`);
+    }
+  }
+  if (expectedAtomic != null && parsed.atomic !== BigInt(expectedAtomic)) {
+    throw new Error(
+      `Quote changed from ${formatAtomicPrice(BigInt(expectedAtomic))} to ${parsed.amount} before signing; refusing to sign.`,
+    );
+  }
+  const expiresAt = finalQuote?.expiresAt ?? finalQuote?.invoice?.expiresAt;
+  if (expiresAt !== undefined && expiresAt !== null) {
+    const expiryMs = Date.parse(String(expiresAt));
+    if (!Number.isFinite(expiryMs)) {
+      throw new Error('Final invoice quote has a malformed expiry timestamp; refusing to sign.');
+    }
+    if (expiryMs <= Date.now()) {
+      throw new Error('Final invoice quote has already expired; refusing to sign.');
+    }
+  }
+  if (commitmentHash && finalQuote?.commitment) {
+    const actualHash = computePurchaseCommitment(finalQuote.commitment);
+    if (actualHash !== commitmentHash) {
+      throw new Error('Final quote commitment hash differs from buyer approval; refusing to sign.');
+    }
+  }
+  return { ok: true, amount: parsed.amount, atomic: parsed.atomic };
+}
+
+function hasReceipt(receipt) {
+  if (typeof receipt === 'string') return receipt.trim().length > 0;
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return false;
+  return Object.values(receipt).some(
+    (v) => (typeof v === 'string' && v.trim().length > 0) || (typeof v === 'number' && Number.isFinite(v)),
+  );
+}
+
+async function withDeadline(work, ms, label) {
+  if (!Number.isFinite(ms) || ms <= 0) return work();
+  let timer;
+  try {
+    return await Promise.race([
+      work(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error(`${label} timed out after ${ms} ms`);
+          err.code = 'ETIMEDOUT';
+          reject(err);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchWithTimeout(fetchImpl, url, init, timeoutMs, label) {
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  let timer;
+  try {
+    const callPromise = fetchImpl(url, {
+      signal: ctrl?.signal,
+      ...init,
+      redirect: 'error',
+    });
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return await callPromise;
+    return await Promise.race([
+      callPromise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          try { ctrl?.abort(); } catch {}
+          const err = new Error(`${label} timed out after ${timeoutMs} ms`);
+          err.code = 'ETIMEDOUT';
+          reject(err);
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function readBody(res, timeoutMs, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, signal) {
+  if (res?.body && typeof res.body.getReader === 'function' && !res.bodyUsed) {
+    const reader = res.body.getReader();
+    const cancel = (reason) => { void reader.cancel(reason).catch(() => {}); };
+    const onAbort = () => cancel(signal.reason);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    try {
+      const readAll = async () => {
+        const decoder = new TextDecoder();
+        let out = '';
+        let bytes = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.byteLength;
+          if (bytes > maxBodyBytes) {
+            cancel('Response body exceeds the byte limit');
+            return { body: null, tooLarge: true };
+          }
+          out += decoder.decode(value, { stream: true });
+        }
+        return { body: JSON.parse(out + decoder.decode()) };
+      };
+      return await withDeadline(readAll, timeoutMs, 'Response body read');
+    } catch (err) {
+      if (err?.code === 'ETIMEDOUT') {
+        cancel(err);
+        return { body: null, timedOut: true };
+      }
+      return { body: null, parseError: true };
+    } finally {
+      signal?.removeEventListener('abort', onAbort);
+      reader.releaseLock();
+    }
+  }
+  // Compatibility for injected fetch adapters that return parsed JSON.
+  if (res?.body !== undefined || res?.bodyUsed) return { body: null, parseError: true };
+  try {
+    const target = typeof res?.clone === 'function' ? res.clone() : res;
+    const body = await withDeadline(() => target.json(), timeoutMs, 'Response body read');
+    if (new TextEncoder().encode(JSON.stringify(body)).byteLength > maxBodyBytes) {
+      return { body: null, tooLarge: true };
+    }
+    return { body };
+  } catch (err) {
+    return err?.code === 'ETIMEDOUT' ? { body: null, timedOut: true } : { body: null, parseError: true };
+  }
 }
 
 /**
  * @param {string} url
  * @param {object} opts
- * @param {number} opts.maxAmount  hard budget for this purchase (token units)
+ * @param {number|string} opts.maxAmount hard budget in token units; use a decimal string for large values
+ * @param {string} [opts.expectedMerchant] expected quote payee, overriding commitment.merchant
+ * @param {string} [opts.expectedAsset] expected quote asset, overriding commitment.asset
+ * @param {string} [opts.expectedNetwork] expected quote network, overriding commitment.network
  * @param {string} opts.purpose    buyer purpose, e.g. 'premium-market-signal'
- * @param {function} opts.pay      async ({url, amount, purpose, quote}) =>
+ * @param {function} opts.pay      async ({url, amount, atomic, purpose, quote, verifyFinalQuote}) =>
  *                                 { receipt, headers? } — performs payment
+ *                                 Use atomic for exact amounts; amount can be a decimal string.
+ * @param {function} [opts.refreshQuote] optional pre-sign quote refresher
+ * @param {number} [opts.timeoutMs] per-fetch and per-body read timeout (default 15000 ms)
+ * @param {number} [opts.bodyTimeoutMs] override timeout specifically for reading response bodies
+ * @param {number} [opts.maxBodyBytes] maximum response body size in bytes (default 1 MiB)
  * @param {function} [opts.fetchImpl]
  * @param {function} [opts.audit]  receives every decision
  */
-export async function guardedFetch(url, { maxAmount, purpose, pay, commitment, fetchImpl = globalThis.fetch, audit } = {}) {
+export async function guardedFetch(url, {
+  maxAmount,
+  purpose,
+  pay,
+  commitment,
+  expectedMerchant,
+  expectedAsset,
+  expectedNetwork,
+  refreshQuote,
+  timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
+  bodyTimeoutMs,
+  maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
+  payTimeoutMs,
+  fetchImpl = globalThis.fetch,
+  audit,
+} = {}) {
   const commitmentHash = commitment ? computePurchaseCommitment(commitment) : null;
-  if (!url || !(Number(maxAmount) > 0) || !purpose || typeof pay !== 'function') {
+  const maxAmountAtomic = parseAtomicPrice(maxAmount);
+  if (!url || maxAmountAtomic === null || !purpose || typeof pay !== 'function') {
     throw new TypeError('guardedFetch(url, { maxAmount>0, purpose, pay }) required');
   }
+  const target = new URL(url);
+  if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
+    throw new TypeError('guardedFetch requires an HTTP(S) URL without credentials');
+  }
+  if (!Number.isSafeInteger(maxBodyBytes) || maxBodyBytes <= 0) {
+    throw new TypeError('maxBodyBytes must be a positive safe integer');
+  }
+  url = target.href;
+  const effectiveBodyTimeout = bodyTimeoutMs ?? timeoutMs;
+  const effectivePayTimeout = payTimeoutMs ?? timeoutMs;
   const log = (e) => { try { audit?.(e); } catch {} };
 
-  const first = await fetchImpl(url);
+  let first;
+  try {
+    first = await fetchWithTimeout(fetchImpl, url, null, timeoutMs, 'Initial fetch');
+  } catch (err) {
+    const isTimeout = err?.code === 'ETIMEDOUT' || err?.name === 'AbortError' || /timed out/i.test(String(err?.message || ''));
+    const reason = isTimeout
+      ? `initial fetch timed out: ${err?.message || err}`
+      : `initial fetch failed: ${err?.message || err}`;
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: isTimeout ? 'initial-timeout' : 'initial-fetch-error' });
+    return { decision: 'reject', amount: null, purpose, commitmentHash, receipt: null, data: null, status: null, reason };
+  }
+
   if (first.status === 200) {
-    const data = await readBody(first);
+    const { body: data, timedOut, parseError, tooLarge } = await readBody(first, effectiveBodyTimeout, maxBodyBytes);
+    if (tooLarge) {
+      log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: 0, reason: 'body-too-large' });
+      return {
+        decision: 'reject', amount: 0, purpose, commitmentHash, receipt: null, data: null, status: 200,
+        reason: `Response body exceeds the ${maxBodyBytes}-byte limit. No payment was made.`,
+      };
+    }
+    if (timedOut) {
+      log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: 0, reason: 'body-timeout' });
+      return {
+        decision: 'reject',
+        amount: 0,
+        purpose,
+        commitmentHash,
+        receipt: null,
+        data: null,
+        status: 200,
+        reason: 'Timed out reading response body; no payment was made.',
+      };
+    }
+    if (parseError) {
+      log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: 0, reason: 'invalid-free-json' });
+      return {
+        decision: 'reject',
+        amount: 0,
+        purpose,
+        commitmentHash,
+        receipt: null,
+        data: null,
+        status: 200,
+        reason: 'Malformed JSON in response body; no payment was made.',
+      };
+    }
     log({ type: 'guarded-fetch', url, purpose, decision: 'allow', amount: 0, reason: 'free' });
     return { decision: 'allow', amount: 0, purpose, receipt: null, data, status: 200 };
   }
   if (first.status !== 402) {
+    void first.body?.cancel?.().catch(() => {});
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: `http-${first.status}` });
     return { decision: 'reject', amount: null, purpose, receipt: null, data: null, status: first.status, reason: `unexpected HTTP ${first.status}` };
   }
 
-  const quote = parseQuote(first, await readBody(first));
+  const { body: quoteBody, timedOut: quoteTimedOut, tooLarge: quoteTooLarge } = await readBody(first, effectiveBodyTimeout, maxBodyBytes);
+  if (quoteTooLarge) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'quote-body-too-large' });
+    return {
+      decision: 'reject', amount: null, purpose, commitmentHash, receipt: null, data: null, status: 402,
+      reason: `402 quote body exceeds the ${maxBodyBytes}-byte limit. Payment was not attempted.`,
+    };
+  }
+  if (quoteTimedOut) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'quote-body-timeout' });
+    return {
+      decision: 'reject',
+      amount: null,
+      purpose,
+      commitmentHash,
+      receipt: null,
+      data: null,
+      status: 402,
+      reason: 'Timed out reading 402 quote body; payment not attempted.',
+    };
+  }
+
+  const quote = parseQuote(first, quoteBody);
   if (!quote) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'unparseable-402' });
     return { decision: 'reject', amount: null, purpose, receipt: null, data: null, status: 402, reason: 'could not parse 402 quote; refusing to pay blind' };
   }
-  if (quote.amount > maxAmount) {
+  const binding = { expectedMerchant, expectedAsset, expectedNetwork, commitment };
+  const mismatch = quoteBindingMismatch(quote, binding);
+  if (mismatch) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, reason: 'quote-binding-mismatch' });
+    return {
+      decision: 'reject', amount: quote.amount, purpose, commitmentHash, receipt: null, data: null, status: 402,
+      reason: `${mismatch} Payment not attempted.`,
+    };
+  }
+  if (commitment && quote.atomic > BigInt(commitment.amountBoundStroops)) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, reason: 'over-commitment' });
+    return {
+      decision: 'reject',
+      amount: quote.amount,
+      purpose,
+      receipt: null,
+      data: null,
+      status: 402,
+      reason: 'Quote exceeds the buyer-approved price limit. Payment not attempted.',
+    };
+  }
+  if (quote.atomic > maxAmountAtomic) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, maxAmount, reason: 'over-budget' });
-    return { decision: 'reject', amount: quote.amount, purpose, receipt: null, data: null, status: 402, reason: `quote ${quote.amount} exceeds maxAmount ${maxAmount}; payment not attempted` };
+    return {
+      decision: 'reject',
+      amount: quote.amount,
+      purpose,
+      receipt: null,
+      data: null,
+      status: 402,
+      reason: `quote ${quote.amount} exceeds maxAmount ${maxAmount}; payment not attempted`,
+    };
+  }
+
+  const verifyFinalQuote = (candidate) =>
+    assertFinalQuote(candidate, {
+      expectedAtomic: quote.atomic,
+      maxAmount,
+      ...binding,
+      commitmentHash,
+    });
+
+  if (typeof refreshQuote === 'function') {
+    try {
+      const latestQuote = await withDeadline(
+        () => refreshQuote({ url, amount: quote.amount, quote: quote.raw }),
+        timeoutMs,
+        'Pre-payment quote check',
+      );
+      verifyFinalQuote(latestQuote);
+    } catch (err) {
+      log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, reason: 'quote-changed-pre-pay' });
+      return {
+        decision: 'reject',
+        amount: quote.amount,
+        purpose,
+        commitmentHash,
+        receipt: null,
+        data: null,
+        status: 402,
+        reason: `pre-payment quote check failed: ${err?.message || err}`,
+      };
+    }
   }
 
   let paid;
   try {
-    paid = await pay({ url, amount: quote.amount, purpose, commitment, commitmentHash, quote: quote.raw });
+    paid = await withDeadline(
+      () => pay({
+        url,
+        amount: quote.amount,
+        atomic: quote.atomic,
+        purpose,
+        commitment,
+        commitmentHash,
+        quote: quote.raw,
+        verifyFinalQuote,
+      }),
+      effectivePayTimeout,
+      'Payment callback',
+    );
   } catch (err) {
-    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, reason: String(err?.message || err) });
-    return { decision: 'reject', amount: quote.amount, purpose, receipt: null, data: null, status: 402, reason: `payment blocked: ${err?.message || err}` };
+    const isTimeout = err?.code === 'ETIMEDOUT';
+    const partialReceipt = hasReceipt(err?.receipt) ? err.receipt : hasReceipt(err?.settle) ? err.settle : null;
+    const paymentUncertain = isTimeout || Boolean(partialReceipt);
+    const reason = isTimeout ? `payment callback timed out (${err.message})` : `payment blocked: ${err?.message || err}`;
+    log({
+      type: 'guarded-fetch',
+      url,
+      purpose,
+      decision: 'reject',
+      amount: quote.amount,
+      receipt: partialReceipt,
+      reason: isTimeout ? 'payment-timeout' : String(err?.message || err),
+    });
+    return {
+      decision: 'reject',
+      amount: quote.amount,
+      purpose,
+      commitmentHash,
+      receipt: partialReceipt,
+      ...(paymentUncertain ? { paymentUncertain: true } : {}),
+      data: null,
+      status: 402,
+      reason: paymentUncertain
+        ? `${reason}; outcome uncertain. Check any payment receipt and verify wallet or ledger state before retrying.`
+        : reason,
+    };
   }
 
-  const retry = await fetchImpl(url, { headers: paid?.headers || {} });
-  const data = await readBody(retry);
+  const receipt = hasReceipt(paid?.receipt) ? paid.receipt : null;
+  if (paid?.finalQuote !== undefined) {
+    try {
+      verifyFinalQuote(paid.finalQuote);
+    } catch (err) {
+      const postPayMsg = String(err?.message || err).replace(
+        /before signing;\s*refusing to sign\.?/i,
+        'after payment callback returned; refusing delivery.',
+      );
+      log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'final-quote-mismatch' });
+      return {
+        decision: 'reject',
+        amount: quote.amount,
+        purpose,
+        commitmentHash,
+        receipt,
+        data: null,
+        status: 402,
+        reason: receipt
+          ? `${postPayMsg} Check the receipt before retrying.`
+          : postPayMsg,
+      };
+    }
+  }
+  if (paid?.amount !== undefined) {
+    const mismatch = parseAtomicPrice(paid.amount) !== quote.atomic;
+    if (mismatch) {
+      log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'paid-amount-mismatch' });
+      return {
+        decision: 'reject',
+        amount: quote.amount,
+        purpose,
+        commitmentHash,
+        receipt,
+        data: null,
+        status: 402,
+        reason: 'Payment callback reported an amount different from the approved quote. Check the receipt before retrying.',
+      };
+    }
+  }
+  if (!receipt) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt: null, reason: 'missing-receipt' });
+    return {
+      decision: 'reject',
+      amount: quote.amount,
+      purpose,
+      commitmentHash,
+      receipt: null,
+      data: null,
+      status: 402,
+      reason: 'Payment callback returned no receipt; delivery was not retried. Check wallet or chain state before retrying.',
+    };
+  }
+
+  let retry;
+  try {
+    retry = await fetchWithTimeout(fetchImpl, url, { headers: paid?.headers || {} }, timeoutMs, 'Delivery fetch');
+  } catch {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'delivery-unknown' });
+    return {
+      decision: 'reject',
+      amount: quote.amount,
+      purpose,
+      commitmentHash,
+      receipt,
+      data: null,
+      status: null,
+      reason: 'Delivery could not be confirmed. Check the payment receipt before retrying.',
+    };
+  }
+  const {
+    body: data, timedOut: deliveryTimedOut, parseError: deliveryParseError, tooLarge: deliveryTooLarge,
+  } = await readBody(retry, effectiveBodyTimeout, maxBodyBytes);
+  if (deliveryTooLarge) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'delivery-body-too-large' });
+    return {
+      decision: 'reject', amount: quote.amount, purpose, commitmentHash, receipt, data: null, status: retry.status,
+      reason: `Delivery body exceeds the ${maxBodyBytes}-byte limit. Check the payment receipt before retrying.`,
+    };
+  }
+  if (deliveryTimedOut) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'delivery-body-timeout' });
+    return {
+      decision: 'reject',
+      amount: quote.amount,
+      purpose,
+      commitmentHash,
+      receipt,
+      data: null,
+      status: retry.status,
+      reason: 'Timed out reading delivery response after payment. Check the payment receipt before retrying.',
+    };
+  }
+  if (retry.status === 200 && deliveryParseError) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'invalid-delivery-json' });
+    return {
+      decision: 'reject',
+      amount: quote.amount,
+      purpose,
+      commitmentHash,
+      receipt,
+      data: null,
+      status: retry.status,
+      reason: 'Malformed or unreadable delivery JSON after payment. Check the payment receipt before retrying.',
+    };
+  }
   const ok = retry.status === 200;
-  log({ type: 'guarded-fetch', url, purpose, decision: ok ? 'allow' : 'reject', amount: quote.amount, receipt: paid?.receipt ?? null });
+  const nextQuote = retry.status === 402 ? parseQuote(retry, data) : null;
+  const changed = nextQuote && nextQuote.atomic !== quote.atomic;
+  log({ type: 'guarded-fetch', url, purpose, decision: ok ? 'allow' : 'reject', amount: quote.amount, receipt });
   return {
-    decision: ok ? 'allow' : 'reject', amount: quote.amount, purpose, commitmentHash,
-    receipt: paid?.receipt ?? null, data, status: retry.status,
-    ...(ok ? {} : { reason: `paid but merchant returned HTTP ${retry.status}` }),
+    decision: ok ? 'allow' : 'reject',
+    amount: quote.amount,
+    purpose,
+    commitmentHash,
+    receipt,
+    data,
+    status: retry.status,
+    ...(ok ? {} : {
+      reason: changed
+        ? `Price changed from ${quote.amount} to ${nextQuote.amount}. Check the receipt before paying again.`
+        : `Merchant returned HTTP ${retry.status} after payment. Check the receipt before retrying.`,
+    }),
   };
 }

@@ -6,7 +6,6 @@
 // NOT read here and no longer lives in ../.env at all (../.env.owner only).
 // The secret is never printed.
 import dotenv from "dotenv";
-import { Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { x402Client, x402HTTPClient } from "@x402/fetch";
 import { createEd25519Signer, getNetworkPassphrase } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
@@ -14,6 +13,11 @@ import { fileURLToPath } from "node:url";
 import { NETWORK, ROUTE_PATH } from "./merchant.mjs";
 import { gatePayment, confirmReservation, releaseReservation, reconcileReservations } from "./policy-gate.mjs";
 import { readFileSync } from "node:fs";
+import { normalizeSponsoredPayloadFee, payHttp402FromVault } from "./vault-x402.mjs";
+
+export function payOnceFromVault(options) {
+  return payHttp402FromVault(options);
+}
 
 // Buyer mandate + canonical purchase commitment the gate verifies against
 // (registered on the USDC vault; see ../deployment-usdc.json).
@@ -24,16 +28,21 @@ function loadMandate() {
   } catch { return null; }
 }
 
-dotenv.config({ path: fileURLToPath(new URL("../.env", import.meta.url)), quiet: true });
+function loadLegacyEnvironment() {
+  dotenv.config({ path: fileURLToPath(new URL("../.env", import.meta.url)), quiet: true });
+}
 
-const RPC_URL = process.env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org";
-
-export function createAgentClient(secret = process.env.AGENT_SECRET) {
+export function createAgentClient(secret) {
+  if (secret === undefined) {
+    loadLegacyEnvironment();
+    secret = process.env.AGENT_SECRET;
+  }
+  const rpcUrl = process.env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org";
   if (!secret) throw new Error("AGENT_SECRET missing in ../.env");
   const signer = createEd25519Signer(secret, NETWORK);
   const client = new x402Client().register(
     "stellar:*",
-    new ExactStellarScheme(signer, { url: RPC_URL }),
+    new ExactStellarScheme(signer, { url: rpcUrl }),
   );
   return { signer, client, httpClient: new x402HTTPClient(client) };
 }
@@ -69,31 +78,12 @@ export async function payOnce(baseUrl) {
 
   let paymentPayload;
   try {
-    paymentPayload = await client.createPaymentPayload(paymentRequired);
+    paymentPayload = normalizeSponsoredPayloadFee(
+      await client.createPaymentPayload(paymentRequired), getNetworkPassphrase(NETWORK),
+    );
   } catch (e) {
     releaseReservation(policy.reservationId);
     throw e;
-  }
-  // Fee = 1 stroop: facilitator sponsors/rebuilds settlement; avoids testnet
-  // facilitator limit issue (per Stellar x402 quickstart).
-  const networkPassphrase = getNetworkPassphrase(NETWORK);
-  const tx = new Transaction(paymentPayload.payload.transaction, networkPassphrase);
-  let sorobanData;
-  try {
-    const env = tx.toEnvelope();
-    const v1 = typeof env.v1 === "function" ? env.v1() : env.v1;
-    sorobanData = v1?.tx?.()?.ext?.()?.sorobanData?.();
-  } catch { sorobanData = undefined; }
-  if (sorobanData) {
-    paymentPayload = {
-      ...paymentPayload,
-      payload: {
-        ...paymentPayload.payload,
-        transaction: TransactionBuilder.cloneFrom(tx, { fee: "1", sorobanData, networkPassphrase })
-          .build()
-          .toXDR(),
-      },
-    };
   }
   const headers = httpClient.encodePaymentSignatureHeader(paymentPayload);
   let response;
@@ -123,6 +113,7 @@ export async function payOnce(baseUrl) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  loadLegacyEnvironment();
   const base = process.env.X402_MERCHANT_URL || "http://localhost:4030";
   const r = await payOnce(base);
   console.log(`payer ${r.payer} (agent wallet, policy-gated by vault ${r.policy.contractId})`);

@@ -1,9 +1,8 @@
 name: Judge E2E (Stellar testnet)
-# Live-network proof, kept separate from CI so testnet/Friendbot flakiness
-# never blocks the unit-test signal. Runs the exact judge bootstrap a
-# human would: fresh wallets -> deploy invoice-only vault -> buyer
-# mandate over a v2 purchase commitment -> direct-spend / tampered-SKU /
-# replay rejects + exact invoice payment, all on Stellar testnet.
+# Live-network proof, kept separate from CI so testnet RPC flakiness never
+# blocks offline unit tests. Runs the v6.6 31-check Judge CLI (19 live Soroban
+# Testnet simulations + 12 local Chaos scenarios) plus 17 on-chain Horizon/RPC
+# evidence checks against the deployed XLM and Circle USDC vaults.
 on:
   workflow_dispatch:
   push:
@@ -19,38 +18,36 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
-      - name: Install (root)
-        run: npm ci
-      - name: Judge bootstrap (testnet, fresh wallets, no secrets)
-        run: npm run judge
-      - name: Summarize evidence (contract / txs / elapsed)
+      - name: Install (root + x402)
+        run: npm run setup:all
+      - name: Judge 31-check + 17-evidence live verification (Stellar testnet)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run --silent judge -- --json | tee judge-evidence.json
+      - name: Summarize evidence
         if: always()
         run: |
           node -e '
             const fs = require("fs");
             if (!fs.existsSync("judge-evidence.json")) {
-              console.log("judge-evidence.json not produced (bootstrap failed early)");
+              console.log("judge-evidence.json not produced");
               process.exit(0);
             }
             const e = JSON.parse(fs.readFileSync("judge-evidence.json", "utf8"));
+            const ev = e.onChainEvidence || {};
             const lines = [
-              "## Judge E2E evidence (Stellar testnet)",
+              "## Judge E2E Verification (Stellar Testnet)",
               "",
-              `- Contract: \`${e.contractId}\``,
-              `- Mandate: \`${e.mandateId}\``,
-              `- Commitment: \`${e.purposeHashHex}\``,
-              `- Elapsed: ${e.seconds}s`,
+              `- Commit: \`${process.env.GITHUB_SHA || "local"}\``,
+              `- Version: \`${e.version || "6.6.0"}\``,
+              `- Status: **${e.ok ? "PASS" : "FAIL"}**`,
+              `- Cockpit Checks: **${e.passedChecks}/${e.totalChecks}** (skipped: ${e.skippedChecks ?? 0})`,
+              `- On-Chain Evidence: **${ev.passed ?? 0}/${ev.total ?? 17}** (${ev.status || "n/a"})`,
+              `- Ledger: \`${e.ledger || "n/a"}\``,
               "",
-              "| step | tx |",
-              "|---|---|",
-              ...Object.entries(e.txs).map(([k, v]) =>
-                `| ${k} | ${v ? `[${v.slice(0, 12)}…](https://stellar.expert/explorer/testnet/tx/${v})` : "—"} |`),
-              "",
-              `Rejects: direct spend = ${e.rejects.directSpend}, tampered SKU = ${e.rejects.tamperedSkuInvoice}, replay = ${e.rejects.replay}`,
-              "",
-              ...e.checks.map((c) => `- ${c.pass ? "PASS" : "FAIL"} ${c.label}`),
             ];
             const out = lines.join("\n") + "\n";
             console.log(out);

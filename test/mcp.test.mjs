@@ -32,13 +32,15 @@ function startMcp() {
   return { proc, call };
 }
 
-test('mcp: initialize + tools/list exposes guarded_fetch and mandate_status', async () => {
+test('mcp: initialize + tools/list exposes all five tools', async () => {
   const { proc, call } = startMcp();
   try {
     const init = await call('initialize', { protocolVersion: '2024-11-05' });
     assert.equal(init.result.serverInfo.name, 'agentpay-guard');
+    assert.equal(init.result.serverInfo.version, '6.6.0');
     const list = await call('tools/list', {});
-    assert.deepEqual(list.result.tools.map((t) => t.name), ['guarded_fetch', 'mandate_status']);
+    assert.deepEqual(list.result.tools.map((t) => t.name),
+      ['guarded_fetch', 'check_purchase', 'verify_receipt', 'mandate_status', 'catalog_list']);
   } finally { proc.kill(); }
 });
 

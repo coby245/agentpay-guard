@@ -2,12 +2,13 @@
 // an idle vault is not archived (archived instance storage makes
 // spend/withdraw fail until restored).
 //
-// Why a script instead of contract code: Soroban TTL extension is
-// permissionless — anyone may pay rent to extend any entry via the
-// ExtendFootprintTtl host operation, no contract change or redeploy
-// needed. The contract keeps all state in instance storage, so extending
-// the contract instance entry + the wasm code entry covers the vault.
-// (Per-merchant / invoice entries also live in instance storage.)
+// Why a script in addition to contract TTL bumps: Soroban TTL extension is
+// permissionless — anyone may pay rent to extend entries via the
+// ExtendFootprintTtl host operation, no owner key or redeploy needed.
+// Extending ContractInstance + ContractCode keeps vault configuration, caps,
+// allowlists, and bytecode live; individual Mandate, Invoice, and Refunded
+// records live in separate Persistent entries that are extended automatically
+// on contract writes or via AllowanceGuard::bump_ttl(mandate_id, invoice_id).
 //
 // Run: npm run extend-ttl [-- <contractId> ...]
 // Defaults to the XLM vault (deployment.json) and USDC vault
@@ -93,13 +94,34 @@ async function extendOne(signer, target) {
   return sent.hash;
 }
 
+async function resolveTarget(contractId) {
+  const known = defaultTargets().find((t) => t.contractId === contractId);
+  if (known) return known;
+  // Look up the executable wasm hash directly from the contract instance on Soroban RPC
+  const instanceKey = StellarSdk.xdr.LedgerKey.contractData(
+    new StellarSdk.xdr.LedgerKeyContractData({
+      contract: StellarSdk.Address.fromString(contractId).toScAddress(),
+      key: StellarSdk.xdr.ScVal.scvLedgerKeyContractInstance(),
+      durability: StellarSdk.xdr.ContractDataDurability.persistent(),
+    }),
+  );
+  const res = await rpc.getLedgerEntries(instanceKey);
+  const wasmHash = res.entries?.[0]?.val
+    ?.contractData()
+    ?.val()
+    ?.instance()
+    ?.executable()
+    ?.wasmHash()
+    ?.toString('hex');
+  if (!wasmHash) {
+    throw new Error(`contract ${contractId} not found on RPC (or already archived — use stellar contract restore first)`);
+  }
+  return { label: 'cli', contractId, wasmHash };
+}
+
 const cliIds = process.argv.slice(2);
 const targets = cliIds.length
-  ? cliIds.map((contractId) => {
-      const known = defaultTargets().find((t) => t.contractId === contractId);
-      if (!known) throw new Error(`unknown contract ${contractId}: wasm hash not in deployment files`);
-      return known;
-    })
+  ? await Promise.all(cliIds.map(resolveTarget))
   : defaultTargets();
 if (!targets.length) {
   console.error('No deployment files found; nothing to extend.');

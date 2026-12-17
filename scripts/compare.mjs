@@ -1,6 +1,9 @@
 import * as sdk from '@stellar/stellar-sdk';
-import { cases, merchant, mandateExpiry, runComparison, comparisonStatus } from '../live/compare.mjs';
+import * as comparison from '../live/compare.mjs';
 import { computePurchaseCommitment, premiumSignalCommitment } from '../sdk/purchase-commitment.mjs';
+
+const { cases, merchant, mandateExpiry, runComparison, comparisonStatus,
+  verifyFlagshipCapabilities, runSecurityDrills } = comparison;
 
 const base = premiumSignalCommitment({
   merchant, asset: sdk.Asset.native().contractId(sdk.Networks.TESTNET),
@@ -17,9 +20,21 @@ console.log(JSON.stringify(rows.map((row, i) => ({ name: cases[i].name, ...row }
 const status = comparisonStatus(rows);
 console.log(status);
 if (status === 'SPLIT_LEDGER') {
-  console.error('These responses span different ledgers. Run npm run compare again for a single-ledger comparison.');
+  console.error('The comparison still spans different ledgers after three attempts.');
   process.exitCode = 2;
 } else if (status !== 'MATCH') {
   console.error('Inspect each verdict and detail above. For an expired fixture see README.md.');
   process.exitCode = 1;
+}
+
+if (process.argv.includes('--capabilities', 2)) {
+  const capabilities = await verifyFlagshipCapabilities(sdk);
+  console.log(JSON.stringify(capabilities, null, 2));
+  if (capabilities.ok !== true) process.exitCode = 1;
+}
+
+if (process.argv.includes('--drills', 2)) {
+  const drills = await runSecurityDrills(sdk);
+  console.log(JSON.stringify(drills, null, 2));
+  if (drills.ok !== true) process.exitCode = 1;
 }

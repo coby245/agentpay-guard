@@ -1,6 +1,6 @@
 {
   "name": "agentpay-guard",
-  "version": "6.1.0",
+  "version": "6.6.0",
   "description": "On-chain purchase mandate for AI agents: canonical purchase commitment, invoice-only Soroban vault, buyer mandate, caps and per-merchant sub-caps",
   "type": "module",
   "license": "MIT",
@@ -8,7 +8,8 @@
     "start": "node src/server.mjs",
     "setup": "node scripts/setup.mjs",
     "demo": "node scripts/demo.mjs",
-    "test": "node --test test/*.test.mjs",
+    "test": "node -e \"import('node:fs').then(async fs=>{const cp=await import('node:child_process');process.exit(cp.spawnSync(process.execPath,['--test',...fs.readdirSync('test').filter(f=>f.endsWith('.test.mjs')).sort().map(f=>'test/'+f)],{stdio:'inherit'}).status??1)})\"",
+    "setup:all": "npm ci && npm --prefix x402 ci",
     "deploy:contract": "node scripts/deploy-contract.mjs",
     "test:contract": "cd contracts && cargo test",
     "deploy:token-vault": "node scripts/deploy-token-vault.mjs",
@@ -18,12 +19,19 @@
     "extend-ttl": "node scripts/extend-ttl.mjs",
     "demo:mandate": "node scripts/demo-mandate.mjs",
     "judge": "node scripts/judge.mjs",
+    "verify:refund": "node scripts/verify-refund-testnet.mjs",
+    "verify:flagship": "node scripts/verify-flagship-v64.mjs",
+    "verify:drills": "node scripts/compare.mjs --capabilities --drills",
+    "e2e:browser": "node scripts/e2e-browser.mjs",
+    "simulate:chaos": "node scripts/simulate-chaos.mjs",
+    "verify:evidence": "node scripts/verify-onchain-evidence.mjs",
+    "pilot:session": "node scripts/pilot-session.mjs",
     "mcp": "node mcp/server.mjs"
   },
   "dependencies": {
-    "@stellar/stellar-sdk": "^14.0.0"
+    "@stellar/stellar-sdk": "^17.5.0"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12.0"
   }
 }

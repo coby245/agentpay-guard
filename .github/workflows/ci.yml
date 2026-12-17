@@ -2,6 +2,8 @@ name: CI
 on:
   push:
   pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -9,15 +11,60 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            x402/package-lock.json
       - name: Install (root)
         run: npm ci
-      - name: Unit tests (root)
-        run: npm test
       - name: Install (x402)
         working-directory: x402
         run: npm ci
+      - name: Verify committed WASM SHA-256 matches the v6.4 pins
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          import { flagshipProofs } from './live/compare.mjs';
+
+          const expected = '11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba';
+          const evidencePath = 'docs/evidence-v64-flagship.json';
+          const scriptPaths = [
+            'scripts/judge.mjs',
+            'scripts/verify-refund-testnet.mjs',
+            'scripts/verify-flagship-v64.mjs',
+          ];
+          const pins = {
+            'contracts/allowance-guard.wasm': createHash('sha256')
+              .update(readFileSync('contracts/allowance-guard.wasm')).digest('hex'),
+            'live/compare.mjs': flagshipProofs.wasmSha256,
+            [evidencePath]: JSON.parse(readFileSync(evidencePath, 'utf8')).wasm.sha256,
+          };
+          for (const file of scriptPaths) {
+            const source = readFileSync(file, 'utf8');
+            pins[file] = source.match(/const (?:EXPECTED_)?WASM_SHA256\s*=\s*['"]([a-f0-9]{64})['"]/)?.[1];
+          }
+          const mismatches = Object.entries(pins).filter(([, hash]) => hash !== expected);
+          if (mismatches.length) {
+            console.error('WASM SHA-256 mismatch:', { expected, mismatches });
+            process.exitCode = 1;
+          } else {
+            console.log('WASM SHA-256 verified:', expected);
+          }
+          NODE
+      - name: Run 12-scenario payment chaos simulator
+        run: node scripts/simulate-chaos.mjs
+      - name: Verify the v6.6 cockpit and offline standalone in Chrome via CDP
+        env:
+          APG_REQUIRE_BROWSER: '1'
+          APG_BROWSER_DRIVER: cdp
+        run: |
+          test -s live/judge-cockpit.mjs
+          google-chrome --version
+          node scripts/e2e-browser.mjs
+      - name: Unit tests (root)
+        run: npm test
       - name: Unit tests (x402 policy gate)
         working-directory: x402
         run: npm test
@@ -38,4 +85,4 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
       - name: Soroban contract unit tests
-        run: cargo test --manifest-path contracts/Cargo.toml
+        run: cargo test --locked --manifest-path contracts/Cargo.toml
