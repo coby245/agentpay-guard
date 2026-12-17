@@ -1,68 +1,71 @@
 name: "Developer Pilot Feedback (60-Second Trial)"
-description: "External developer trial report & workflow feedback for AgentPay Guard v6.6"
-title: "[Pilot Feedback] External Developer Trial — "
+description: "External developer trial report (agentpay-guard/pilot-session@1) & workflow feedback for AgentPay Guard v6.6"
+title: "[Pilot Session] External Developer Trial — "
 labels: ["pilot-feedback"]
 body:
   - type: markdown
     attributes:
       value: |
         Thank you for testing **AgentPay Guard v6.6**!
-        - **Fastest 60s Browser Trial (Zero Wallet, Zero Install):** https://coby245.github.io/agentpay-guard/
-          1. Click **60s Browser Pilot** -> check consent -> click **▶ Run 3 Live Pilot Checks**.
-          2. Answer the 4 multiple-choice dropdowns and click **Submit via GitHub Issue ↗** (or paste **Copy Judge Scorecard** / **Copy Pilot JSON** below).
+        - **Fastest 60s Zero-Install Browser Pilot:** https://coby245.github.io/agentpay-guard/
+          1. Click **60s Browser Pilot** in the top action bar to jump to the Guided Developer Pilot card.
+          2. Check **"Allow private research analysis of this report"** (and **"I am an external human developer"** if you are outside the project team), then click **▶ Run 3 Live Pilot Checks**.
+          3. Select answers for the **4 workflow dropdowns** in the card, then click **Submit via GitHub Issue ↗** (which pre-fills your `agentpay-guard/pilot-session@1` JSON below) — or click **Copy Pilot JSON** to send privately via DM/Discord if you prefer not to post a public GitHub Issue.
+        - *(Optional CLI route)*: `npm run setup:all` then `node ./bin/agentpay-guard.mjs pilot --output pilot-session-result.json`
+        - **Privacy Notice:** Submitting a GitHub Issue publishes its contents publicly on GitHub. If you want your trial report analyzed privately without a public GitHub Issue, do **not** submit this form — send the copied JSON directly via private DM instead.
 
   - type: checkboxes
     id: external-attestation
     attributes:
       label: "1. External Developer Self-Attestation"
-      description: "To keep pilot reporting strictly honest, internal team runs are excluded from external developer counts."
+      description: "Internal team or automated AI QA runs are strictly excluded from external developer counts."
       options:
-        - label: "I confirm I am an external human developer (not part of the AgentPay Guard team) and ran the checks myself."
+        - label: "I confirm I am an external human developer (not part of the AgentPay Guard team) and ran the trial myself."
           required: true
 
   - type: dropdown
     id: route-tested
     attributes:
-      label: "2. Which trial path did you run?"
+      label: "2. Which pilot surface did you run?"
       options:
-        - "60s Guided Browser Pilot (Live Testnet 3-Step Trial)"
-        - "GitHub Pages Web App (1-Click 31-Check Cockpit + Tamper Ticket)"
-        - "Live Testnet Vault Deployer (4-Step Browser Auto-Pilot Sandbox)"
-        - "Standalone 1-File HTML (Offline / Local)"
+        - "60s Browser Pilot on GitHub Pages (browser_live · zero install)"
+        - "Local Web Terminal / Standalone 1-File HTML (browser_live)"
+        - "CLI Guided Pilot (node ./bin/agentpay-guard.mjs pilot)"
+        - "Browser Auto-Pilot Sandbox / Varial v7.0 Wallet + 31-Check Live Audit"
     validations:
       required: true
 
   - type: textarea
     id: observed-scorecard
     attributes:
-      label: "3. Observed Pilot JSON or Audit Scorecard / Ledger Number"
-      description: "Paste the output from 'Copy Pilot JSON' or 'Copy Scorecard' (automatically pre-filled when opened from the Web Terminal)."
-      placeholder: "31 / 31 Verified · Ledger #6291..."
+      label: "3. Pilot Session JSON (`agentpay-guard/pilot-session@1`) + Optional 31-Check Scorecard"
+      description: "Paste the JSON from 'Copy Pilot JSON' (verified mechanically by `npm run pilot:verify`). You may also append your 31-Check Judge Scorecard below it."
+      placeholder: "{\n  \"schema\": \"agentpay-guard/pilot-session@1\",\n  \"version\": \"6.6\",\n  ...\n}"
     validations:
       required: true
 
   - type: dropdown
     id: verdict-clarity
     attributes:
-      label: "4. When price stayed 1.5 XLM and only ?tier=pro changed, was the difference between Layer 1 (SDK Pre-Sign) and Layer 2 (Soroban #16) clear?"
+      label: "4. When price stayed 1.5 XLM and only ?tier=pro or -pro SKU changed, was Soroban MandateMismatch (#16) clear?"
       options:
         - "5 — Immediately clear without explanation"
-        - "4 — Clear after looking at the diff/hash table"
+        - "4 — Clear after inspecting the v2 commitment diff / RFC 9457 JSON"
         - "3 — Somewhat clear, needed a second read"
         - "2 — Confusing (explain below)"
-        - "1 — Did not work / hit an RPC or UI error (explain below)"
+        - "1 — Hit an RPC or UI error (explain below)"
     validations:
       required: true
 
   - type: dropdown
     id: workflow-fit
     attributes:
-      label: "5. Would you use a vault-backed purchase mandate for an AI agent calling paid MCP / HTTP 402 APIs?"
+      label: "5. Where would you place buyer mandate approval in an AI agent HTTP 402 / MCP workflow?"
       options:
-        - "Yes — fits an active or planned agent/MCP workflow"
-        - "Maybe — useful concept, but needs a feature listed below"
-        - "No — my agents do not make paid API/on-chain calls"
-        - "No — too much setup/friction for my use case"
+        - "Before the agent requests a paid HTTP 402 / MCP resource"
+        - "After 402 quote arrives, right before payment"
+        - "I have no current paid-agent workflow"
+        - "Unsure / needs a feature listed below"
     validations:
       required: true
 
@@ -70,19 +73,19 @@ body:
     id: friction-and-critique
     attributes:
       label: "6. Honest Critique: First Blocker, Confusion, or Missing Feature"
-      description: "What was the very first point where you hesitated, hit an error, or wished something worked differently? Candid negative feedback is especially helpful."
-      placeholder: "e.g., Where buyer approval would sit in my MCP client, UI wording that confused me, or a missing asset/chain guardrail..."
+      description: "Where did you first hesitate, hit friction, or wish something worked differently? Candid negative critique is especially valuable."
+      placeholder: "e.g., Step where I needed clarification, MCP/x402/MPP integration question, or wallet UX..."
     validations:
       required: true
 
   - type: dropdown
     id: quote-consent
     attributes:
-      label: "7. Permission to Cite Feedback"
-      description: "May we cite this GitHub issue / excerpt in our hackathon documentation? You may revoke permission at any time by commenting on or closing this issue."
+      label: "7. Permission to Cite Feedback in Documentation"
+      description: "Even though this GitHub Issue is public, choose whether our hackathon docs (`docs/pilot.md`) may quote or link your feedback."
       options:
         - "Yes — you may cite my feedback and link this public GitHub issue"
-        - "Anonymized only — you may summarize my technical feedback without my handle"
-        - "Private QA only — do not quote in documentation"
+        - "Anonymized only — summarize my technical feedback without my handle"
+        - "Do not quote in documentation (count technical session only)"
     validations:
       required: true

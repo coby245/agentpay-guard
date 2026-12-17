@@ -30,6 +30,7 @@ jobs:
           cp site/AgentPay-Guard-v6.6.html _site/index.html
           cp site/AgentPay-Guard-v6.6.html _site/live/index.html
           cp site/AgentPay-Guard-v6.6.html _site/AgentPay-Guard-v6.6.html
+          if [ -d site/problems ]; then cp -r site/problems _site/problems; fi
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
