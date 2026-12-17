@@ -17,12 +17,7 @@ reading, cross-checked against the official pages; GPT Pro review caught it.
   contract IDs or tx hashes for verification; clear run instructions or a
   live link. "No required theme, no required tech" — frontend and
   Soroban/smart wallet are not mandatory (we ship both anyway).
-- Account status 16/12: DoraHacks @cobyfarmer registered for Stellar Hacks;
-  GitHub coby245 public repo `agentpay-guard` live with Pages verifier;
-  nothing submitted yet. Target: submit early ~27 Dec.
-- Compliance: Soroban `allowance-guard` v3 on testnet
-  (`CAW4O222CUZUNNJNDYOMVD5E5QFUVDGSQIQEBPE4AE4PFPC53X2OCXBH`) + Circle USDC
-  vault; see `deployment.json`, `deployment-usdc.json`, `BUILD_LOG.md`.
+- **Submission status:** Soroban Protocol 30 Flagship XLM Vault (`CAFAXY4KCV6KXLEMDQ2B7AY62SY4ZGW7ANBHS3NA42HFDYUXL4RI5ZC4`) and Circle Testnet USDC Vault (`CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5`) deployed and verified against pinned 28,638-byte WASM (`11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`); see `docs/evidence-v64-flagship.json` and `BUILD_LOG.md`.
 
 ---
 
@@ -54,37 +49,11 @@ Mirror/aggregator sources used:
 - https://hack123.henryht.sh/en/h/stellar-hacks-full-orbit-2026
 - https://www.risein.com/programs/stellar-hacks-full-orbit
 
-## Race Updates — Build Station: Winter Challenge (Superteam Vietnam, Superteam Earn)
-
-Source: official Superteam Earn listing text (via search index of
-https://superteam.fun/earn/listing/build-station-winter-challenge-race-updates).
-
-- Prize: 1,000 USDC across 15 winners (5×100 + 10×50 USDC). One award per person/team.
-- Format: videos ≤2 minutes, Vietnamese or English **with subtitles**, any aspect ratio,
-  appearing on camera optional. Unlimited video updates under one Earn entry; all videos judged together.
-- Eligibility: must join ≥1 Winter Challenge workshop / live build / mentoring session
-  (online or offline) **or** register the product and actively build with Superteam Vietnam support.
-  ⚠️ Our build is on Stellar, not Solana — the listing does not state the product must be
-  Solana-based for this *content* bounty, but the Winter Challenge program itself is a Solana
-  build program. Safest path: attend an online workshop (satisfies the letter of the rule) and
-  frame videos around the build journey + what was learned. Confirm with STVN if possible.
-- How to enter: post publicly on X/LinkedIn/Facebook with caption, tag @SuperteamVN and
-  @solana (on X), hashtags #WinterChallenge #RaceUpdates; submit first video on Earn early,
-  list all video links/dates + takeaways + sessions attended in the entry.
-- Judging: evidence of progress 30% · useful learning 30% · honest reflection 20% ·
-  clear communication 10% · participation bonus up to 10%. **Views/likes/followers do not count.**
-- Rules: original experiences, credit collaborators; AI-assisted editing/subtitles/translation
-  allowed; fabricated progress not allowed; keep posts accessible through winner announcement.
-- Timeline (listing says "proposed dates, pending confirmation"): opens 10 Dec 2026,
-  **deadline 19 Jan 2027 23:59 Vietnam time**, winners by 22 Jan 2027.
-- ⚠️ Payout KYC may be required (per aggregator); verify on Superteam Earn at submission time.
-
 ## Compliance notes for this project
 
-- Testnet only so far; no mainnet funds, no real-money movement.
-- All code written during the hackathon window (started 16 Dec 2026, after submissions opened 14 Dec).
-- Registered on DoraHacks (@cobyfarmer) 16/12 at Thắng's order; Superteam Earn @cobyfarmer
-  pre-existed; Luma workshop 23/12 registered. Nothing submitted yet; no real wallet connected.
+- All code and Soroban contracts written during the Stellar Hacks: Full Orbit hackathon window (started 16 Dec 2026, after submissions opened 14 Dec 2026).
+- MIT open-source license (`LICENSE`).
+- External human developer pilot participants: 0 (`docs/pilot.md`).
 
 ## Deployment evidence (2026-12-16)
 
