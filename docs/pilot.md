@@ -63,12 +63,14 @@ notes you share. With `--output`, the CLI writes the JSON to the given path.
 Without it, the CLI writes JSON to standard output and displays prompts on
 standard error.
 
-For the v6.6 browser route, open `AgentPay-Guard-v6.6.html` in Chrome or Edge and
-click **Run Full 31-Check Judge Verification**. Use **Compare 3 Orders & Tamper Playground**
+For the v6.6 browser route, open `AgentPay-Guard-v6.6.html` or the live site in Chrome or Edge and
+either use the **60-Second Guided Developer Pilot** card under **Order Firewall & 402 Terminal**
+(which runs the three checks in-browser and exports a strict `agentpay-guard/pilot-session@1` JSON report
+with zero repository setup) or click **Run 31-Check Live Audit** and use the Tamper Ticket
 to compare the approved query with `?tier=pro` and the SKU substitution. Offline, record
-the local hash checks and 12 Chaos outcomes as offline observations. Build the file with `node scripts/standalone.mjs` if
+the local hash checks and 12 Chaos outcomes as offline observations (`eligibleAsExternalTraction: false`). Build the file with `node scripts/standalone.mjs` if
 needed. You can also run `npm run live` and open the local verifier at
-`http://127.0.0.1:4021/`. For a CLI scorecard, run `npm run judge`. For the three-order comparison alone, run `npm run compare`.
+`http://127.0.0.1:4021/`. For a CLI scorecard, run `npm run judge`. For the three-order comparison alone, run `npm run compare`. To mechanically validate collected JSON reports, run `npm run pilot:verify`.
 Record the route, elapsed time, verdicts, ledgers, and first blocker manually
 using the current fixture. The recorded baseline is ACCEPT, #16, #16
 on ledger 6282076. Compare your live observations with the [v6.4 evidence](evidence-v64-flagship.json).

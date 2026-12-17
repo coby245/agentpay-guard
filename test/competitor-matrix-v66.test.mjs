@@ -9,12 +9,12 @@ const links = [...document.matchAll(/\[([^\]\n]+)\]\(([^)\s]+)\)/g)]
 
 const projects = new Map([
   ['AgentPay Guard v6.6', []],
-  ['Bridle', ['Mofifoluwa-ade/bridle-stellar@36d31f0c9cc6', 'Mofifoluwa-ade/bridle-stellar@b7f6a991e951']],
+  ['Bridle', ['Mofifoluwa-ade/bridle-stellar@e2bbd059f5ee', 'Mofifoluwa-ade/bridle-stellar@b7f6a991e951']],
   ['OrbitGuard (wangmin-muse)', ['wangmin-muse/orbitguard@b24eda0455e1']],
   ['OrbitGuard-402 (YUELHE)', ['YUELHE/orbitguard-x402@de3744e8baa8']],
   ['Stellar OrbitGuard (boowenchen)', ['boowenchen/stellar-orbitguard@460215240e20']],
   ['Stellar-Policy-Pay', ['Stellar-Policy-Pay/contracts@35d8c663cf02', 'Stellar-Policy-Pay/frontend@34adbf2e5a18']],
-  ['Pactwright', ['Pactwright/Pactwright-contracts@1f06f38113cc', 'Pactwright/Pactwright-studio@794959e9ff81']],
+  ['Pactwright', ['Pactwright/Pactwright-contracts@de415fa36fb3', 'Pactwright/Pactwright-studio@794959e9ff81']],
   ['Beaver402', ['emirykl/beaver402@f5159c2120b1']],
   ['Rein', ['gongback-lab/rein@f976100a5ad9']],
   ['Keygate for Agents', ['TeethakingBuilds/keygate-for-agents@04dc02f74d58']],
@@ -22,6 +22,10 @@ const projects = new Map([
   ['BellVault', ['Y1chenovo/bellvault-stellar@9f816b6c27e4']],
   ['Aegis402 Stellar', ['vizarreta/aegis402-stellar@3bf8cd38981e']],
   ['agentpay (romudille-bit)', ['romudille-bit/agentpay@c3bca7649f6c']],
+  ['Leash Orbit Mou', ['ALFA117/leash-orbit-mou@5890db0ff503']],
+  ['Nirium', ['nirium-protocol/nirium@095b9e930855', 'nirium-protocol/nirium-core@3c53afcf67ba']],
+  ['Orbit402', ['yhchang1990-afk/orbit402@ea502addd838']],
+  ['Inlet', ['nurettebayosa/inlet@95f432efe7eb']],
 ]);
 
 test('the Full Orbit matrix has five complete axes and a pinned source path per reviewed revision', () => {

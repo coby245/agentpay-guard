@@ -17,6 +17,7 @@
 // where budget + purpose are declared.
 
 import { computePurchaseCommitment } from './purchase-commitment.mjs';
+export { PROBLEM_BASE_URI, PROBLEM_CONTENT_TYPE, toProblemDetails } from './problem-details.mjs';
 
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
 export const DEFAULT_MAX_BODY_BYTES = 1_048_576;

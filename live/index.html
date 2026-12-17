@@ -196,6 +196,13 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 .bar {height:6px;background:var(--surface);border-radius:2px;overflow:hidden;margin:8px 0}
 .bar i {display:block;height:100%;background:#f0b90b}
 .big {font:700 22px var(--mono)}
+.pilot-card {margin-top:8px}
+.pilot-checks {display:flex;flex-wrap:wrap;gap:6px 18px;margin:6px 0 10px}
+.check-opt {display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:500;color:var(--ink-soft);cursor:pointer;min-height:44px}
+.check-opt input[type="checkbox"] {width:18px;height:18px;min-height:18px;margin:0;accent-color:#f0b90b;flex:0 0 auto}
+.pilot-steps {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0;padding:0;list-style:none}
+.pilot-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin:10px 0}
+.span-full {grid-column:1 / -1}
 
 @media(max-width:1060px) {.cockpit-mid,.compare{grid-template-columns:1fr}.drills,.chaos-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px) {
@@ -209,6 +216,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   .tabs button{padding:8px 6px;font-size:12px;white-space:normal;text-align:center;border:1px solid transparent;border-radius:3px}
   .tabs button[aria-selected="true"]{border-color:#f0b90b;background:var(--surface)}
   .layer-group,.tamper-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pilot-steps,.pilot-grid{grid-template-columns:1fr}
   #judgeProgress,#walletStepper,.mcp-architecture{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:540px) {
@@ -276,7 +284,8 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <div class="cockpit-ctas">
         <button id="runJudgeSuite" class="primary-action" type="button">▶ Run 31-Check Live Audit</button>
         <button id="copyJudgeReport" class="ghost" type="button" disabled>Copy Scorecard</button>
-        <a id="pilotFeedbackLink" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">60s Dev Feedback ↗</a>
+        <button id="jumpPilotBtn" class="ghost" type="button">60s Browser Pilot</button>
+        <a id="pilotFeedbackLink" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">GitHub Feedback ↗</a>
       </div>
     </div>
     <div class="cockpit-mid">
@@ -364,12 +373,17 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
           <div class="actions">
             <button id="simulateCustomOrder" type="button" disabled>Simulate Order on Stellar Testnet</button>
             <button id="copyCustomXdr" class="ghost" type="button" disabled>Copy Unsigned XDR</button>
+            <button id="copyProblemJson" class="ghost" type="button" disabled>Copy RFC 9457 JSON</button>
             <span id="customCopyStatus" class="sub" role="status"></span>
           </div>
           <output id="customSimResult" aria-live="polite">Ready to simulate. No payment is signed or submitted.</output>
           <div id="xdrCopyFallback" class="copy-fallback" hidden>
             <label for="customXdrText">Unsigned XDR · copy selected text</label>
             <textarea id="customXdrText" readonly></textarea>
+          </div>
+          <div id="problemCopyFallback" class="copy-fallback" hidden>
+            <label for="problemJsonText">RFC 9457 application/problem+json · copy selected text</label>
+            <textarea id="problemJsonText" readonly></textarea>
           </div>
         </div>
 
@@ -380,6 +394,78 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         </table>
       </article>
     </div>
+
+    <article id="pilotTrialCard" class="card pilot-card" aria-labelledby="pilotTrialTitle">
+      <div class="module-head">
+        <div>
+          <h2 id="pilotTrialTitle">60-Second Guided Developer Pilot · Zero-Install Browser Trial</h2>
+          <p class="sub" style="margin:0">Runs the 3 protocol checks from <code>docs/pilot.md</code> directly in your browser (no repo clone, wallet, or private keys) and exports a strict <code>agentpay-guard/pilot-session@1</code> JSON report.</p>
+        </div>
+        <span class="state">External human pilots: 0</span>
+      </div>
+      <div class="pilot-checks">
+        <label class="check-opt" for="pilotConsentResearch"><input id="pilotConsentResearch" type="checkbox">Allow private research analysis of this report</label>
+        <label class="check-opt" for="pilotConfirmExternal"><input id="pilotConfirmExternal" type="checkbox">I am an external human developer (outside the project team)</label>
+        <label class="check-opt" for="pilotConsentQuote"><input id="pilotConsentQuote" type="checkbox">Optional: allow quoting anonymized menu choices</label>
+      </div>
+      <div class="actions">
+        <button id="runBrowserPilotBtn" type="button">▶ Run 3 Live Pilot Checks</button>
+        <span class="sub">Predict outcomes for Approved, <code>?tier=pro</code>, and <code>-pro</code> SKU at 1.5 XLM before clicking.</span>
+      </div>
+      <ol id="pilotStageList" class="pilot-steps" aria-label="Pilot technical checks">
+        <li class="stage"><strong>01 Commitment Check</strong><small>Ready</small></li>
+        <li class="stage"><strong>02 3×1.5 XLM Live RPC</strong><small>Ready</small></li>
+        <li class="stage"><strong>03 Merchant Isolation</strong><small>Ready</small></li>
+      </ol>
+      <div class="pilot-grid">
+        <label for="pilotQ_interpretation">1. Which statement best explains the three 1.5 XLM cases?
+          <select id="pilotQ_interpretation">
+            <option value="">Select an answer…</option>
+            <option value="request_details">Buyer approves specific request details (SKU/query) at the given price</option>
+            <option value="price_only">Buyer approves any request at the given price</option>
+            <option value="unsure">I am unsure</option>
+          </select>
+        </label>
+        <label for="pilotQ_balanceEffect">2. What did the unsigned comparison do to the vault balance?
+          <select id="pilotQ_balanceEffect">
+            <option value="">Select an answer…</option>
+            <option value="no_change">It stayed the same (unsigned simulation)</option>
+            <option value="changed">It changed</option>
+            <option value="unsure">I am unsure</option>
+          </select>
+        </label>
+        <label for="pilotQ_firstBlocker">3. Where did you first need help or encounter a blocker?
+          <select id="pilotQ_firstBlocker">
+            <option value="">Select an answer…</option>
+            <option value="none">No blocker</option>
+            <option value="setup">Setup / opening page</option>
+            <option value="request_check">Step 1 · Commitment check</option>
+            <option value="comparison">Step 2 · Live Testnet comparison</option>
+            <option value="merchant_isolation">Step 3 · Merchant isolation</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <label for="pilotQ_workflowFit">4. Where would you place buyer mandate approval in your agent workflow?
+          <select id="pilotQ_workflowFit">
+            <option value="">Select an answer…</option>
+            <option value="before_request">Before the agent requests a paid HTTP 402 / MCP resource</option>
+            <option value="before_payment">After 402 quote arrives, right before payment</option>
+            <option value="no_current_workflow">I have no current paid-agent workflow</option>
+            <option value="unsure">I am unsure</option>
+          </select>
+        </label>
+      </div>
+      <div class="actions">
+        <button id="copyPilotJsonBtn" class="ghost" type="button" disabled>Copy Pilot JSON (Discord / DM)</button>
+        <a id="openPilotIssueBtn" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">Submit via GitHub Issue ↗</a>
+        <span id="pilotCopyStatus" class="sub" role="status"></span>
+      </div>
+      <output id="pilotStatusOut" aria-live="polite">Check research consent above and run the 3 checks to generate a verifiable pilot session JSON.</output>
+      <div id="pilotCopyFallback" class="copy-fallback" hidden>
+        <label for="pilotJsonText">Pilot session JSON (agentpay-guard/pilot-session@1) · copy selected text</label>
+        <textarea id="pilotJsonText" readonly></textarea>
+      </div>
+    </article>
   </section>
 
   <section class="panel" id="safetyDrills" role="tabpanel" aria-labelledby="tabDrills" hidden>
@@ -452,6 +538,16 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <article class="card"><h3>Payment recovery</h3><p class="sub">Use the original invoice ID and transaction hash to check the receipt in the local console. A confirmed refund returns funds to the source vault.</p><label for="refundCase">Choose a refund scenario</label>
         <select id="refundCase"><option value="failed">Paid · Product unavailable</option><option value="waiting">Payment still processing</option><option value="delivered">Product already delivered</option><option value="duplicate">Already refunded</option></select>
         <output id="refundExample" aria-live="polite"></output></article>
+      <article id="mainnetReadinessCard" class="card span-full">
+        <div class="module-head">
+          <div>
+            <h3>Stellar Mainnet (Protocol 30) Live Readiness &amp; SAC Footprint Probe</h3>
+            <p class="sub" style="margin:0">Queries Stellar Public Mainnet RPC directly to verify Protocol 30 and on-chain Native XLM SAC + Official Circle USDC SAC ledger footprints. Mainnet Vault micro-proof status: awaiting disposable burner funding (0 Mainnet claims until on-chain run is recorded).</p>
+          </div>
+          <button id="probeMainnetBtn" class="ghost" type="button">Verify Mainnet Protocol 30 &amp; SACs</button>
+        </div>
+        <output id="mainnetProbeResult" aria-live="polite">Ready · Mainnet XLM SAC CAS3J7…XOWMA · Circle USDC SAC CCW67T…JMI75 · WASM 11843f09…712aba (28,638B)</output>
+      </article>
     </div>
   </section>
   <details id="legacy"><summary>More tests · Direct spending and replay on the earlier v1 mandate</summary>
@@ -1478,6 +1574,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   let canSimulate = false;
   let customBusy = false;
   let unsignedXdr = '';
+  let problemDetailsJson = '';
   function syncSimulationButton() {
     $('simulateCustomOrder').disabled = !navigator.onLine || customBusy || !canSimulate;
   }
@@ -1498,8 +1595,11 @@ window.addEventListener('online', loadLegacyIfOpen);
     const order = readOrder();
     canSimulate = false;
     unsignedXdr = '';
+    problemDetailsJson = '';
     $('copyCustomXdr').disabled = true;
+    $('copyProblemJson').disabled = true;
     $('xdrCopyFallback').hidden = true;
+    $('problemCopyFallback').hidden = true;
     $('customSimResult').textContent = 'Ready to simulate. No payment is signed or submitted.';
     $('customCopyStatus').textContent = '';
     syncSimulationButton();
@@ -1536,6 +1636,9 @@ window.addEventListener('online', loadLegacyIfOpen);
       $('tamperHash').title = result.hash;
       setVerdict('layer1Verdict', result.layer1Sdk.verdict, result.layer1Sdk.allowed, result.layer1Sdk.detail);
       setVerdict('layer2Verdict', result.layer2Soroban.verdict, result.layer2Soroban.expectedAllowed, result.layer2Soroban.detail);
+      const problem = cockpit.formatOrderProblemDetails?.(result) ?? null;
+      problemDetailsJson = problem ? JSON.stringify(problem, null, 2) : '';
+      $('copyProblemJson').disabled = !problemDetailsJson;
       canSimulate = Boolean(server && result.amountStroops);
     } catch (error) {
       if (revision !== orderRevision) return;
@@ -1607,9 +1710,126 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
   };
   $('copyCustomXdr').onclick = () => copyWithFallback(unsignedXdr, 'xdrCopyFallback', 'customXdrText', $('customCopyStatus'));
+  $('copyProblemJson').onclick = () => copyWithFallback(problemDetailsJson, 'problemCopyFallback', 'problemJsonText', $('customCopyStatus'));
+  $('jumpPilotBtn').onclick = () => {
+    $('tabCompare').click();
+    $('pilotTrialCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   window.addEventListener('offline', syncSimulationButton);
   window.addEventListener('online', syncSimulationButton);
   updateTamper();
+
+  const pilotStages = [...$('pilotStageList').children];
+  const pilotFeedbackIds = ['interpretation', 'balanceEffect', 'firstBlocker', 'workflowFit'];
+  let latestPilotResults = null;
+  let latestPilotElapsedMs = null;
+  let latestPilotOffline = false;
+  let latestPilotJson = '';
+
+  function readPilotFeedback() {
+    return Object.fromEntries(pilotFeedbackIds.map(k => [k, $('pilotQ_' + k).value || null]));
+  }
+  async function refreshPilotExport() {
+    if (!latestPilotResults || !$('pilotConsentResearch').checked) {
+      latestPilotJson = '';
+      $('copyPilotJsonBtn').disabled = true;
+      return;
+    }
+    const cockpit = await cockpitModule;
+    if (!cockpit?.buildBrowserPilotReport) return;
+    const confirmedExternal = $('pilotConfirmExternal').checked;
+    const report = cockpit.buildBrowserPilotReport({
+      selfTest: !confirmedExternal,
+      offline: latestPilotOffline,
+      confirmedExternal,
+      results: latestPilotResults,
+      elapsedMs: latestPilotElapsedMs,
+      feedback: readPilotFeedback(),
+      consentToQuote: $('pilotConsentQuote').checked,
+    });
+    latestPilotJson = JSON.stringify(report, null, 2);
+    $('copyPilotJsonBtn').disabled = false;
+    const compRow = report.steps[1]?.rows?.[0];
+    const ledgerLabel = compRow?.ledger ? 'Ledger #' + compRow.ledger : (latestPilotOffline ? 'Offline fixture' : 'Inconclusive');
+    const issueUrl = new URL('https://github.com/coby245/agentpay-guard/issues/new');
+    issueUrl.searchParams.set('template', 'developer-pilot-feedback.yml');
+    issueUrl.searchParams.set('title', '[Pilot Session] ' + (report.eligibleAsExternalTraction ? 'Eligible External Trial · ' : 'Browser Trial · ') + ledgerLabel);
+    issueUrl.searchParams.set('observed-scorecard', '```json\n' + latestPilotJson + '\n```');
+    $('openPilotIssueBtn').href = issueUrl.toString();
+    $('pilotStatusOut').textContent = (report.technicalChecksPassed ? '✓ 3/3 pilot checks passed (' + ledgerLabel + '). ' : 'Pilot checks finished with diagnostics. ')
+      + (report.eligibleAsExternalTraction
+        ? 'Eligible as external developer pilot session — click Copy Pilot JSON or Submit via GitHub Issue.'
+        : confirmedExternal
+          ? (latestPilotOffline ? 'Reconnect to live Testnet and answer all 4 questions for external traction eligibility.' : 'Select all 4 feedback dropdowns above to mark report complete.')
+          : 'Internal self-test mode (check "external human developer" if you are outside the project team).');
+  }
+  for (const id of ['pilotConsentResearch', 'pilotConfirmExternal', 'pilotConsentQuote', ...pilotFeedbackIds.map(k => 'pilotQ_' + k)]) {
+    $(id).addEventListener('change', refreshPilotExport);
+  }
+  $('runBrowserPilotBtn').onclick = async () => {
+    if (!$('pilotConsentResearch').checked) {
+      $('pilotStatusOut').textContent = 'Check "Allow private research analysis of this report" first to begin the 60-second pilot.';
+      $('pilotConsentResearch').focus();
+      return;
+    }
+    const btn = $('runBrowserPilotBtn');
+    btn.disabled = true;
+    $('pilotCopyFallback').hidden = true;
+    $('pilotCopyStatus').textContent = '';
+    pilotStages.forEach(s => setStage(s, 'running', 'Running…'));
+    $('pilotStatusOut').textContent = 'Running 3 pilot checks…';
+    const started = performance.now();
+    try {
+      const [cockpit, compMod] = await Promise.all([cockpitModule, comparisonModule]);
+      if (!cockpit?.runBrowserPilotChecks) throw new Error('Pilot module unavailable.');
+      const offline = !navigator.onLine;
+      const results = await cockpit.runBrowserPilotChecks({
+        offline,
+        sdk,
+        runComparison: compMod?.runComparison,
+        comparisonStatus: compMod?.comparisonStatus,
+      });
+      latestPilotResults = results;
+      latestPilotElapsedMs = performance.now() - started;
+      latestPilotOffline = offline;
+      results.forEach((step, idx) => {
+        const ok = step.exitCode === 0;
+        const msg = idx === 1 && step.rows?.[0]?.ledger
+          ? (ok ? 'MATCH · #' + step.rows[0].ledger : step.status || 'Failed')
+          : (ok ? 'PASS · ' + Math.round(step.elapsedMs) + 'ms' : (step.diagnostic || 'Failed'));
+        setStage(pilotStages[idx], ok ? 'pass' : 'fail', msg);
+      });
+      await refreshPilotExport();
+    } catch (err) {
+      pilotStages.forEach(s => setStage(s, 'fail', 'Interrupted'));
+      $('pilotStatusOut').textContent = 'Pilot check error · ' + (err.message || String(err));
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  $('copyPilotJsonBtn').onclick = () => copyWithFallback(latestPilotJson, 'pilotCopyFallback', 'pilotJsonText', $('pilotCopyStatus'));
+
+  $('probeMainnetBtn').onclick = async () => {
+    if (!navigator.onLine) {
+      $('mainnetProbeResult').textContent = 'Offline · reconnect to query Stellar Public Mainnet RPC.';
+      return;
+    }
+    const btn = $('probeMainnetBtn');
+    btn.disabled = true;
+    $('mainnetProbeResult').textContent = 'Querying Stellar Mainnet Soroban RPC…';
+    try {
+      const cockpit = await cockpitModule;
+      if (!cockpit?.probeBrowserMainnetProtocol30) throw new Error('Mainnet probe helper unavailable.');
+      const probe = await cockpit.probeBrowserMainnetProtocol30(sdk);
+      $('mainnetProbeResult').textContent = '✓ Mainnet Protocol ' + probe.protocolVersion + ' Verified · Ledger #' + probe.latestLedger
+        + ' · ' + probe.sacEntriesVerified + '/2 Mainnet SAC Footprints Live (XLM + Circle USDC) via ' + new URL(probe.rpcUrl).host
+        + ' · Vault micro-proof: awaiting disposable burner funding.';
+    } catch (err) {
+      $('mainnetProbeResult').textContent = 'Mainnet RPC probe unavailable · ' + (err.message || String(err));
+    } finally {
+      btn.disabled = false;
+    }
+  };
 
   $('runMcpDemo').onclick = async () => {
     const button = $('runMcpDemo');

@@ -349,3 +349,343 @@ export async function buildCandidateSimulationTx(sdk, server, candidate = {}, fi
   }).addOperation(operation).setTimeout(60).build();
   return { tx, xdr: tx.toXDR(), hash, amountStroops, expiryLedger };
 }
+
+export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
+export const PROBLEM_BASE_URI = 'https://coby245.github.io/agentpay-guard/problems/';
+
+const PROBLEM_BY_CODE = Object.freeze({
+  InvalidQuoteAmount: ['invalid-quote-amount', 'Invalid HTTP 402 quote amount', 400, null],
+  QuoteNetworkMismatch: ['quote-network-mismatch', 'Quoted network differs from buyer mandate', 402, null],
+  QuoteAssetMismatch: ['quote-asset-mismatch', 'Quoted token asset differs from buyer mandate', 402, null],
+  QuotePayeeMismatch: ['quote-payee-mismatch', 'Quoted payee differs from buyer mandate', 402, null],
+  QuoteAmountExceeded: ['quote-amount-exceeded', 'Quoted amount exceeds buyer-approved price ceiling', 402, null],
+  MerchantNotAllowed: ['merchant-not-allowed', 'Payee is outside the Soroban vault merchant allowlist', 402, 5],
+  MandateMismatch: ['mandate-mismatch', 'Canonical v2 purchase commitment differs from buyer mandate', 402, 16],
+  MandateExceeded: ['mandate-exceeded', 'Purchase exceeds remaining Soroban mandate allowance', 402, 18],
+});
+
+export function formatOrderProblemDetails(evaluation, options = {}) {
+  if (!evaluation || !evaluation.layer1Sdk || !evaluation.layer2Soroban) {
+    throw new TypeError('Expected an evaluateCandidateOrder result');
+  }
+  const l1Ok = evaluation.layer1Sdk.allowed === true;
+  const l2Ok = evaluation.layer2Soroban.expectedAllowed === true;
+  if (l1Ok && l2Ok) return null;
+
+  const code = !l1Ok ? evaluation.layer1Sdk.code : evaluation.layer2Soroban.expectedCode;
+  const [slug, title, status] = PROBLEM_BY_CODE[code] ?? ['payment-rejected', 'Autonomous purchase rejected before settlement', 402];
+  const l2Entry = PROBLEM_BY_CODE[evaluation.layer2Soroban.expectedCode];
+  const sorobanErrorCode = !l2Ok && l2Entry ? l2Entry[3] : null;
+  const violatedFields = Array.isArray(evaluation.diffs)
+    ? evaluation.diffs
+      .filter((d) => d.changed)
+      .map(({ field, approved, candidate }) => ({ field, approved, candidate }))
+    : [];
+
+  return {
+    type: `${PROBLEM_BASE_URI}${slug}`,
+    title,
+    status,
+    detail: !l1Ok ? evaluation.layer1Sdk.detail : evaluation.layer2Soroban.detail,
+    code,
+    enforcementLayer: !l1Ok ? 'layer1_sdk_presign' : 'layer2_soroban_check_auth',
+    sorobanErrorCode,
+    signedStroops: '0',
+    agentSignerBalanceStroops: '0',
+    approvedCommitment: options.approvedCommitment ?? APPROVED_COMMITMENT_HASH,
+    ...(typeof evaluation.hash === 'string' && evaluation.hash ? { candidateCommitment: evaluation.hash } : {}),
+    violatedFields,
+  };
+}
+
+export const PILOT_FEEDBACK_QUESTIONS = Object.freeze([
+  Object.freeze({
+    key: 'interpretation',
+    question: '1. Which statement best explains the three 1.5 XLM cases?',
+    choices: Object.freeze([
+      ['request_details', 'Buyer approves specific request details (SKU/query) at the given price'],
+      ['price_only', 'Buyer approves any request at the given price'],
+      ['unsure', 'I am unsure'],
+    ]),
+  }),
+  Object.freeze({
+    key: 'balanceEffect',
+    question: '2. What did the unsigned comparison do to the vault balance?',
+    choices: Object.freeze([
+      ['no_change', 'It stayed the same (unsigned simulation)'],
+      ['changed', 'It changed'],
+      ['unsure', 'I am unsure'],
+    ]),
+  }),
+  Object.freeze({
+    key: 'firstBlocker',
+    question: '3. Where did you first need help or encounter a blocker?',
+    choices: Object.freeze([
+      ['none', 'No blocker'],
+      ['setup', 'Setup / opening page'],
+      ['request_check', 'Step 1 · Commitment check'],
+      ['comparison', 'Step 2 · Live Testnet comparison'],
+      ['merchant_isolation', 'Step 3 · Merchant isolation'],
+      ['other', 'Other'],
+    ]),
+  }),
+  Object.freeze({
+    key: 'workflowFit',
+    question: '4. Where would you place buyer mandate approval in your agent workflow?',
+    choices: Object.freeze([
+      ['before_request', 'Before the agent requests a paid HTTP 402 / MCP resource'],
+      ['before_payment', 'After 402 quote arrives, right before payment'],
+      ['no_current_workflow', 'I have no current paid-agent workflow'],
+      ['unsure', 'I am unsure'],
+    ]),
+  }),
+]);
+
+const PILOT_DIAGNOSTICS = [
+  'timeout', 'fixture_expired', 'restoration_required', 'rpc_error',
+  'unexpected_result', 'flagship_fixture_unavailable', 'invalid_recorded_fixture',
+  'request_check_failed', 'merchant_check_failed', 'check_failed',
+];
+const PILOT_STATUSES = ['MATCH', 'SPLIT_LEDGER', 'INCONCLUSIVE', 'UNEXPECTED'];
+const RECORDED_LEDGER = 6282076;
+
+function mapRpcDiagnostic(detail) {
+  if (typeof detail !== 'string' || !detail) return null;
+  if (/timed?\s*out|ETIMEDOUT|timeout/i.test(detail)) return 'timeout';
+  if (/expired/i.test(detail)) return 'fixture_expired';
+  if (/restoration/i.test(detail)) return 'restoration_required';
+  if (/^Expected /i.test(detail)) return 'unexpected_result';
+  return 'rpc_error';
+}
+
+export async function runBrowserPilotChecks({
+  offline = false,
+  sdk = null,
+  runComparison = null,
+  comparisonStatus = null,
+} = {}) {
+  const results = [];
+  const now = () => globalThis.performance?.now?.() ?? Date.now();
+
+  // Step 1: request_check (approved vs changed SKU)
+  const t1 = now();
+  try {
+    const [approvedHash, changedSkuHash] = await Promise.all([
+      computeCanonicalCommitmentV2(APPROVED_DESCRIPTOR),
+      computeCanonicalCommitmentV2({ ...APPROVED_DESCRIPTOR, sku: 'premium-market-signal-pro' }),
+    ]);
+    const ok = approvedHash === APPROVED_COMMITMENT_HASH && changedSkuHash !== APPROVED_COMMITMENT_HASH;
+    results.push({
+      id: 'request_check',
+      elapsedMs: now() - t1,
+      exitCode: ok ? 0 : 1,
+      commandExitCodes: { approved: approvedHash === APPROVED_COMMITMENT_HASH ? 0 : 1, changedSku: changedSkuHash !== APPROVED_COMMITMENT_HASH ? 1 : 0 },
+      diagnostic: ok ? null : 'request_check_failed',
+    });
+  } catch {
+    results.push({
+      id: 'request_check',
+      elapsedMs: now() - t1,
+      exitCode: 1,
+      commandExitCodes: { approved: null, changedSku: null },
+      diagnostic: 'request_check_failed',
+    });
+  }
+
+  // Step 2: comparison (3 x 1.5 XLM live Testnet or recorded offline fixture)
+  const t2 = now();
+  if (offline) {
+    const [h0, h1, h2] = await Promise.all([
+      computeCanonicalCommitmentV2(APPROVED_DESCRIPTOR),
+      computeCanonicalCommitmentV2({ ...APPROVED_DESCRIPTOR, query: 'tier=pro' }),
+      computeCanonicalCommitmentV2({ ...APPROVED_DESCRIPTOR, sku: 'premium-market-signal-pro' }),
+    ]);
+    const ok = h0 === APPROVED_COMMITMENT_HASH && h1 !== h0 && h2 !== h0 && h1 !== h2;
+    results.push({
+      id: 'comparison',
+      elapsedMs: now() - t2,
+      exitCode: ok ? 0 : 1,
+      status: ok ? 'MATCH' : 'INCONCLUSIVE',
+      diagnostic: ok ? null : 'invalid_recorded_fixture',
+      rows: [
+        { name: 'approved', verdict: ok ? 'ACCEPT' : 'INCONCLUSIVE', ledger: ok ? RECORDED_LEDGER : null, diagnostic: null },
+        { name: 'query', verdict: ok ? 'MandateMismatch (#16)' : 'INCONCLUSIVE', ledger: ok ? RECORDED_LEDGER : null, diagnostic: null },
+        { name: 'sku', verdict: ok ? 'MandateMismatch (#16)' : 'INCONCLUSIVE', ledger: ok ? RECORDED_LEDGER : null, diagnostic: null },
+      ],
+    });
+  } else if (typeof runComparison === 'function' && sdk) {
+    try {
+      const rows = await runComparison(sdk);
+      const status = typeof comparisonStatus === 'function' ? comparisonStatus(rows) : 'INCONCLUSIVE';
+      const names = ['approved', 'query', 'sku'];
+      results.push({
+        id: 'comparison',
+        elapsedMs: now() - t2,
+        exitCode: status === 'MATCH' ? 0 : status === 'SPLIT_LEDGER' ? 2 : 1,
+        status,
+        diagnostic: status === 'MATCH' ? null : (mapRpcDiagnostic(rows?.find((r) => r?.detail)?.detail) ?? null),
+        rows: names.map((name, idx) => ({
+          name,
+          verdict: rows?.[idx]?.verdict ?? 'INCONCLUSIVE',
+          ledger: rows?.[idx]?.ledger ?? null,
+          diagnostic: mapRpcDiagnostic(rows?.[idx]?.detail),
+        })),
+      });
+    } catch (err) {
+      results.push({
+        id: 'comparison',
+        elapsedMs: now() - t2,
+        exitCode: 1,
+        status: 'INCONCLUSIVE',
+        diagnostic: mapRpcDiagnostic(err?.message) ?? 'rpc_error',
+        rows: ['approved', 'query', 'sku'].map((name) => ({ name, verdict: 'INCONCLUSIVE', ledger: null, diagnostic: 'rpc_error' })),
+      });
+    }
+  } else {
+    results.push({
+      id: 'comparison',
+      elapsedMs: now() - t2,
+      exitCode: 1,
+      status: 'INCONCLUSIVE',
+      diagnostic: 'flagship_fixture_unavailable',
+      rows: ['approved', 'query', 'sku'].map((name) => ({ name, verdict: 'INCONCLUSIVE', ledger: null, diagnostic: null })),
+    });
+  }
+
+  // Step 3: merchant_isolation
+  const t3 = now();
+  try {
+    const [baseHash, m2Hash] = await Promise.all([
+      computeCanonicalCommitmentV2(APPROVED_DESCRIPTOR),
+      computeCanonicalCommitmentV2({ ...APPROVED_DESCRIPTOR, merchant: flagship.merchant2 }),
+    ]);
+    const ok = baseHash === APPROVED_COMMITMENT_HASH && m2Hash !== APPROVED_COMMITMENT_HASH;
+    results.push({
+      id: 'merchant_isolation',
+      elapsedMs: now() - t3,
+      exitCode: ok ? 0 : 1,
+      diagnostic: ok ? null : 'merchant_check_failed',
+    });
+  } catch {
+    results.push({
+      id: 'merchant_isolation',
+      elapsedMs: now() - t3,
+      exitCode: 1,
+      diagnostic: 'merchant_check_failed',
+    });
+  }
+
+  return results;
+}
+
+const allowChoice = (val, list) => list.includes(val) ? val : null;
+const cleanExit = (val) => Number.isInteger(val) && val >= 0 && val <= 255 ? val : null;
+const cleanMs = (val) => Number.isFinite(val) && val >= 0 ? Math.round(val * 100) / 100 : null;
+
+export function buildBrowserPilotReport({
+  selfTest = false,
+  offline = false,
+  confirmedExternal = false,
+  results = [],
+  elapsedMs = null,
+  feedback = {},
+  consentToQuote = false,
+} = {}) {
+  const stepIds = ['request_check', 'comparison', 'merchant_isolation'];
+  const safeSteps = stepIds.map((id) => {
+    const r = results.find((item) => item.id === id);
+    const step = {
+      id,
+      elapsedMs: cleanMs(r?.elapsedMs),
+      exitCode: cleanExit(r?.exitCode),
+      diagnostic: allowChoice(r?.diagnostic, PILOT_DIAGNOSTICS),
+    };
+    if (id === 'request_check') {
+      step.commandExitCodes = {
+        approved: cleanExit(r?.commandExitCodes?.approved),
+        changedSku: cleanExit(r?.commandExitCodes?.changedSku),
+      };
+    }
+    if (id === 'comparison') {
+      step.source = offline ? 'recorded_fixture' : 'live_testnet';
+      step.status = allowChoice(r?.status, PILOT_STATUSES);
+      step.rows = ['approved', 'query', 'sku'].map((name) => {
+        const row = r?.rows?.find((entry) => entry.name === name);
+        return {
+          name,
+          verdict: allowChoice(row?.verdict, ['ACCEPT', 'MandateMismatch (#16)', 'INCONCLUSIVE']),
+          ledger: Number.isSafeInteger(row?.ledger) && row.ledger > 0 ? row.ledger : null,
+          diagnostic: allowChoice(row?.diagnostic, PILOT_DIAGNOSTICS),
+        };
+      });
+    }
+    return step;
+  });
+
+  const safeFeedback = selfTest ? null : Object.fromEntries(
+    PILOT_FEEDBACK_QUESTIONS.map(({ key, choices }) => [
+      key,
+      allowChoice(feedback?.[key], choices.map(([v]) => v)),
+    ]),
+  );
+  const technicalChecksPassed = safeSteps.every((s) => s.exitCode === 0);
+  const liveMatch = !offline
+    && safeSteps[1].status === 'MATCH'
+    && safeSteps[1].rows[0].verdict === 'ACCEPT'
+    && safeSteps[1].rows[1].verdict === 'MandateMismatch (#16)'
+    && safeSteps[1].rows[2].verdict === 'MandateMismatch (#16)'
+    && safeSteps[1].rows.every((r) => r.ledger !== null);
+
+  return {
+    schema: 'agentpay-guard/pilot-session@1',
+    version: '6.6',
+    surface: 'browser_live',
+    participantType: selfTest ? 'internal_self_test' : 'external_developer_self_reported',
+    eligibleAsExternalTraction: !selfTest && confirmedExternal === true && technicalChecksPassed
+      && liveMatch && Object.values(safeFeedback).every((v) => v !== null),
+    elapsedMs: cleanMs(elapsedMs),
+    technicalChecksPassed,
+    steps: safeSteps,
+    feedback: safeFeedback,
+    consentToQuote: !selfTest && consentToQuote === true,
+  };
+}
+
+export const MAINNET_PROBE_CONFIG = Object.freeze({
+  rpcUrls: Object.freeze(['https://mainnet.sorobanrpc.com', 'https://rpc.lightsail.network']),
+  nativeXlmSac: 'CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA',
+  circleUsdcSac: 'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75',
+  wasmSha256: '11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba',
+  wasmBytes: 28638,
+});
+
+export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE_CONFIG.rpcUrls) {
+  if (!sdk?.rpc?.Server || !sdk?.Contract) throw new TypeError('Stellar SDK unavailable');
+  const errors = [];
+  for (const url of rpcUrls) {
+    try {
+      const server = new sdk.rpc.Server(url);
+      const latest = await server.getLatestLedger();
+      if (!Number.isSafeInteger(latest?.sequence) || latest.sequence <= 0) {
+        throw new Error('Invalid Mainnet ledger sequence');
+      }
+      const xlmKey = new sdk.Contract(MAINNET_PROBE_CONFIG.nativeXlmSac).getFootprint();
+      const usdcKey = new sdk.Contract(MAINNET_PROBE_CONFIG.circleUsdcSac).getFootprint();
+      const entries = await server.getLedgerEntries(xlmKey, usdcKey);
+      const count = entries?.entries?.length ?? 0;
+      if (count !== 2) throw new Error(`Expected 2 Mainnet SAC ledger entries, received ${count}`);
+      return {
+        ok: latest.protocolVersion === 30,
+        rpcUrl: url,
+        protocolVersion: latest.protocolVersion ?? null,
+        latestLedger: latest.sequence,
+        sacEntriesVerified: count,
+        nativeXlmSac: MAINNET_PROBE_CONFIG.nativeXlmSac,
+        circleUsdcSac: MAINNET_PROBE_CONFIG.circleUsdcSac,
+      };
+    } catch (err) {
+      errors.push(`${url}: ${err?.message || err}`);
+    }
+  }
+  throw new Error(errors.join(' | '));
+}

@@ -26,8 +26,10 @@
     "simulate:chaos": "node scripts/simulate-chaos.mjs",
     "verify:evidence": "node scripts/verify-onchain-evidence.mjs",
     "pilot:session": "node scripts/pilot-session.mjs",
+    "pilot:verify": "node scripts/verify-pilot-reports.mjs",
     "mcp": "node mcp/server.mjs",
     "mainnet:init": "node scripts/mainnet-micro-proof.mjs --init",
+    "mainnet:check": "node scripts/verify-mainnet-readiness.mjs",
     "mainnet:proof": "node scripts/mainnet-micro-proof.mjs --run",
     "mainnet:sweep": "node scripts/mainnet-micro-proof.mjs --sweep"
   },

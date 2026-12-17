@@ -605,16 +605,26 @@ async function main(argv = process.argv.slice(2)) {
     const status = await getHorizonAccountStatus(info.owner.publicKey()).catch(() => ({
       exists: false, xlmBalance: 'unknown (offline)',
     }));
+    const ownerPub = info.owner.publicKey();
     console.log(JSON.stringify({
       ok: true,
       mode: 'init',
       createdNewKeys: info.createdNew,
       envFile: '.env.mainnet (gitignored, mode 0600)',
-      burnerOwnerAddress: info.owner.publicKey(),
+      burnerOwnerAddress: ownerPub,
       zeroBalanceAgentAddress: info.agent.publicKey(),
+      accountActivatedOnMainnet: Boolean(status.exists),
       currentMainnetBalanceXLM: status.xlmBalance,
       recommendedDepositXLM: '5',
       memoRequiredToFundBurner: false,
+      sep0007PayUri: `web+stellar:pay?destination=${ownerPub}&amount=5`,
+      horizonAccountUrl: `${MAINNET_HORIZON_URL}/accounts/${ownerPub}`,
+      fundingTroubleshooting: [
+        '1. Send ~5 XLM to burnerOwnerAddress (starts with G...), NOT to a C... contract vault address (exchanges cannot withdraw directly to C... contracts).',
+        '2. Choose network: Stellar Lumens (XLM) — NOT BSC/BEP20 or EVM chains.',
+        '3. Leave Memo EMPTY (check "No Memo" if withdrawing from Binance/OKX/Bybit).',
+        '4. Because this is a fresh 0-XLM G... address, send at least 2-5 XLM in one transfer so the sender activates the Stellar base reserve.',
+      ],
       nextCommand: 'APG_CONFIRM_MAINNET=YES_SPEND_REAL_XLM npm run mainnet:proof',
     }, null, 2));
     return;
