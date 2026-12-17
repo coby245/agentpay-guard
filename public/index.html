@@ -95,6 +95,8 @@ input,select {border:1px solid var(--control);border-radius:8px;padding:7px 10px
 .wallet-results ul,.proofs {list-style:none;padding:0;margin-bottom:0}
 .wallet-results li,.proofs li {padding:2px 0;border-bottom:1px solid var(--line)}
 .proofs a,.wallet-results a,.mcp-steps a,#flagshipLink,#legacy .rail a {display:inline-flex;align-items:center;min-height:44px;padding-block:6px}
+.btn-link {display:inline-flex;align-items:center;min-height:44px;padding:6px 12px;border:1px solid var(--control);border-radius:8px;background:var(--surface);color:var(--ink);font-weight:700;text-decoration:none}
+.btn-link:hover {filter:brightness(1.06)}
 summary {display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700}
 summary::before {content:"+";color:var(--accent);font:700 17px var(--mono)}
 details[open]>summary::before {content:"−"}
@@ -210,6 +212,7 @@ footer {padding-block:18px 0;color:var(--muted);font-size:13px}
     <div class="actions">
       <output id="judgeScore" aria-live="polite">Ready · 19 Testnet checks and 12 local Chaos checks</output>
       <button id="copyJudgeReport" class="ghost" type="button" disabled>Copy Judge Scorecard</button>
+      <a id="pilotFeedbackLink" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">Submit 60s Pilot Feedback ↗</a>
     </div>
     <p id="judgeDetail" class="sub" role="status" hidden><span id="judgeDetailText"></span> <span id="judgeCopyStatus"></span></p>
     <div id="judgeCopyFallback" class="copy-fallback" hidden>
@@ -1355,6 +1358,11 @@ window.addEventListener('online', loadLegacyIfOpen);
       if (report) {
         judgeReport = report.markdown;
         $('copyJudgeReport').disabled = false;
+        const fbUrl = new URL('https://github.com/coby245/agentpay-guard/issues/new');
+        fbUrl.searchParams.set('template', 'developer-pilot-feedback.yml');
+        fbUrl.searchParams.set('title', '[Pilot Feedback] ' + report.headline);
+        fbUrl.searchParams.set('observed-scorecard', report.markdown);
+        $('pilotFeedbackLink').href = fbUrl.toString();
       }
     } catch (error) {
       $('judgeScore').textContent = 'Verification interrupted · ' + (error.message || String(error));

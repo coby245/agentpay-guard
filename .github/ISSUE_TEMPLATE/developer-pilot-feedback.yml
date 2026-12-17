@@ -1,0 +1,90 @@
+name: "Developer Pilot Feedback (60-Second Trial)"
+description: "External developer trial report & workflow feedback for AgentPay Guard v6.6"
+title: "[Pilot Feedback] External Developer Trial — "
+labels: ["pilot-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing **AgentPay Guard v6.6**!
+        - **Fastest 60s Browser Trial (Zero Wallet):** https://coby245.github.io/agentpay-guard/
+          1. Click **Run Full 31-Check Judge Verification**.
+          2. In **Tamper Playground**, keep `1.5 XLM` and change URL query to `?tier=pro`, then click **Simulate Order on Stellar Testnet**.
+          3. Click **Copy Judge Scorecard** and paste it below.
+        - *(Optional CLI route)*: `npm run setup:all && npm run pilot:session -- --output pilot-session-result.json`
+
+  - type: checkboxes
+    id: external-attestation
+    attributes:
+      label: "1. External Developer Self-Attestation"
+      description: "To keep pilot reporting strictly honest, internal team runs are excluded from external developer counts."
+      options:
+        - label: "I confirm I am an external human developer (not part of the AgentPay Guard team) and ran the checks myself."
+          required: true
+
+  - type: dropdown
+    id: route-tested
+    attributes:
+      label: "2. Which trial path did you run?"
+      options:
+        - "GitHub Pages Web App (1-Click 31-Check Cockpit + Tamper Playground)"
+        - "Browser Test Wallet (Live 4-Step Testnet Auto-Pilot Sandbox)"
+        - "Standalone 1-File HTML (Offline / Local)"
+        - "CLI (npm run pilot:session or npm run judge)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: observed-scorecard
+    attributes:
+      label: "3. Observed Scorecard / Ledger Number"
+      description: "Paste the output from 'Copy Judge Scorecard' (or the ledger # and verdicts you observed for Approved vs ?tier=pro at 1.5 XLM)."
+      placeholder: "31 / 31 Verified · Ledger #6288..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: verdict-clarity
+    attributes:
+      label: "4. When price stayed 1.5 XLM and only ?tier=pro changed, was the difference between Layer 1 (SDK Pre-Sign) and Layer 2 (Soroban #16) clear?"
+      options:
+        - "5 — Immediately clear without explanation"
+        - "4 — Clear after looking at the diff/hash table"
+        - "3 — Somewhat clear, needed a second read"
+        - "2 — Confusing (explain below)"
+        - "1 — Did not work / hit an RPC or UI error (explain below)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: workflow-fit
+    attributes:
+      label: "5. Would you use a vault-backed purchase mandate for an AI agent calling paid MCP / HTTP 402 APIs?"
+      options:
+        - "Yes — fits an active or planned agent/MCP workflow"
+        - "Maybe — useful concept, but needs a feature listed below"
+        - "No — my agents do not make paid API/on-chain calls"
+        - "No — too much setup/friction for my use case"
+    validations:
+      required: true
+
+  - type: textarea
+    id: friction-and-critique
+    attributes:
+      label: "6. Honest Critique: First Blocker, Confusion, or Missing Feature"
+      description: "What was the very first point where you hesitated, hit an error, or wished something worked differently? Candid negative feedback is especially helpful."
+      placeholder: "e.g., Where buyer approval would sit in my MCP client, UI wording that confused me, or a missing asset/chain guardrail..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: quote-consent
+    attributes:
+      label: "7. Permission to Cite Feedback"
+      description: "May we cite this GitHub issue / excerpt in our hackathon documentation (docs/pilot.md)? You may revoke permission at any time by commenting on or closing this issue."
+      options:
+        - "Yes — you may cite my feedback and link this public GitHub issue"
+        - "Anonymized only — you may summarize my technical feedback without my handle"
+        - "Private QA only — do not quote in documentation"
+    validations:
+      required: true
