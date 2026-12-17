@@ -154,10 +154,21 @@ function parseStroops(value) {
 }
 
 export const MCP_SCENARIOS = Object.freeze([
-  Object.freeze({ id: 'happy-path', label: 'Happy Path · HTTP 402 → 200' }),
+  Object.freeze({ id: 'happy-path', label: 'Happy Path · HTTP 402 → 200 (x402)' }),
+  Object.freeze({ id: 'mpp-sponsored-charge', label: 'MPP Charge · WWW-Authenticate: Payment → 200' }),
   Object.freeze({ id: 'http-503-recovery', label: 'HTTP 503 Drop · Receipt Recovery' }),
   Object.freeze({ id: 'asset-bait-blocked', label: '402 Bait-and-Switch · Pre-Sign Block' }),
 ]);
+
+const mppEvidence = Object.freeze({
+  contractId: 'CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK',
+  mandateId: '3fd31f551f50b88e13206bac31b36b9677c15cef45231f0ffe0a75fe4e2e79b5',
+  mandateTx: '0398d0b05c367a55f6aa5d5e8ca65d70d524fdb7abeff36dc2c6cf541fae8ea6',
+  recordedOnChainPurposeHash: '3b3ec26d919d461bfbae792fe675a9f7178fd8d9f5642c15a4f3834f180e43d5',
+  invoiceId: '515bdf17d6de7fd0b812ca99a2159cb3e1c0f9463500b57ffebe42ba49f516ce',
+  txHash: '080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6',
+  zeroAgent: 'GD6AJV5AJTEAO522YCUGNYKB7NG2EQZLF6BMY7JRV73E3J2RCVIK74G4',
+});
 
 const usdcEvidence = Object.freeze({
   contractId: 'CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5',
@@ -173,39 +184,52 @@ export function runMcpWalkthrough(scenarioId = 'happy-path') {
   if (!MCP_SCENARIOS.some(({ id }) => id === scenarioId)) throw new RangeError('Unknown MCP walkthrough scenario');
   const blocked = scenarioId === 'asset-bait-blocked';
   const recovering = scenarioId === 'http-503-recovery';
-  const evidence = blocked ? flagship : usdcEvidence;
+  const isMpp = scenarioId === 'mpp-sponsored-charge';
+  const evidence = blocked ? flagship : isMpp ? mppEvidence : usdcEvidence;
   const { contractId, mandateId, mandateTx } = evidence;
-  const url = APPROVED_DESCRIPTOR.origin + APPROVED_DESCRIPTOR.path;
-  const maxAmount = blocked ? 3 : 0.01;
+  const url = APPROVED_DESCRIPTOR.origin + (isMpp ? '/mpp/signal' : APPROVED_DESCRIPTOR.path);
+  const maxAmount = blocked || isMpp ? 3 : 0.01;
   // The XLM descriptor is recorded. The USDC preview uses illustrative purchase parameters.
-  const commitment = blocked ? { ...APPROVED_DESCRIPTOR } : {
+  const commitment = blocked ? { ...APPROVED_DESCRIPTOR } : isMpp ? {
+    ...APPROVED_DESCRIPTOR, path: '/mpp/signal', sku: 'mpp-dual-protocol-signal',
+  } : {
     ...APPROVED_DESCRIPTOR, asset: usdcSac, amountBoundStroops: '100000',
   };
   const purchase = { url, contractId, mandateId, maxAmount, commitment };
-  const receipt = blocked ? {} : { invoiceId: evidence.invoiceId, txHash: evidence.txHash };
+  const receipt = blocked ? {} : {
+    invoiceId: evidence.invoiceId,
+    txHash: evidence.txHash,
+    ...(isMpp ? { protocol: 'mpp', sourceDid: `did:pkh:stellar:testnet:${contractId}` } : {}),
+  };
   const rows = [
     ['catalog_list', 'Agent', 'MCP 5-Tool Server', 'ok', 'Discover a service',
       'List the available service and the quote asset expected by the buyer.',
-      {}, { services: [{ sku: commitment.sku, asset: commitment.asset, url }] }, null],
+      {}, { services: [{ sku: commitment.sku, asset: commitment.asset, url, ...(isMpp ? { protocol: 'mpp' } : {}) }] }, null],
     ['mandate_status', 'MCP 5-Tool Server', 'Soroban Vault', 'ok', 'Read the buyer mandate',
       blocked
         ? 'Inspect mandate state without signing. The linked transaction registered the v2 reference mandate.'
-        : 'Inspect mandate state without signing. The linked transaction registered the historical v1 USDC mandate; step 3 previews an illustrative v2 descriptor.',
+        : isMpp
+          ? 'Inspect the v2 buyer mandate registered on the MPP Testnet Vault (0-XLM agent signer).'
+          : 'Inspect mandate state without signing. The linked transaction registered the historical v1 USDC mandate; step 3 previews an illustrative v2 descriptor.',
       { contractId, mandateId }, blocked
         ? { contractId, mandateId, mode: 'preview', recordedOnChainPurposeHash: APPROVED_COMMITMENT_HASH }
-        : {
-          contractId, mandateId, mode: 'preview',
-          recordedOnChainPurposeHash: usdcEvidence.recordedOnChainPurposeHash,
-          commitmentPreviewNote: 'Illustrative v2 descriptor for walkthrough; historical on-chain USDC mandate used v1 purpose_hash.',
-        }, mandateTx],
+        : isMpp
+          ? { contractId, mandateId, mode: 'recorded_v2', recordedOnChainPurposeHash: mppEvidence.recordedOnChainPurposeHash, zeroBalanceAgent: mppEvidence.zeroAgent }
+          : {
+            contractId, mandateId, mode: 'preview',
+            recordedOnChainPurposeHash: usdcEvidence.recordedOnChainPurposeHash,
+            commitmentPreviewNote: 'Illustrative v2 descriptor for walkthrough; historical on-chain USDC mandate used v1 purpose_hash.',
+          }, mandateTx],
     ['check_purchase', 'Agent', 'MCP 5-Tool Server', 'ok', 'Check the planned purchase',
       'Compare the planned purchase to the mandate and budget before contacting the merchant.',
-      { ...purchase, quotedAmount: blocked ? '1.5' : '0.01' }, { allowed: true, paymentAttempted: false }, null],
+      { ...purchase, quotedAmount: blocked || isMpp ? '1.5' : '0.01' }, { allowed: true, paymentAttempted: false }, null],
     ['guarded_fetch', 'MCP 5-Tool Server', 'HTTP 402 Merchant',
-      blocked ? 'blocked' : recovering ? 'recovered' : 'ok', 'Handle the HTTP 402 quote',
+      blocked ? 'blocked' : recovering ? 'recovered' : 'ok', isMpp ? 'Settle MPP WWW-Authenticate: Payment' : 'Handle the HTTP 402 quote',
       blocked ? 'Reject the unexpected USDC quote before signing.' : recovering
         ? 'Model a simulated HTTP 503 after settlement and retain the original receipt. The link shows historical settlement.'
-        : 'Replay the recorded HTTP 402 → 200 flow with the hosted facilitator and the funded USDC vault.',
+        : isMpp
+          ? 'Parse WWW-Authenticate: Payment, authorize ALL_ZEROS sponsored SEP-41 transfer from the Soroban Vault with the 0-XLM agent key, send Authorization: Payment, and verify Payment-Receipt.'
+          : 'Replay the recorded HTTP 402 → 200 flow with the hosted facilitator and the funded USDC vault.',
       { ...purchase, purpose: commitment.sku }, blocked
         ? { status: 402, code: 'QuoteAssetMismatch', quoteAsset: usdcSac, signedStroops: '0' }
         : { initialStatus: 402, status: recovering ? 503 : 200, ...receipt }, receipt.txHash ?? null],
@@ -688,4 +712,88 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
     }
   }
   throw new Error(errors.join(' | '));
+}
+
+export const VARIAL_SDK_VERSION = '7.0.0';
+
+/**
+ * Spec-compliant `@stellar/varial-sdk` v7.0.0 / Freighter v6.0+ browser extension bridge.
+ * Uses the exact `FREIGHTER_EXTERNAL_MSG_REQUEST` / `FREIGHTER_EXTERNAL_MSG_RESPONSE`
+ * `window.postMessage` protocol (`messagedId` correlation) or injected `window.freighterApi`.
+ */
+export function createVarialBridge(win = globalThis.window, timeoutMs = 2000) {
+  if (!win || typeof win.postMessage !== 'function' || typeof win.addEventListener !== 'function') {
+    return {
+      isConnected: async () => ({ isConnected: false, error: { code: -1, message: 'Browser window unavailable' } }),
+      requestAccess: async () => ({ address: '', error: { code: -1, message: 'Browser window unavailable' } }),
+      getNetworkDetails: async () => ({ network: '', networkPassphrase: '', error: { code: -1, message: 'Browser window unavailable' } }),
+      signTransaction: async () => ({ signedTxXdr: '', signerAddress: '', error: { code: -1, message: 'Browser window unavailable' } }),
+    };
+  }
+  if (win.freighterApi && typeof win.freighterApi.isConnected === 'function') {
+    return win.freighterApi;
+  }
+
+  const targetOrigin = win.location?.origin && win.location.origin !== 'null' ? win.location.origin : '*';
+  const postToExtension = (payload, waitMs = 0) => new Promise((resolve) => {
+    const messageId = Date.now() + Math.random();
+    let timer = 0;
+    const onMessage = (event) => {
+      const data = event?.data;
+      if (event.source !== win || data?.source !== 'FREIGHTER_EXTERNAL_MSG_RESPONSE') return;
+      if (data.messagedId !== messageId && data.messageId !== messageId) return;
+      win.removeEventListener('message', onMessage, false);
+      if (timer) clearTimeout(timer);
+      resolve(data);
+    };
+    win.addEventListener('message', onMessage, false);
+    if (waitMs > 0) {
+      timer = setTimeout(() => {
+        win.removeEventListener('message', onMessage, false);
+        resolve({ isConnected: false, publicKey: '', timedOut: true });
+      }, waitMs);
+    }
+    win.postMessage({
+      source: 'FREIGHTER_EXTERNAL_MSG_REQUEST',
+      messageId,
+      apiVersion: VARIAL_SDK_VERSION,
+      ...payload,
+    }, targetOrigin);
+  });
+
+  return {
+    async isConnected() {
+      if (win.freighter === true) return { isConnected: true };
+      const res = await postToExtension({ type: 'REQUEST_CONNECTION_STATUS' }, timeoutMs);
+      return { isConnected: Boolean(res?.isConnected) };
+    },
+    async requestAccess() {
+      const res = await postToExtension({ type: 'REQUEST_ACCESS' });
+      return { address: res?.publicKey || '', error: res?.apiError ?? null };
+    },
+    async getNetworkDetails() {
+      const res = await postToExtension({ type: 'REQUEST_NETWORK_DETAILS' }, timeoutMs * 2);
+      const d = res?.networkDetails || {};
+      return {
+        network: d.network || '',
+        networkUrl: d.networkUrl || '',
+        networkPassphrase: d.networkPassphrase || '',
+        sorobanRpcUrl: d.sorobanRpcUrl,
+        error: res?.apiError ?? null,
+      };
+    },
+    async signTransaction(transactionXdr, opts = {}) {
+      const res = await postToExtension({
+        type: 'SUBMIT_TRANSACTION',
+        transactionXdr,
+        networkPassphrase: opts.networkPassphrase,
+        accountToSign: opts.address,
+      });
+      return {
+        signedTxXdr: res?.signedTransaction || '',
+        signerAddress: res?.signerAddress || '',
+        error: res?.apiError ?? null,
+      };
+    },
+  };
 }

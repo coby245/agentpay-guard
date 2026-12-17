@@ -15,7 +15,7 @@ const judgeStatus = {
   usdcVault: 'CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5',
 };
 const orderFields = ['priceXLM', 'sku', 'query', 'asset', 'network', 'merchant'];
-const scenarioIds = new Set(['happy-path', 'http-503-recovery', 'asset-bait-blocked']);
+const scenarioIds = new Set(['happy-path', 'mpp-sponsored-charge', 'http-503-recovery', 'asset-bait-blocked']);
 const usdcAsset = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
 const index = ['index.html', 'text/html; charset=utf-8'];
 const assets = new Map([

@@ -4,6 +4,9 @@
   "description": "On-chain purchase mandate for AI agents: canonical purchase commitment, invoice-only Soroban vault, buyer mandate, caps and per-merchant sub-caps",
   "type": "module",
   "license": "MIT",
+  "bin": {
+    "agentpay-guard": "./bin/agentpay-guard.mjs"
+  },
   "scripts": {
     "start": "node src/server.mjs",
     "setup": "node scripts/setup.mjs",
@@ -27,6 +30,7 @@
     "verify:evidence": "node scripts/verify-onchain-evidence.mjs",
     "pilot:session": "node scripts/pilot-session.mjs",
     "pilot:verify": "node scripts/verify-pilot-reports.mjs",
+    "verify:mpp": "node scripts/verify-mpp-testnet.mjs",
     "mcp": "node mcp/server.mjs",
     "mainnet:init": "node scripts/mainnet-micro-proof.mjs --init",
     "mainnet:check": "node scripts/verify-mainnet-readiness.mjs",

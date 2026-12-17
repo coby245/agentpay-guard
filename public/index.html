@@ -489,7 +489,23 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   </section>
 
   <section class="panel" id="browserWallet" role="tabpanel" aria-labelledby="tabWallet" hidden>
-    <h2>Try live on Testnet</h2>
+    <article id="varialWalletCard" class="card" style="margin-bottom:10px" aria-labelledby="varialTitle">
+      <div class="module-head">
+        <div>
+          <h3 id="varialTitle" style="margin:0">Varial Wallet Buyer Owner Mode (<code>@stellar/varial-sdk v7.0</code>)</h3>
+          <p class="sub" style="margin:2px 0 0">Connect SDF’s Varial (formerly Freighter) browser wallet on Stellar Testnet to deploy a Smart-Account Vault owned by your real <code>G...</code> account while a <code>0 XLM</code> AI agent key signs spend authorizations. Extension is optional — use the 1-Click Auto-Pilot Sandbox below if Varial is not installed.</p>
+        </div>
+        <span id="varialBadge" class="state">Extension Optional</span>
+      </div>
+      <div class="actions">
+        <button id="connectVarialBtn" class="ghost" type="button">Connect Varial Wallet (Owner)</button>
+        <button id="varialSignMandateBtn" class="ghost" type="button" disabled>Deploy Vault &amp; Sign Mandate via Varial</button>
+      </div>
+      <output id="varialStatusOut" aria-live="polite">Ready · Click Connect Varial Wallet to detect Varial v7.0 / Freighter, or use the zero-extension sandbox below.</output>
+      <ul class="proofs" id="varialLog"></ul>
+    </article>
+
+    <h2>Zero-Extension Browser Auto-Pilot Sandbox</h2>
     <p class="label sandbox-note">Ephemeral Testnet sandbox · No extension needed · No real funds</p>
     <p class="sub">Keys and progress are stored in this tab’s session. Keep the tab open to resume a submitted step. The browser settles an XLM transfer using x402 authorization. The HTTP merchant round trip is in Proofs.</p>
     <ol id="walletStepper" class="stage-list" aria-label="Sandbox progress">
@@ -513,8 +529,8 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 
   <section class="panel" id="payments" role="tabpanel" aria-labelledby="tabProofs" hidden>
     <article id="mcpWalkthrough" class="card mcp-demo" aria-labelledby="mcpTitle">
-      <h2 id="mcpTitle">Interactive 5-Tool MCP &amp; HTTP x402 Walkthrough</h2>
-      <p class="sub">Inspect simulated JSON-RPC requests and replies alongside recorded Testnet proofs.</p>
+      <h2 id="mcpTitle">Interactive 5-Tool MCP &amp; Dual-Protocol (<code>x402 v2</code> + <code>MPP</code>) Walkthrough</h2>
+      <p class="sub">Inspect simulated JSON-RPC requests and replies alongside recorded Testnet proofs for both <code>x402 v2</code> and Stellar <code>MPP</code> (<code>WWW-Authenticate: Payment</code>).</p>
       <ol class="stage-list mcp-architecture" aria-label="Payment architecture">
         <li class="stage">Buyer Mandate</li><li class="stage"><span aria-hidden="true">→ </span>MCP 5-Tool Server</li>
         <li class="stage"><span aria-hidden="true">→ </span>HTTP 402 Merchant</li><li class="stage"><span aria-hidden="true">→ </span>Soroban Vault</li>
@@ -522,7 +538,8 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <label for="mcpScenarioSelect">Walkthrough scenario</label>
       <div class="actions">
         <select id="mcpScenarioSelect">
-          <option value="happy-path">Happy Path · HTTP 402 → 200</option>
+          <option value="happy-path">x402 v2 Happy Path · HTTP 402 → 200</option>
+          <option value="mpp-sponsored-charge">Stellar MPP Charge · WWW-Authenticate: Payment → 200</option>
           <option value="http-503-recovery">HTTP 503 Drop · Receipt Recovery</option>
           <option value="asset-bait-blocked">402 Bait-and-Switch · Pre-Sign Block</option>
         </select>
@@ -538,6 +555,15 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <article class="card"><h3>Payment recovery</h3><p class="sub">Use the original invoice ID and transaction hash to check the receipt in the local console. A confirmed refund returns funds to the source vault.</p><label for="refundCase">Choose a refund scenario</label>
         <select id="refundCase"><option value="failed">Paid · Product unavailable</option><option value="waiting">Payment still processing</option><option value="delivered">Product already delivered</option><option value="duplicate">Already refunded</option></select>
         <output id="refundExample" aria-live="polite"></output></article>
+      <article class="card span-full">
+        <h2>Dual-Protocol Stellar MPP (<code>draft-stellar-charge-00</code>) Smart-Account Proof</h2>
+        <p class="sub">HTTP 402 (<code>WWW-Authenticate: Payment</code>) → <code>Authorization: Payment</code> (<code>did:pkh:stellar:testnet:CD6A…VCMK</code>) → HTTP 200 OK + <code>Payment-Receipt</code> · 1.50 XLM settled on Stellar Testnet while AI agent signer <code>GD6AJV…74G4</code> held <strong>0 XLM</strong> (Horizon 404 before &amp; after).</p>
+        <ul class="proofs">
+          <li><a href="https://stellar.expert/explorer/testnet/contract/CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK" target="_blank" rel="noopener">MPP Smart-Account Vault · CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6" target="_blank" rel="noopener">MPP Sponsored Charge Settlement · 1.5 XLM (0-XLM Agent) · 080e75b4…e84f6 ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/0398d0b05c367a55f6aa5d5e8ca65d70d524fdb7abeff36dc2c6cf541fae8ea6" target="_blank" rel="noopener">v2 Buyer Mandate Registration (`mpp-dual-protocol-signal`) · 0398d0b0…e8ea6 ↗</a></li>
+        </ul>
+      </article>
       <article id="mainnetReadinessCard" class="card span-full">
         <div class="module-head">
           <div>
@@ -2175,6 +2201,144 @@ window.addEventListener('online', loadLegacyIfOpen);
       renderWallet();
     } catch (error) {
       walletStatus.textContent = 'Could not reset the sandbox · ' + error.message;
+    }
+  };
+
+  let varialOwnerAddress = '';
+  let varialBusy = false;
+  $('connectVarialBtn').onclick = async () => {
+    if (varialBusy) return;
+    varialBusy = true;
+    $('connectVarialBtn').disabled = true;
+    $('varialSignMandateBtn').disabled = true;
+    $('varialStatusOut').textContent = 'Checking for Varial v7.0 / Freighter browser extension…';
+    try {
+      const cockpit = await cockpitModule;
+      if (!cockpit?.createVarialBridge) throw new Error('Varial bridge unavailable.');
+      const bridge = cockpit.createVarialBridge(window);
+      const conn = await bridge.isConnected();
+      if (!conn.isConnected) {
+        $('varialBadge').className = 'state';
+        $('varialBadge').textContent = 'Not Detected';
+        $('varialStatusOut').textContent = 'Varial / Freighter extension not detected in this browser. Install Varial (varialwallet.com) or run the 1-Click Auto-Pilot Sandbox right below.';
+        return;
+      }
+      const [access, net] = await Promise.all([bridge.requestAccess(), bridge.getNetworkDetails()]);
+      if (access.error) throw new Error(access.error.message || JSON.stringify(access.error));
+      if (!sdk?.StrKey?.isValidEd25519PublicKey(access.address)) {
+        throw new Error('Varial did not return a valid Stellar G... public key.');
+      }
+      if (net.networkPassphrase && net.networkPassphrase !== network) {
+        varialOwnerAddress = '';
+        $('varialBadge').className = 'state bad';
+        $('varialBadge').textContent = 'Switch to Testnet';
+        $('varialStatusOut').textContent = 'Connected ' + access.address.slice(0, 6) + '…' + access.address.slice(-6)
+          + ' on ' + (net.network || 'non-Testnet') + '. Switch Varial to TESTNET and click Connect again so sandbox tests never touch Mainnet XLM.';
+        return;
+      }
+      varialOwnerAddress = access.address;
+      $('varialBadge').className = 'state good';
+      $('varialBadge').textContent = 'Varial Connected · Testnet';
+      $('varialSignMandateBtn').disabled = !navigator.onLine;
+      $('varialStatusOut').textContent = '✓ Connected Buyer Owner ' + varialOwnerAddress + ' (Stellar Testnet). Click Deploy Vault & Sign Mandate via Varial to sign on-chain.';
+    } catch (err) {
+      $('varialBadge').className = 'state bad';
+      $('varialBadge').textContent = 'Connection Declined';
+      $('varialStatusOut').textContent = 'Varial connection error · ' + (err.message || String(err));
+    } finally {
+      varialBusy = false;
+      $('connectVarialBtn').disabled = false;
+    }
+  };
+
+  $('varialSignMandateBtn').onclick = async () => {
+    if (varialBusy || !varialOwnerAddress || !navigator.onLine) return;
+    varialBusy = true;
+    $('varialSignMandateBtn').disabled = true;
+    $('connectVarialBtn').disabled = true;
+    const vLog = $('varialLog');
+    vLog.replaceChildren();
+    try {
+      const cockpit = await cockpitModule;
+      const bridge = cockpit.createVarialBridge(window);
+      // Ensure Testnet account is funded via Friendbot if brand-new
+      try {
+        await server.getAccount(varialOwnerAddress);
+      } catch {
+        $('varialStatusOut').textContent = 'Activating your Varial Testnet account via Friendbot…';
+        const fb = await fetch('https://friendbot.stellar.org/?addr=' + varialOwnerAddress, { signal: AbortSignal.timeout(25000) });
+        if (!fb.ok) throw new Error('Friendbot HTTP ' + fb.status + ' for Varial Testnet account.');
+      }
+      const zeroAgent = sdk.Keypair.random();
+      $('varialStatusOut').textContent = 'Approve Smart-Account Vault deployment in your Varial popup…';
+      const deployOp = sdk.Operation.createCustomContract({
+        address: sdk.Address.fromString(varialOwnerAddress),
+        wasmHash: hexBytes(evidence.wasm.sha256),
+        salt: crypto.getRandomValues(new Uint8Array(32)),
+        constructorArgs: [addr(varialOwnerAddress), addr(zeroAgent.publicKey()), addr(flagship.token),
+          i128(30000000n), i128(100000000n), val(true)],
+      });
+      const deployTx = await build(varialOwnerAddress, deployOp);
+      const deploySim = checkSimulation(await server.simulateTransaction(deployTx));
+      const assembledDeploy = sdk.rpc.assembleTransaction(deployTx, deploySim).build();
+      const signedDeploy = await bridge.signTransaction(assembledDeploy.toXDR(), {
+        networkPassphrase: network,
+        address: varialOwnerAddress,
+      });
+      if (signedDeploy.error || !signedDeploy.signedTxXdr) {
+        throw new Error(signedDeploy.error?.message || 'Transaction signing cancelled in Varial.');
+      }
+      const parsedDeploy = sdk.TransactionBuilder.fromXDR(signedDeploy.signedTxXdr, network);
+      const deployHash = hex(parsedDeploy.hash());
+      $('varialStatusOut').textContent = 'Broadcasting Varial-signed Vault deployment to Stellar Testnet…';
+      await server.sendTransaction(parsedDeploy);
+      let depRes = await server.getTransaction(deployHash);
+      for (let i = 0; i < 24 && depRes.status === 'NOT_FOUND'; i++) {
+        await sleep(2000);
+        depRes = await server.getTransaction(deployHash);
+      }
+      if (depRes.status !== 'SUCCESS') throw new Error('Vault deployment ended with ' + depRes.status);
+      const deployedVaultId = sdk.scValToNative(depRes.returnValue);
+      vLog.append(linkItem('Varial-owned Vault · ' + deployedVaultId, contractBase + deployedVaultId));
+      vLog.append(linkItem('Deploy transaction (signed by Varial)', txBase + deployHash));
+
+      const expiry = (await server.getLatestLedger()).sequence + 17280;
+      const v2Hash = await cockpit.computeCanonicalCommitmentV2({
+        ...evidence.mandate.descriptor,
+        merchant: flagship.merchant,
+        expiryLedger: String(expiry),
+      });
+      $('varialStatusOut').textContent = 'Approve v2 Buyer Mandate registration in your Varial popup…';
+      const vContract = new sdk.Contract(deployedVaultId);
+      const mandateTx = await build(varialOwnerAddress, vContract.call(
+        'register_mandate', addr(flagship.merchant), bytes(v2Hash), i128(50000000n), u32(expiry), u64(randomNonce()),
+      ));
+      const mandateSim = checkSimulation(await server.simulateTransaction(mandateTx));
+      const assembledMandate = sdk.rpc.assembleTransaction(mandateTx, mandateSim).build();
+      const signedMandate = await bridge.signTransaction(assembledMandate.toXDR(), {
+        networkPassphrase: network,
+        address: varialOwnerAddress,
+      });
+      if (signedMandate.error || !signedMandate.signedTxXdr) {
+        throw new Error(signedMandate.error?.message || 'Mandate signing cancelled in Varial.');
+      }
+      const parsedMandate = sdk.TransactionBuilder.fromXDR(signedMandate.signedTxXdr, network);
+      const mandateHash = hex(parsedMandate.hash());
+      await server.sendTransaction(parsedMandate);
+      let manRes = await server.getTransaction(mandateHash);
+      for (let i = 0; i < 24 && manRes.status === 'NOT_FOUND'; i++) {
+        await sleep(2000);
+        manRes = await server.getTransaction(mandateHash);
+      }
+      if (manRes.status !== 'SUCCESS') throw new Error('Mandate registration ended with ' + manRes.status);
+      vLog.append(linkItem('Buyer Mandate transaction (signed by Varial)', txBase + mandateHash));
+      $('varialStatusOut').textContent = '✓ Confirmed on Stellar Testnet · Varial Buyer Owner deployed Vault ' + deployedVaultId.slice(0, 6) + '…' + deployedVaultId.slice(-6) + ' (0-XLM Agent: ' + zeroAgent.publicKey().slice(0, 6) + '…' + zeroAgent.publicKey().slice(-6) + ').';
+    } catch (err) {
+      $('varialStatusOut').textContent = 'Varial flow stopped · ' + (err.message || String(err));
+    } finally {
+      varialBusy = false;
+      $('connectVarialBtn').disabled = false;
+      $('varialSignMandateBtn').disabled = !varialOwnerAddress || !navigator.onLine;
     }
   };
 })();

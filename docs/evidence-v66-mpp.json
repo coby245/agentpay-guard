@@ -1,0 +1,39 @@
+{
+  "schema": "agentpay-guard/evidence-v66-mpp@1",
+  "protocol": "MPP (draft-httpauth-payment / draft-stellar-charge-00)",
+  "recordedAt": "2026-12-17T08:46:38.112Z",
+  "network": "stellar:testnet",
+  "wasmSha256": "11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba",
+  "vaultContractId": "CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK",
+  "tokenSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "amountStroops": "15000000",
+  "zeroBalanceAgentPublicKey": "GD6AJV5AJTEAO522YCUGNYKB7NG2EQZLF6BMY7JRV73E3J2RCVIK74G4",
+  "agentHorizonStatusBefore": 404,
+  "agentHorizonStatusAfter": 404,
+  "merchantPublicKey": "GCQZ4QAUIORH3UAHPY7WWCPWP3QGTF2LOJ7HQJS2UTZCDLNOFH46YNW7",
+  "feeSponsorPublicKey": "GBCNXAAX4OLPV2FSCIOCCOLKOURBKEI6KIIQK2JRNEIRX5LKHBPWLUAQ",
+  "mandateId": "3fd31f551f50b88e13206bac31b36b9677c15cef45231f0ffe0a75fe4e2e79b5",
+  "commitmentHash": "3b3ec26d919d461bfbae792fe675a9f7178fd8d9f5642c15a4f3834f180e43d5",
+  "invoiceId": "515bdf17d6de7fd0b812ca99a2159cb3e1c0f9463500b57ffebe42ba49f516ce",
+  "tamperedQueryPreSignBlocked": true,
+  "replayedInvoiceStatus": 402,
+  "mppReceipt": {
+    "method": "stellar",
+    "reference": "080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6",
+    "status": "success",
+    "timestamp": "2026-12-17T08:46:35.569Z"
+  },
+  "transactions": {
+    "deployVault": "b0eb8edee756554cebe6a75e81e3bb35ce1ff26f17f073de59d4936ad107d5ef",
+    "allowMerchant": "aafbb1bf83e3282b4aab986d4a600d7dbb59af61de7d0394b8daa4bfc5d47834",
+    "registerAgentSigner": "c55bd91cf4898bf35f8e92f3794d47f8d2a5b3c39a9930b7cfb6b563d4e57d11",
+    "depositVault": "bddf74e36ab69c4819c4c58bf41aa57600896b9fddce117cb7af1999f1c77a12",
+    "registerMandate": "0398d0b05c367a55f6aa5d5e8ca65d70d524fdb7abeff36dc2c6cf541fae8ea6",
+    "registerInvoice": "f96522fbb2ac7f44be9563b19c780193a5dde1f985da6b220caa2165919e6906",
+    "mppSponsoredSettlement": "080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6"
+  },
+  "explorerUrls": {
+    "vault": "https://stellar.expert/explorer/testnet/contract/CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK",
+    "mppSettlementTx": "https://stellar.expert/explorer/testnet/tx/080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6"
+  }
+}

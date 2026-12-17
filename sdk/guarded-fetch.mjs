@@ -17,7 +17,19 @@
 // where budget + purpose are declared.
 
 import { computePurchaseCommitment } from './purchase-commitment.mjs';
+import { deserializeMppChallenge, deserializeMppReceipt } from './mpp-wire.mjs';
 export { PROBLEM_BASE_URI, PROBLEM_CONTENT_TYPE, toProblemDetails } from './problem-details.mjs';
+export {
+  canonicalizeJson,
+  computeMppChallengeId,
+  createMppStellarChargeChallenge,
+  deserializeMppChallenge,
+  deserializeMppCredential,
+  deserializeMppReceipt,
+  serializeMppChallenge,
+  serializeMppCredential,
+  serializeMppReceipt,
+} from './mpp-wire.mjs';
 
 export const DEFAULT_FETCH_TIMEOUT_MS = 15_000;
 export const DEFAULT_MAX_BODY_BYTES = 1_048_576;
@@ -60,10 +72,13 @@ function validAtomicInt(atomic) {
 }
 
 function parseQuote(res, body) {
-  // x402 v2: base64 JSON in the payment-required header.
+  // 1. x402 v2: base64 JSON in the payment-required header.
   const header = res?.headers?.get?.('payment-required') || res?.headers?.get?.('x-payment-required');
+  const wwwAuth = res?.headers?.get?.('www-authenticate');
   let req = body;
-  let atomic;
+  let atomic = null;
+  let protocol = 'json-402';
+  let mppChallenge = null;
   if (header) {
     try {
       const decoded = JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
@@ -71,11 +86,31 @@ function parseQuote(res, body) {
       const rawAtomic = req.amount ?? req.maxAmountRequired;
       if (!validAtomicInt(rawAtomic)) return null;
       atomic = BigInt(rawAtomic);
+      protocol = 'x402';
     } catch {
       return null;
     }
+  } else if (wwwAuth && /\bpayment\s+/i.test(wwwAuth)) {
+    // 2. MPP (`draft-httpauth-payment` / `@stellar/mpp` `draft-stellar-charge-00`):
+    //    `WWW-Authenticate: Payment id="...", realm="...", method="stellar", intent="charge", request="..."`
+    try {
+      const challenge = deserializeMppChallenge(wwwAuth);
+      if (challenge.method !== 'stellar' || challenge.intent !== 'charge') return null;
+      req = challenge.request;
+      if (!validAtomicInt(req?.amount)) return null;
+      atomic = BigInt(req.amount);
+      protocol = 'mpp';
+      mppChallenge = challenge;
+    } catch {
+      return null;
+    }
+  } else if (body && typeof body === 'object' && typeof body.currency === 'string' && typeof body.recipient === 'string') {
+    // 3. Direct MPP `challenge.request` object (e.g. `verifyFinalQuote(quote.raw)`).
+    if (!validAtomicInt(body.amount)) return null;
+    atomic = BigInt(body.amount);
+    protocol = 'mpp';
   } else {
-    // 402-style JSON body (this repo's merchant).
+    // 4. 402-style JSON body (this repo's merchant).
     const decimal = body?.priceXLM ?? body?.invoice?.priceXLM ?? body?.amount;
     const rawAtomic = body?.amountStroops ?? body?.atomic ?? body?.maxAmountRequired;
     atomic = parseAtomicPrice(decimal);
@@ -83,12 +118,14 @@ function parseQuote(res, body) {
   }
   if (atomic === null) return null;
   return {
+    protocol,
     amount: quoteAmount(atomic),
     raw: req,
     atomic,
-    payTo: req?.payTo ?? body?.destination ?? body?.invoice?.destination ?? body?.merchant ?? null,
-    asset: req?.asset ?? body?.asset ?? body?.tokenSac ?? null,
-    network: req?.network ?? body?.network ?? null,
+    payTo: req?.payTo ?? req?.recipient ?? body?.destination ?? body?.invoice?.destination ?? body?.merchant ?? null,
+    asset: req?.asset ?? req?.currency ?? body?.asset ?? body?.tokenSac ?? null,
+    network: req?.network ?? req?.methodDetails?.network ?? body?.network ?? null,
+    ...(mppChallenge ? { mppChallenge } : {}),
   };
 }
 
@@ -489,6 +526,8 @@ export async function guardedFetch(url, {
         purpose,
         commitment,
         commitmentHash,
+        protocol: quote.protocol,
+        mppChallenge: quote.mppChallenge ?? null,
         quote: quote.raw,
         verifyFinalQuote,
       }),
@@ -631,15 +670,22 @@ export async function guardedFetch(url, {
     };
   }
   const ok = retry.status === 200;
+  let mppReceipt = null;
+  const rawReceiptHeader = retry?.headers?.get?.('payment-receipt');
+  if (ok && rawReceiptHeader) {
+    try { mppReceipt = deserializeMppReceipt(rawReceiptHeader); } catch { mppReceipt = null; }
+  }
   const nextQuote = retry.status === 402 ? parseQuote(retry, data) : null;
   const changed = nextQuote && nextQuote.atomic !== quote.atomic;
-  log({ type: 'guarded-fetch', url, purpose, decision: ok ? 'allow' : 'reject', amount: quote.amount, receipt });
+  log({ type: 'guarded-fetch', url, purpose, protocol: quote.protocol, decision: ok ? 'allow' : 'reject', amount: quote.amount, receipt });
   return {
     decision: ok ? 'allow' : 'reject',
+    protocol: quote.protocol,
     amount: quote.amount,
     purpose,
     commitmentHash,
     receipt,
+    ...(mppReceipt ? { mppReceipt } : {}),
     data,
     status: retry.status,
     ...(ok ? {} : {
