@@ -3,166 +3,232 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AgentPay Guard v6.6 · Stellar Testnet</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314533f'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-weight='700' font-size='14' fill='%23ffffff'%3EAP%3C/text%3E%3C/svg%3E">
+<title>AgentPay Guard v6.6 · Autonomous AI Payment Firewall on Stellar</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%232563eb'/%3E%3Cstop offset='100%25' stop-color='%23059669'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='9' fill='url(%23g)'/%3E%3Cpath d='M16 6l8 3.5v6.2c0 5.3-3.4 9.9-8 11.3-4.6-1.4-8-6-8-11.3V9.5L16 6zm-2.8 9.8l2.1 2.1 4.3-4.3 1.4 1.4-5.7 5.7-3.5-3.5 1.4-1.4z' fill='%23fff'/%3E%3C/svg%3E">
 <style>
 :root {
   color-scheme:light;
-  --bg:#eef3f1; --panel:#fff; --surface:#f5f8f7; --ink:#112820; --muted:#435b51;
-  --line:#bdcdc5; --control:#627c72; --accent:#13634b; --action:#14533f; --on-action:#fff; --good:#176246;
-  --bad:#972e38; --good-bg:#e6f3eb; --bad-bg:#fff1f0; --hero:#102c24; --hero-ink:#f0faf5; --hero-muted:#b6d2c5;
-  --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
-  --sans:"Segoe UI",system-ui,sans-serif;
+  --bg:#f4f7fb; --bg-wash:radial-gradient(1100px 420px at 16% -6%,rgba(37,99,235,.09),transparent 65%),radial-gradient(900px 360px at 88% -8%,rgba(16,185,129,.08),transparent 60%);
+  --panel:#ffffff; --panel-glass:rgba(255,255,255,.86); --surface:#f1f5f9; --surface-2:#e2e8f0;
+  --ink:#0f172a; --ink-soft:#1e293b; --muted:#475569;
+  --line:#e2e8f0; --line-strong:#cbd5e1; --control:#cbd5e1;
+  --accent:#1d4ed8; --action:#2563eb; --action-hover:#1d4ed8; --on-action:#ffffff;
+  --good:#047857; --good-bg:#ecfdf5; --good-line:#a7f3d0;
+  --bad:#be123c; --bad-bg:#fff1f2; --bad-line:#fecdd3;
+  --hero:linear-gradient(145deg,#0b1120 0%,#111c35 58%,#0d2329 100%);
+  --hero-ink:#f8fafc; --hero-muted:#cbd5e1; --hero-card:rgba(255,255,255,.06); --hero-line:rgba(148,163,184,.22);
+  --code-bg:#0f172a; --code-ink:#e2e8f0;
+  --shadow-sm:0 1px 2px rgba(15,23,42,.04),0 1px 3px rgba(15,23,42,.05);
+  --shadow-md:0 4px 12px -2px rgba(15,23,42,.06),0 14px 32px -8px rgba(15,23,42,.07);
+  --mono:ui-monospace,"Cascadia Code","SFMono-Regular",Consolas,monospace;
+  --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
 }
 [data-theme="dark"] {
   color-scheme:dark;
-  --bg:#0d1815; --panel:#14241e; --surface:#192e26; --ink:#edf7f2; --muted:#b2c9be;
-  --line:#3a574b; --control:#78958a; --accent:#a2e4c4; --action:#9ee0bf; --on-action:#102c24; --good:#a4edc2;
-  --bad:#ffb5b8; --good-bg:#1b392c; --bad-bg:#3a2227; --hero:#182d25; --hero-ink:#f0faf5; --hero-muted:#b6d2c5;
+  --bg:#070b14; --bg-wash:radial-gradient(1100px 440px at 15% -6%,rgba(59,130,246,.16),transparent 65%),radial-gradient(900px 380px at 86% -8%,rgba(16,185,129,.12),transparent 60%);
+  --panel:#0f1626; --panel-glass:rgba(11,17,30,.84); --surface:#162034; --surface-2:#1e2b45;
+  --ink:#f1f5f9; --ink-soft:#e2e8f0; --muted:#94a3b8;
+  --line:rgba(148,163,184,.16); --line-strong:rgba(148,163,184,.26); --control:rgba(148,163,184,.28);
+  --accent:#60a5fa; --action:#3b82f6; --action-hover:#2563eb; --on-action:#ffffff;
+  --good:#34d399; --good-bg:rgba(16,185,129,.14); --good-line:rgba(52,211,153,.32);
+  --bad:#fb7185; --bad-bg:rgba(244,63,94,.15); --bad-line:rgba(251,113,133,.32);
+  --hero:linear-gradient(145deg,#0f172a 0%,#15223d 55%,#102a30 100%);
+  --hero-ink:#f8fafc; --hero-muted:#cbd5e1; --hero-card:rgba(255,255,255,.05); --hero-line:rgba(148,163,184,.22);
+  --code-bg:#070b13; --code-ink:#e2e8f0;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.3);
+  --shadow-md:0 10px 30px -6px rgba(0,0,0,.45);
 }
 * {box-sizing:border-box}
 [hidden] {display:none!important}
-body {margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);overflow-wrap:anywhere}
-.wrap {max-width:1240px;margin-inline:auto;padding-inline:clamp(14px,3vw,44px)}
-header {border-bottom:1px solid var(--line);background:var(--panel)}
+body {margin:0;background-color:var(--bg);background-image:var(--bg-wash);background-repeat:no-repeat;color:var(--ink);font:14.5px/1.55 var(--sans);overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
+.wrap {max-width:1320px;margin-inline:auto;padding-inline:clamp(14px,2.6vw,36px)}
+header {position:sticky;top:0;z-index:40;border-bottom:1px solid var(--line);background:var(--panel-glass);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .top,.toolbar,.row {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.top {min-height:72px;padding-block:8px}
-.mark {display:inline-grid;width:34px;height:34px;place-items:center;border-radius:9px;background:var(--action);color:var(--on-action);font:700 15px var(--mono)}
-.brand {display:flex;align-items:center;gap:10px;font-weight:750}
-.version {font:600 12px var(--mono);color:var(--muted)}
+.top {min-height:62px;padding-block:8px}
+.brand {display:flex;align-items:center;gap:10px;font-weight:750;font-size:16px;letter-spacing:-.02em}
+.mark {display:inline-grid;width:34px;height:34px;place-items:center;border-radius:10px;background:linear-gradient(135deg,#2563eb,#059669);color:#fff;box-shadow:0 2px 8px rgba(37,99,235,.28);flex:0 0 auto}
+.mark svg {width:19px;height:19px;display:block}
+.version {font:650 11.5px/1 var(--mono);color:var(--muted);background:var(--surface);border:1px solid var(--line);padding:4px 7px;border-radius:999px}
+.proto-pill {font:600 11.5px/1 var(--mono);color:var(--accent);background:rgba(37,99,235,.09);border:1px solid rgba(37,99,235,.22);padding:4px 8px;border-radius:999px}
+[data-theme="dark"] .proto-pill {background:rgba(96,165,250,.12);border-color:rgba(96,165,250,.28)}
+.nav-right {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 button,input,select {font:inherit;color:inherit}
 button,input,select,summary {min-height:44px}
-button {background:var(--action);color:var(--on-action);border:1px solid transparent;border-radius:8px;padding:8px 15px;font-weight:700;cursor:pointer;max-width:100%}
-button:hover:not(:disabled) {filter:brightness(1.1)}
-button:disabled,button.ghost:disabled {background:var(--surface);color:var(--muted);border-color:var(--line);cursor:not-allowed}
-button.ghost {background:var(--surface);border-color:var(--control);color:var(--ink)}
-:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
-a {color:var(--accent);text-underline-offset:3px}
-h1,h2,h3,p {margin-top:0}
-h1 {font-size:clamp(38px,6vw,80px);line-height:1.02;letter-spacing:-.065em;margin-bottom:16px}
-h2 {font-size:clamp(25px,3vw,38px);line-height:1.12;letter-spacing:-.04em;margin-bottom:10px}
-h3 {font-size:17px;line-height:1.25;margin-bottom:8px}
-p {margin-bottom:12px}
-main {padding-block:clamp(16px,3vw,34px)}
-.hero {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);gap:clamp(20px,5vw,76px);align-items:center;background:var(--hero);color:var(--hero-ink);border-radius:18px;padding:clamp(20px,4.5vw,58px);
- background-image:linear-gradient(90deg,transparent 49%,#a2e4c412 50%,transparent 51%),linear-gradient(transparent 49%,#a2e4c412 50%,transparent 51%);background-size:42px 42px}
-.hero p {color:var(--hero-muted);max-width:54ch;margin-bottom:0}
-.kicker,.label {font:700 12px/1.4 var(--mono);letter-spacing:.07em;text-transform:uppercase}
-.kicker {margin-bottom:16px!important}
-.hero-list {margin:0;padding:12px 17px;list-style:none;border:1px solid #5b8272;border-radius:12px;background:var(--hero)}
-.hero-list li {padding:9px 0;display:grid;gap:3px}
-.hero-list li+li {border-top:1px solid #5b8272}
-.hero-list small {color:var(--hero-muted)}
-.vaultRail {margin-block:12px 20px;padding:12px 16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
-.vaultRail p {margin:0}
-.metrics {display:flex;gap:8px 22px;align-items:center;flex-wrap:wrap}
-.metric {font-family:var(--mono);font-weight:650}
+button {display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--action);color:var(--on-action);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px 15px;font-weight:650;font-size:13.5px;letter-spacing:-.01em;cursor:pointer;max-width:100%;box-shadow:0 1px 2px rgba(15,23,42,.12);transition:background .15s,border-color .15s,transform .08s,box-shadow .15s}
+button:hover:not(:disabled) {background:var(--action-hover);box-shadow:0 4px 12px rgba(37,99,235,.24)}
+button:active:not(:disabled) {transform:translateY(1px)}
+button:disabled,button.ghost:disabled {background:var(--surface);color:var(--muted);border-color:var(--line);box-shadow:none;cursor:not-allowed;opacity:.75}
+button.ghost {background:var(--panel);border-color:var(--control);color:var(--ink);box-shadow:var(--shadow-sm)}
+button.ghost:hover:not(:disabled) {background:var(--surface);border-color:var(--line-strong);box-shadow:var(--shadow-sm)}
+button.ghost[data-active="true"] {background:rgba(37,99,235,.1);border-color:var(--action);color:var(--accent)}
+[data-theme="dark"] button.ghost[data-active="true"] {background:rgba(59,130,246,.2);border-color:var(--accent);color:#93c5fd}
+:focus-visible {outline:2.5px solid var(--action);outline-offset:2px}
+a {color:var(--accent);text-decoration:none;font-weight:600}
+a:hover {text-decoration:underline;text-underline-offset:3px}
+h1,h2,h3,h4,p {margin-top:0}
+h1 {font-size:clamp(26px,3.1vw,42px);line-height:1.08;letter-spacing:-.035em;margin-bottom:12px;font-weight:800}
+h2 {font-size:clamp(17px,1.5vw,21px);line-height:1.25;letter-spacing:-.02em;margin-bottom:4px;font-weight:750}
+h3 {font-size:15.5px;line-height:1.3;letter-spacing:-.015em;margin-bottom:6px;font-weight:700}
+p {margin-bottom:10px}
+main {padding-block:clamp(14px,2vw,24px) 40px}
+
+.hero-shell {display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1.15fr);gap:14px;align-items:stretch;margin-bottom:12px}
+.hero {display:flex;flex-direction:column;justify-content:space-between;gap:16px;background:var(--hero);color:var(--hero-ink);border:1px solid rgba(148,163,184,.24);border-radius:18px;padding:clamp(18px,2.4vw,28px);box-shadow:var(--shadow-md);position:relative;overflow:hidden}
+.hero::after {content:"";position:absolute;inset:0;background-image:radial-gradient(rgba(255,255,255,.08) 1px,transparent 1px);background-size:22px 22px;pointer-events:none;opacity:.55}
+.hero > * {position:relative;z-index:1}
+.hero p {color:var(--hero-muted);max-width:58ch;margin-bottom:0;font-size:14px;line-height:1.55}
+.kicker,.label {font:700 11px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.eyebrow {display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:999px;background:rgba(16,185,129,.14);border:1px solid rgba(52,211,153,.32);color:#6ee7b7;margin-bottom:12px!important;font-size:10.5px;letter-spacing:.06em}
+.dot-live {width:7px;height:7px;border-radius:50%;background:#10b981;box-shadow:0 0 0 3px rgba(16,185,129,.25);display:inline-block;flex:0 0 auto}
+.arch-flow {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0;padding:0;list-style:none}
+.arch-flow li {padding:10px 11px;border-radius:12px;background:var(--hero-card);border:1px solid var(--hero-line);display:grid;gap:3px}
+.arch-flow strong {font-size:12.5px;color:#fff;display:flex;align-items:center;gap:5px}
+.arch-flow small {font-size:11.5px;color:var(--hero-muted);line-height:1.35}
+.arch-num {font:700 10.5px var(--mono);color:#60a5fa}
+.kpi-strip {display:flex;flex-wrap:wrap;gap:6px}
+.kpi-chip {font:600 11px/1.2 var(--mono);color:#e2e8f0;background:rgba(15,23,42,.55);border:1px solid var(--hero-line);padding:5px 9px;border-radius:8px}
+
+.card {min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:clamp(14px,1.8vw,22px);box-shadow:var(--shadow-sm)}
+.cockpit {display:flex;flex-direction:column;justify-content:space-between;border:1px solid var(--line-strong);box-shadow:var(--shadow-md);margin:0;position:relative;overflow:hidden}
+.cockpit::before {content:"";position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#2563eb,#10b981)}
+.cockpit-head {display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.cockpit h2 {margin-bottom:2px}
+.cockpit-sub {margin:0;font-size:13px;color:var(--muted)}
+.primary-action {min-height:48px;width:100%;font-size:14.5px;font-weight:700;border-radius:11px;background:linear-gradient(135deg,#2563eb 0%,#1d4ed8 100%);box-shadow:0 4px 14px rgba(37,99,235,.28)}
+.primary-action:hover:not(:disabled) {background:linear-gradient(135deg,#1d4ed8 0%,#1e40af 100%);box-shadow:0 6px 18px rgba(37,99,235,.36)}
+.same-price-pill {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:9px 0;padding:6px 10px;border:1px solid var(--line);border-radius:11px;background:var(--surface);font-size:12.5px}
+.same-price-pill button {min-height:36px;padding:5px 11px;font-size:12.5px;border-radius:8px;white-space:nowrap;flex:0 0 auto}
+@media(min-width:640px) {.same-price-pill{flex-wrap:nowrap}}
+.connection-badge {display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line-strong);color:var(--ink);padding:5px 10px;border-radius:999px;font:650 11.5px/1.2 var(--mono)}
+.connection-badge::before {content:"";width:7px;height:7px;border-radius:50%;background:#10b981;flex:0 0 auto}
+.stage-list {display:grid;gap:7px;padding:0;margin:8px 0 10px;list-style:none}
+#judgeProgress {grid-template-columns:repeat(5,minmax(0,1fr))}
+#walletStepper,.mcp-architecture {grid-template-columns:repeat(4,minmax(0,1fr))}
+.stage {background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 9px;font-size:12px;transition:background .15s,border-color .15s}
+.stage strong {display:block;font-size:12px;line-height:1.25}
+.stage[data-state="running"] {border-color:var(--action);box-shadow:0 0 0 2px rgba(37,99,235,.18)}
+.stage[data-state="pass"] {background:var(--good-bg);border-color:var(--good-line);color:var(--good)}
+.stage[data-state="fail"] {background:var(--bad-bg);border-color:var(--bad-line);color:var(--bad)}
+.stage small {display:block;margin-top:3px;font:600 11px var(--mono);opacity:.9}
+
+.vaultRail {margin-block:0 14px;padding:8px 14px;border:1px solid var(--line);border-radius:13px;background:var(--panel);box-shadow:var(--shadow-sm)}
+.vaultRail p {margin:0;font-size:12px}
+.vault-id {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.metrics {display:flex;gap:8px 18px;align-items:center;flex-wrap:wrap;font-size:13px}
+.metric-pill {display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line)}
+.metric {font-family:var(--mono);font-weight:700;color:var(--ink)}
 .sub,.muted,.label {color:var(--muted)}
-.tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:6px;margin-bottom:14px}
-.tabs button {border-color:transparent;background:transparent;color:var(--muted)}
-.tabs button[aria-selected="true"] {background:var(--panel);border-color:var(--control);color:var(--ink)}
+
+.tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:13px;padding:5px;margin-bottom:14px}
+.tabs button {border-color:transparent;background:transparent;color:var(--muted);box-shadow:none;border-radius:9px;font-size:13px;font-weight:650;padding:8px 10px}
+.tabs button:hover:not(:disabled) {background:rgba(148,163,184,.12);color:var(--ink);box-shadow:none}
+.tabs button[aria-selected="true"] {background:var(--panel);border-color:var(--line-strong);color:var(--ink);box-shadow:var(--shadow-sm)}
+
 .panel {min-width:0}
-.bento,.grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.compare {grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);align-items:start}
-.card {min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:clamp(14px,2.4vw,26px)}
+.bento,.grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.compare {grid-template-columns:minmax(0,.88fr) minmax(0,1.32fr);align-items:start}
 .toolbar {margin-bottom:12px}
-section > .toolbar {align-items:flex-end}
+section > .toolbar {align-items:center}
+.section-kicker {font:700 10.5px/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin-bottom:4px;display:block}
 .hash,.mono,code,.verdict,output,.count {font-family:var(--mono)}
-.hash,.mono,code {font-size:12.5px}
-.hash {display:block;color:var(--muted);margin-top:5px}
+.hash,.mono,code {font-size:12px}
+code {background:var(--surface);border:1px solid var(--line);padding:1px 5px;border-radius:5px;white-space:nowrap}
+.hash {display:block;color:var(--muted);margin-top:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 7px;border-radius:6px;background:var(--surface);border:1px solid var(--line);font-size:11.5px}
 table {width:100%;table-layout:fixed;border-collapse:collapse}
-th,td {text-align:left;vertical-align:top;border-bottom:1px solid var(--line);padding:12px 6px}
-th:first-child {width:59%}
-th:nth-child(2) {width:15%}
-th {font-size:12px;color:var(--muted)}
-output {display:block;margin-top:12px;font-size:13px}
-input,select {border:1px solid var(--control);border-radius:8px;padding:7px 10px;background:var(--surface);width:100%;margin-top:6px}
-.state {display:inline-block;font-size:12px;font-weight:750;border-radius:5px;padding:2px 6px}
-.good {color:var(--good);background:var(--good-bg)}
-.bad {color:var(--bad);background:var(--bad-bg)}
+th,td {text-align:left;vertical-align:middle;border-bottom:1px solid var(--line);padding:10px 6px}
+th:first-child {width:56%}
+th:nth-child(2) {width:14%}
+th {font:700 11px/1.3 var(--mono);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+output {display:block;margin-top:10px;font-size:12.5px}
+#summary {padding:9px 11px;border-radius:10px;background:var(--surface);border:1px solid var(--line);color:var(--ink-soft)}
+label {font-size:12.5px;font-weight:650;color:var(--ink-soft);display:block}
+input,select {border:1px solid var(--control);border-radius:9px;padding:7px 10px;background:var(--surface);width:100%;margin-top:5px;font-size:13.5px;font-weight:500;transition:border-color .15s,background .15s}
+input:focus,select:focus {background:var(--panel);border-color:var(--action)}
+.state {display:inline-flex;align-items:center;gap:4px;font:700 11.5px/1.3 var(--mono);border-radius:999px;padding:3px 9px;border:1px solid var(--line);background:var(--surface)}
+.good {color:var(--good);background:var(--good-bg);border-color:var(--good-line)}
+.bad {color:var(--bad);background:var(--bad-bg);border-color:var(--bad-line)}
+
+.preset-strip {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:10px 0 12px}
+.preset-strip button {min-height:38px;padding:6px 11px;font-size:12.5px;border-radius:999px}
+.tamper-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 8px}
+.tamper-fields label {min-width:0}
+#priceResult {margin:4px 0 10px;font-size:12px;color:var(--muted)}
+.decision-console {padding:12px;border-radius:13px;background:var(--surface);border:1px solid var(--line-strong);margin:10px 0 14px}
+.layer-group {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 10px}
+.layer-card {padding:10px 11px;border-radius:10px;background:var(--panel);border:1px solid var(--line)}
+.layer-group h4 {margin:0 0 6px;font:700 11px/1.3 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.layer-group output {margin-top:0;border-radius:8px;padding:5px 9px;display:block}
+#customSimResult {margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line)}
+.tamper-hash {margin:10px 0;padding:9px 11px;border-radius:10px;background:var(--code-bg);color:var(--code-ink);border:1px solid rgba(148,163,184,.2)}
+.tamper-hash strong {display:block;font:700 10.5px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:#94a3b8;margin-bottom:4px}
+.tamper-hash code {display:block;background:transparent;border:0;padding:0;color:#38bdf8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tamper-table th,.tamper-table td {width:25%;padding:7px 6px}
+.tamper-table td {font-size:12.5px}
+
 .drills {grid-template-columns:repeat(5,minmax(0,1fr))}
-.chaos-lab {margin-top:24px}
+.chaos-lab {margin-top:20px}
 .chaos-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
-.chaos-card .row {margin-bottom:10px}
+.chaos-card {display:flex;flex-direction:column;align-items:flex-start}
+.chaos-card .row {width:100%;margin-bottom:8px}
 .chaos-card .drill-num,.chaos-card p:last-child,.chaos-summary {margin-bottom:0}
-.chaos-card .sub {margin-top:8px}
-.drill-num {font:700 20px var(--mono);color:var(--accent);margin-bottom:10px}
-.count {font-size:clamp(17px,2.7vw,26px);font-weight:750;margin:0}
-.sandbox-note {margin:0 0 14px;color:var(--muted)}
+.chaos-card .sub {margin-top:8px;font-size:12.5px}
+.chaos-tripwire {margin-top:auto;padding-top:8px;width:100%}
+.drill-num {font:700 13px/1 var(--mono);color:var(--accent);background:rgba(37,99,235,.09);border:1px solid rgba(37,99,235,.2);padding:4px 7px;border-radius:6px;margin-bottom:8px;display:inline-block}
+.count {font-size:clamp(16px,2.1vw,22px);font-weight:750;margin:4px 0 0}
+.sandbox-note {margin:0 0 10px;color:var(--accent)}
 .wallet-steps .card {display:flex;flex-direction:column;align-items:flex-start}
-.wallet-steps button {margin-top:auto}
+.wallet-steps button {margin-top:auto;width:100%}
 .wallet-results {margin-top:12px}
 .wallet-results ul,.proofs {list-style:none;padding:0;margin-bottom:0}
 .wallet-results li,.proofs li {padding:2px 0;border-bottom:1px solid var(--line)}
+.wallet-results li:last-child,.proofs li:last-child {border-bottom:0}
 .proofs a,.wallet-results a,.mcp-steps a,#flagshipLink,#legacy .rail a {display:inline-flex;align-items:center;min-height:44px;padding-block:6px}
-.btn-link {display:inline-flex;align-items:center;min-height:44px;padding:6px 12px;border:1px solid var(--control);border-radius:8px;background:var(--surface);color:var(--ink);font-weight:700;text-decoration:none}
-.btn-link:hover {filter:brightness(1.06)}
-summary {display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700}
-summary::before {content:"+";color:var(--accent);font:700 17px var(--mono)}
+.btn-link {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:6px 13px;border:1px solid var(--control);border-radius:10px;background:var(--panel);color:var(--ink);font-size:13px;font-weight:650;text-decoration:none;box-shadow:var(--shadow-sm)}
+.btn-link:hover {background:var(--surface);border-color:var(--line-strong);text-decoration:none}
+.actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#judgeScore {margin:0;flex:1 1 170px;font-size:12px;font-weight:650}
+.cockpit .actions button,.cockpit .actions .btn-link {padding-inline:11px;font-size:12.5px;white-space:nowrap}
+.copy-fallback {margin-top:10px}
+.copy-fallback textarea {display:block;width:100%;min-height:88px;margin-top:5px;padding:8px;background:var(--surface);color:var(--ink);border:1px solid var(--control);border-radius:8px;font:12.5px/1.4 var(--mono)}
+.wallet-actions,.mcp-demo {margin-bottom:14px}
+#walletMetrics {margin:8px 0 0;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--line)}
+.mcp-steps {padding-left:1.35em;margin-bottom:0}
+.mcp-steps li {padding:10px 0;border-top:1px solid var(--line)}
+.mcp-steps h3 {margin-bottom:4px}
+.mcp-steps pre {white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono);background:var(--code-bg);color:var(--code-ink);padding:10px 12px;border-radius:10px;margin-top:6px}
+.mcp-demo select {flex:1 1 280px;max-width:100%;margin:0}
+summary {display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;font-size:13.5px}
+summary::before {content:"+";color:var(--accent);font:700 16px var(--mono)}
 details[open]>summary::before {content:"−"}
-details {border:1px solid var(--line);border-radius:10px;padding:2px 14px;margin-top:12px;background:var(--panel)}
-footer {padding-block:18px 0;color:var(--muted);font-size:13px}
-#offline {background:var(--bad-bg);color:var(--bad);border:1px solid var(--line);padding:12px;margin-top:12px;border-radius:8px}
+details {border:1px solid var(--line);border-radius:12px;padding:2px 14px;margin-top:14px;background:var(--panel)}
+footer {margin-top:20px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#offline {background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad-line);padding:10px 14px;margin-bottom:12px;border-radius:11px;font-weight:600}
 #legacy .rail,#legacy .grid {margin-bottom:12px}
 #legacy button {margin-top:8px}
 #legacy .row {padding:5px 0;border-bottom:1px solid var(--line)}
 #out {white-space:pre-wrap}
-.bar {height:7px;background:var(--surface);margin:9px 0}
-.bar i {display:block;height:100%;background:var(--accent)}
-.big {font:750 26px var(--mono)}
-@media(max-width:950px) {.drills,.chaos-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:720px) {.hero,.compare{grid-template-columns:1fr}.tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:540px) {.bento:not(.drills,.chaos-grid),.grid{grid-template-columns:1fr}.drills,.chaos-grid{grid-template-columns:repeat(2,minmax(0,1fr))}th:first-child{width:48%}th:nth-child(2){width:19%}}
-@media(max-width:360px) {.drills,.chaos-grid{grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce) {*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
-.hero {padding-block:clamp(18px,3vw,32px)}
-.hero h1 {font-size:clamp(33px,5.3vw,66px)}
-.cockpit {border-top:4px solid var(--accent);margin-block:12px 14px}
-.cockpit h2 {margin-bottom:0}
-.primary-action {min-height:54px;width:100%}
-.same-price-pill {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 12px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13.5px}
-.connection-badge {background:var(--surface);border:1px solid var(--line);color:var(--ink);padding:5px 9px}
-.stage-list {display:grid;gap:8px;padding:0;margin:16px 0;list-style:none}
-#judgeProgress {grid-template-columns:repeat(5,minmax(0,1fr))}
-#walletStepper,.mcp-architecture {grid-template-columns:repeat(4,minmax(0,1fr))}
-.stage {background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:13px}
-.stage[data-state="running"] {border-color:var(--accent);outline:1px solid var(--accent)}
-.stage[data-state="pass"] {background:var(--good-bg);color:var(--good)}
-.stage[data-state="fail"] {background:var(--bad-bg);color:var(--bad)}
-.stage small {display:block;margin-top:4px}
-.actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-#judgeScore {margin:0;flex:1 1 290px}
-.copy-fallback {margin-top:10px}
-.copy-fallback textarea {display:block;width:100%;min-height:88px;margin-top:5px;padding:8px;background:var(--surface);color:var(--ink);border:1px solid var(--control);border-radius:8px;font:13px/1.4 var(--mono)}
-.tamper-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin:12px 0}
-.tamper-fields label {min-width:0}
-.tamper-table th,.tamper-table td {width:25%;padding:7px 4px}
-.tamper-table td {font-size:13px}
-.tamper-hash {margin-top:12px}
-.tamper-hash code {display:block}
-.layer-group {display:grid;gap:8px;margin:12px 0}
-.layer-group h4 {margin:0;font-size:13px}
-.layer-group output {margin-top:2px}
-.chaos-tripwire {margin-top:12px}
-.wallet-actions,.mcp-demo {margin-bottom:12px}
-#walletMetrics {margin:8px 0 0}
-.mcp-steps {padding-left:1.45em;margin-bottom:0}
-.mcp-steps li {padding:8px 0;border-top:1px solid var(--line)}
-.mcp-steps h3 {margin-bottom:4px}
-.mcp-steps pre {white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono);color:var(--ink);margin-top:0}
-.mcp-demo select {flex:1 1 280px;max-width:100%;margin:0}
-@media(max-width:900px) {.compare{grid-template-columns:1fr}}
+.bar {height:7px;background:var(--surface);border-radius:999px;overflow:hidden;margin:9px 0}
+.bar i {display:block;height:100%;background:var(--action)}
+.big {font:750 24px var(--mono)}
+
+@media(max-width:1040px) {.hero-shell,.compare{grid-template-columns:1fr}.drills,.chaos-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:720px) {
-  .top{min-height:54px;padding-block:6px}
-  main{padding-block:12px 24px}
-  .hero{padding:14px 16px;gap:10px}
-  .hero .kicker{margin-bottom:8px!important}
-  .hero h1{font-size:clamp(27px,8vw,40px);margin-bottom:8px}
-  .hero p{font-size:14px;line-height:1.45}
+  .top{min-height:52px;padding-block:6px}
+  .proto-pill,.arch-flow,.kpi-strip{display:none}
+  main{padding-block:10px 24px}
+  .hero-shell{gap:10px;margin-bottom:10px}
+  .hero{padding:12px 14px;gap:8px;border-radius:14px}
+  .eyebrow{margin-bottom:6px!important;padding:3px 8px;font-size:10px}
+  .hero h1{font-size:clamp(22px,6.8vw,30px);margin-bottom:4px}
+  .hero p{font-size:13px;line-height:1.4}
+  .cockpit{padding:12px 14px}
+  .tabs,.layer-group,.tamper-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
   #judgeProgress,#walletStepper,.mcp-architecture{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .hero-list{display:none}
 }
 @media(max-width:540px) {
+  .bento:not(.drills,.chaos-grid),.grid,.layer-group{grid-template-columns:1fr}
+  .drills,.chaos-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  th:first-child{width:48%}th:nth-child(2){width:19%}
   .tamper-table,.tamper-table tbody,.tamper-table tr,.tamper-table th,.tamper-table td {display:block;width:100%}
   .tamper-table thead {display:none}
   .tamper-table tr {padding:8px 0;border-bottom:1px solid var(--line)}
@@ -170,120 +236,167 @@ footer {padding-block:18px 0;color:var(--muted);font-size:13px}
   .tamper-table td {border-bottom:0;padding:3px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:right}
   .tamper-table td::before {content:attr(data-label);font:600 11px var(--mono);color:var(--muted);text-transform:uppercase;flex:0 0 auto;text-align:left}
 }
-@media(max-width:390px) {.tamper-fields{grid-template-columns:1fr}}
+@media(max-width:420px) {.tamper-fields{grid-template-columns:1fr}}
+@media(max-width:360px) {.drills,.chaos-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce) {*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <header><div class="wrap top">
-  <div class="brand"><span class="mark" aria-hidden="true">AP</span> AgentPay Guard <span class="version">v6.6</span></div>
-  <button class="ghost" type="button" id="themeToggle">Switch theme</button>
+  <div class="brand">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5L19 5.6v5.5c0 5-3.1 9.3-7 10.6-3.9-1.3-7-5.6-7-10.6V5.6L12 2.5z" stroke="currentColor" stroke-width="2"/><path d="M8.8 12.2l2.2 2.2 4.4-4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <span>AgentPay Guard</span>
+    <span class="version">v6.6</span>
+    <span class="proto-pill">Protocol 30 · CAP-71</span>
+  </div>
+  <div class="nav-right">
+    <span id="serverModeBadge" class="state connection-badge" role="status">Zero-Backend Standalone</span>
+    <button class="ghost" type="button" id="themeToggle">Switch theme</button>
+  </div>
 </div></header>
 <main class="wrap">
-  <section class="hero">
-    <div>
-      <p class="kicker">Stellar Testnet · Soroban Smart Account</p>
-      <h1>Set the terms.<br>Let the agent pay.</h1>
-      <p>A buyer mandate binds what the agent can buy. The vault authorizes each payment, limits spend and lets the owner or merchant cancel a single unpaid invoice.</p>
-    </div>
-    <ul class="hero-list">
-      <li><strong>Approve the purchase</strong><small>Commit to the SKU, URL query and amount bound.</small></li>
-      <li><strong>Authorize from the vault</strong><small>A facilitator can sponsor fees for a zero-balance agent.</small></li>
-      <li><strong>Control the invoice</strong><small>Cancel before settlement or refund after payment.</small></li>
-    </ul>
-  </section>
-  <div id="offline" role="status" hidden>Browser offline. Recorded proofs and loaded chaos simulations are available. Reconnect to run Testnet operations.</div>
-  <section id="judgeCockpit" class="card cockpit" aria-labelledby="judgeTitle">
-    <div class="toolbar">
-      <h2 id="judgeTitle">Judge Quick-Verify Cockpit</h2>
-      <span id="serverModeBadge" class="state connection-badge" role="status">Zero-Backend Standalone</span>
-    </div>
-    <button id="runJudgeSuite" class="primary-action" type="button">Run Full 31-Check Judge Verification (1 Click · Zero Wallet)</button>
-    <div id="samePriceBanner" class="same-price-pill">
-      <span><strong>Same 1.5 XLM price</strong> · Approved passes; <code>?tier=pro</code> &amp; <code>-pro</code> SKU are blocked on-chain with <code>#16</code>.</span>
-      <button id="jumpTamperBtn" class="ghost" type="button">Try ?tier=pro →</button>
-    </div>
-    <ol id="judgeProgress" class="stage-list" aria-label="Verification stages">
-      <li class="stage"><strong>1. Live Vault</strong><small>Ready</small></li>
-      <li class="stage"><strong>2. Same-Price 3 Orders</strong><small>Ready</small></li>
-      <li class="stage"><strong>3. 5 Lifecycle Proofs</strong><small>Ready</small></li>
-      <li class="stage"><strong>4. 10 Soroban Drills</strong><small>Ready</small></li>
-      <li class="stage"><strong>5. 12 Chaos Faults</strong><small>Ready</small></li>
-    </ol>
-    <div class="actions">
-      <output id="judgeScore" aria-live="polite">Ready · 19 Testnet checks and 12 local Chaos checks</output>
-      <button id="copyJudgeReport" class="ghost" type="button" disabled>Copy Judge Scorecard</button>
-      <a id="pilotFeedbackLink" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">Submit 60s Pilot Feedback ↗</a>
-    </div>
-    <p id="judgeDetail" class="sub" role="status" hidden><span id="judgeDetailText"></span> <span id="judgeCopyStatus"></span></p>
-    <div id="judgeCopyFallback" class="copy-fallback" hidden>
-      <label for="judgeReportText">Judge scorecard · copy the selected text</label>
-      <textarea id="judgeReportText" readonly></textarea>
-    </div>
-  </section>
+  <div id="offline" role="status" hidden>Browser offline. Recorded proofs and loaded chaos simulations remain interactive. Reconnect to query Stellar Testnet RPC.</div>
+  <div class="hero-shell">
+    <section class="hero">
+      <div>
+        <p class="kicker eyebrow"><span class="dot-live" aria-hidden="true"></span> Soroban Smart-Account Firewall · x402 &amp; MCP</p>
+        <h1>Set the purchase terms.<br>Let the agent pay safely.</h1>
+        <p>Lock what an AI agent is permitted to buy — exact SKU, canonical URL query, asset, payee, and budget — inside a non-custodial Soroban vault while the agent key holds 0 XLM and 0 USDC.</p>
+      </div>
+      <ul class="arch-flow" aria-label="Three-layer enforcement architecture">
+        <li><span class="arch-num">01 · MANDATE</span><strong>Approve SKU &amp; Query</strong><small>Canonical v2 SHA-256 purchase digest pinned on-chain.</small></li>
+        <li><span class="arch-num">02 · QUOTE GATE</span><strong>Pre-Sign Firewall</strong><small>Blocks cross-asset, network, payee &amp; price bait at 0 stroops.</small></li>
+        <li><span class="arch-num">03 · SMART VAULT</span><strong>Soroban __check_auth</strong><small>Enforces caps, single-invoice cancel (#26) &amp; refund (#23).</small></li>
+      </ul>
+      <div class="kpi-strip">
+        <span class="kpi-chip">Agent Key: 0 XLM / 0 USDC</span>
+        <span class="kpi-chip">x402 Resource Fee: 20,489 stroops</span>
+        <span class="kpi-chip">28,638B Pinned WASM</span>
+      </div>
+    </section>
+
+    <section id="judgeCockpit" class="card cockpit" aria-labelledby="judgeTitle">
+      <div>
+        <div class="cockpit-head">
+          <div>
+            <span class="section-kicker">Instant Live Verification · Zero Wallet Extension</span>
+            <h2 id="judgeTitle">Security &amp; Ledger Verification Cockpit</h2>
+            <p class="cockpit-sub">Executes 19 live Stellar Testnet RPC checks + 12 local Chaos fault models in one click.</p>
+          </div>
+        </div>
+        <button id="runJudgeSuite" class="primary-action" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.5L19 5.6v5.5c0 5-3.1 9.3-7 10.6-3.9-1.3-7-5.6-7-10.6V5.6L12 2.5z" stroke="currentColor" stroke-width="2"/><path d="M9 12.2l2.1 2.1 4.2-4.3" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Run Full 31-Check Verification Suite</span>
+        </button>
+        <div id="samePriceBanner" class="same-price-pill">
+          <span><strong>Same 1.5 XLM</strong> · Approved passes; <code>?tier=pro</code> &amp; <code>-pro</code> SKU fail <code>#16</code>.</span>
+          <button id="jumpTamperBtn" class="ghost" type="button">Try ?tier=pro →</button>
+        </div>
+        <ol id="judgeProgress" class="stage-list" aria-label="Verification stages">
+          <li class="stage"><strong>1. Live Vault</strong><small>Ready</small></li>
+          <li class="stage"><strong>2. 3 Orders (1.5 XLM)</strong><small>Ready</small></li>
+          <li class="stage"><strong>3. 5 Lifecycle Proofs</strong><small>Ready</small></li>
+          <li class="stage"><strong>4. 10 Soroban Drills</strong><small>Ready</small></li>
+          <li class="stage"><strong>5. 12 Chaos Faults</strong><small>Ready</small></li>
+        </ol>
+      </div>
+      <div>
+        <div class="actions">
+          <output id="judgeScore" aria-live="polite">Ready · 19 Testnet checks and 12 local Chaos checks</output>
+          <button id="copyJudgeReport" class="ghost" type="button" disabled>Copy Scorecard</button>
+          <a id="pilotFeedbackLink" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">Submit 60s Pilot Feedback ↗</a>
+        </div>
+        <p id="judgeDetail" class="sub" role="status" hidden><span id="judgeDetailText"></span> <span id="judgeCopyStatus"></span></p>
+        <div id="judgeCopyFallback" class="copy-fallback" hidden>
+          <label for="judgeReportText">Judge scorecard · copy the selected text</label>
+          <textarea id="judgeReportText" readonly></textarea>
+        </div>
+      </div>
+    </section>
+  </div>
+
   <section class="vaultRail toolbar" aria-label="Live Flagship Vault status">
-    <div><a id="flagshipLink">Flagship XLM Vault</a><p id="vaultLedger" class="sub" role="status">Reading Testnet…</p></div>
-    <div class="metrics"><span>Balance <strong id="vaultBalance" class="metric">—</strong></span><span>Remaining today <strong id="vaultRemaining" class="metric">—</strong></span><span id="vaultMode">Rule status pending</span></div>
+    <div class="vault-id"><span class="dot-live" aria-hidden="true"></span><a id="flagshipLink">Flagship XLM Vault ↗</a><p id="vaultLedger" class="sub" role="status">Reading Testnet…</p></div>
+    <div class="metrics">
+      <span class="metric-pill">Balance <strong id="vaultBalance" class="metric">—</strong></span>
+      <span class="metric-pill">Daily remaining <strong id="vaultRemaining" class="metric">—</strong></span>
+      <span id="vaultMode" class="state">Rule status pending</span>
+    </div>
     <button id="refreshVault" class="ghost" type="button">Refresh vault</button>
   </section>
-  <nav class="tabs" role="tablist" aria-label="AgentPay verifier">
-    <button id="tabCompare" role="tab" aria-selected="true" aria-controls="comparison">Compare 3 Orders &amp; Tamper Playground</button>
-    <button id="tabDrills" role="tab" aria-selected="false" aria-controls="safetyDrills" tabindex="-1">Safety &amp; Chaos Lab</button>
-    <button id="tabWallet" role="tab" aria-selected="false" aria-controls="browserWallet" tabindex="-1">Browser Test Wallet</button>
-    <button id="tabProofs" role="tab" aria-selected="false" aria-controls="payments" tabindex="-1">Proofs &amp; MCP 5-Tool Flow</button>
+
+  <nav class="tabs" role="tablist" aria-label="AgentPay console">
+    <button id="tabCompare" role="tab" aria-selected="true" aria-controls="comparison">Purchase Firewall &amp; 402 Studio</button>
+    <button id="tabDrills" role="tab" aria-selected="false" aria-controls="safetyDrills" tabindex="-1">10 Soroban Drills &amp; Chaos Lab</button>
+    <button id="tabWallet" role="tab" aria-selected="false" aria-controls="browserWallet" tabindex="-1">Live Testnet Vault Sandbox</button>
+    <button id="tabProofs" role="tab" aria-selected="false" aria-controls="payments" tabindex="-1">Ledger Proofs &amp; MCP 5-Tool Flow</button>
   </nav>
 
   <section class="panel" id="comparison" role="tabpanel" aria-labelledby="tabCompare">
     <div class="bento compare">
       <article class="card">
-        <div class="toolbar"><div><h2>One mandate, three orders</h2><p class="sub">Only the v2 purchase commitment changes. Simulations use the same 1.5 XLM price.</p></div><button id="run" type="button">Run live comparison</button></div>
-        <table><thead><tr><th scope="col">Order &amp; commitment</th><th scope="col">XLM</th><th scope="col">Result</th></tr></thead>
+        <div class="toolbar">
+          <div>
+            <span class="section-kicker">On-Chain Mandate Benchmark</span>
+            <h2>One mandate, three 1.5 XLM orders</h2>
+            <p class="sub">Price, merchant, nonce and expiry stay identical — only the v2 purchase commitment changes.</p>
+          </div>
+          <button id="run" type="button">Run live comparison</button>
+        </div>
+        <table><thead><tr><th scope="col">Order &amp; v2 SHA-256</th><th scope="col">XLM</th><th scope="col">Verdict</th></tr></thead>
           <tbody>
-            <tr><td><strong>Original</strong><code class="hash"></code></td><td>1.5</td><td><span class="verdict state">Pending</span></td></tr>
+            <tr><td><strong>Approved baseline</strong><code class="hash"></code></td><td>1.5</td><td><span class="verdict state">Pending</span></td></tr>
             <tr><td><strong>Query ?tier=pro</strong><code class="hash"></code></td><td>1.5</td><td><span class="verdict state">Pending</span></td></tr>
             <tr><td><strong>SKU -pro</strong><code class="hash"></code></td><td>1.5</td><td><span class="verdict state">Pending</span></td></tr>
           </tbody>
         </table>
         <output id="summary" aria-live="polite">No live result yet. Recorded ledger 6282076 accepted the original and blocked both changes with #16.</output>
       </article>
+
       <article class="card" aria-labelledby="tamperTitle">
-        <h2 id="tamperTitle">Interactive Purchase Tamper &amp; HTTP 402 Playground</h2>
-        <p class="sub">Set the terms, then try to trick the agent. Change a field or pick a preset to compare the SDK quote gate with the vault’s expected verdict.</p>
-        <div id="presetBar" class="actions" aria-label="Order presets">
-          <button class="ghost" data-preset="approved-signal" type="button">Approved order</button>
-          <button class="ghost" data-preset="prompt-injected-query" type="button">Injected query</button>
+        <span class="section-kicker">Interactive Policy &amp; HTTP 402 Inspector</span>
+        <h2 id="tamperTitle">Purchase Tamper &amp; Quote Firewall Playground</h2>
+        <p class="sub">Pick an attack vector or edit any field to see how the pre-sign SDK gate and the on-chain Soroban vault respond.</p>
+        <div id="presetBar" class="preset-strip" aria-label="Order presets">
+          <button class="ghost" data-preset="approved-signal" data-active="true" type="button">Approved 1.5 XLM</button>
+          <button class="ghost" data-preset="prompt-injected-query" type="button">Injected ?tier=pro</button>
           <button class="ghost" data-preset="sku-substitution" type="button">Swapped SKU</button>
-          <button class="ghost" data-preset="cross-asset-bait" type="button">USDC bait</button>
-          <button class="ghost" data-preset="payee-substitution" type="button">Changed payee</button>
-          <button class="ghost" data-preset="over-budget-spike" type="button">Price spike</button>
+          <button class="ghost" data-preset="cross-asset-bait" type="button">USDC Asset Bait</button>
+          <button class="ghost" data-preset="payee-substitution" type="button">Payee Hijack</button>
+          <button class="ghost" data-preset="over-budget-spike" type="button">25 XLM Price Spike</button>
         </div>
         <div class="tamper-fields">
-          <label for="quote">Quoted amount<input id="quote" value="1.5" inputmode="decimal" maxlength="24" autocomplete="off"></label>
-          <label for="tamperSku">SKU<input id="tamperSku" value="premium-market-signal" maxlength="256" autocomplete="off"></label>
-          <label for="tamperQuery">URL query<input id="tamperQuery" placeholder="tier=pro" maxlength="2048" autocomplete="off"></label>
+          <label for="quote">Quoted amount (XLM)<input id="quote" value="1.5" inputmode="decimal" maxlength="24" autocomplete="off"></label>
+          <label for="tamperSku">Product SKU<input id="tamperSku" value="premium-market-signal" maxlength="256" autocomplete="off"></label>
+          <label for="tamperQuery">Canonical URL query<input id="tamperQuery" placeholder="tier=pro" maxlength="2048" autocomplete="off"></label>
           <label for="tamperAsset">Quoted asset<select id="tamperAsset"><option>XLM</option><option>USDC</option></select></label>
           <label for="tamperNetwork">Quoted network<select id="tamperNetwork"><option>stellar:testnet</option><option>stellar:pubnet</option></select></label>
           <label for="tamperMerchant">Quoted payee<select id="tamperMerchant"><option value="GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G">Approved Merchant</option><option value="GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF">Unlisted Attacker Address</option></select></label>
         </div>
         <output id="priceResult" aria-live="polite"></output>
+
+        <div class="decision-console">
+          <div class="layer-group">
+            <div class="layer-card"><h4>Layer 1 · SDK / MCP Pre-Sign Gate</h4><output id="layer1Verdict" class="state" aria-live="polite">Checking…</output></div>
+            <div class="layer-card"><h4>Layer 2 · Soroban Smart Vault</h4><output id="layer2Verdict" class="state" aria-live="polite">Checking…</output></div>
+          </div>
+          <div class="actions">
+            <button id="simulateCustomOrder" type="button" disabled>Simulate Order on Stellar Testnet</button>
+            <button id="copyCustomXdr" class="ghost" type="button" disabled>Copy Unsigned XDR</button>
+            <span id="customCopyStatus" class="sub" role="status"></span>
+          </div>
+          <output id="customSimResult" aria-live="polite">Ready to simulate. No payment is signed or submitted.</output>
+          <div id="xdrCopyFallback" class="copy-fallback" hidden>
+            <label for="customXdrText">Unsigned XDR · copy the selected text</label>
+            <textarea id="customXdrText" readonly></textarea>
+          </div>
+        </div>
+
+        <p class="tamper-hash"><strong>Candidate Commitment Digest (v2 SHA-256)</strong><code id="tamperHash">Calculating…</code></p>
         <table class="tamper-table" aria-label="Approved and quoted fields">
-          <thead><tr><th scope="col">Field</th><th scope="col">Approved</th><th scope="col">Candidate</th><th scope="col">Status</th></tr></thead>
+          <thead><tr><th scope="col">Field</th><th scope="col">Buyer Approved</th><th scope="col">Candidate Quote</th><th scope="col">Integrity</th></tr></thead>
           <tbody id="tamperDiffBody"></tbody>
         </table>
-        <p class="tamper-hash"><strong>Candidate SHA-256</strong><code id="tamperHash">Calculating…</code></p>
-        <div class="layer-group">
-          <div><h4>Layer 1 · SDK/MCP Pre-Sign</h4><output id="layer1Verdict" class="state" aria-live="polite">Checking…</output></div>
-          <div><h4>Layer 2 · Soroban Vault · Expected</h4><output id="layer2Verdict" class="state" aria-live="polite">Checking…</output></div>
-        </div>
-        <div class="actions">
-          <button id="simulateCustomOrder" type="button" disabled>Simulate Order on Stellar Testnet</button>
-          <button id="copyCustomXdr" class="ghost" type="button" disabled>Copy Unsigned XDR</button>
-        </div>
-        <output id="customSimResult" aria-live="polite">Ready to simulate. No payment is signed or submitted.</output>
-        <span id="customCopyStatus" class="sub" role="status"></span>
-        <div id="xdrCopyFallback" class="copy-fallback" hidden>
-          <label for="customXdrText">Unsigned XDR · copy the selected text</label>
-          <textarea id="customXdrText" readonly></textarea>
-        </div>
       </article>
     </div>
   </section>
@@ -391,7 +504,10 @@ footer {padding-block:18px 0;color:var(--muted);font-size:13px}
   <p class="sub" style="margin-top:20px">Contract, agent and merchant addresses are public testnet
   addresses from <code>deployment.json</code>. Testnet funds have no value.</p>
 </details>
-  <footer>External developer pilot participants · 0. The 10-agent AI team develops and tests the project internally.</footer>
+  <footer>
+    <span><strong>AgentPay Guard v6.6</strong> · Non-custodial Soroban Smart-Account Firewall for HTTP x402 &amp; MCP agents.</span>
+    <span>External developer pilot participants: <strong>0</strong> · Internal engineering &amp; QA by the 10-agent AI team.</span>
+  </footer>
 </main>
 <script src="stellar-sdk.min.js"></script>
 <script>
@@ -933,7 +1049,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   const caseRows = evidence.comparison.cases;
   const hashes = [...document.querySelectorAll('.hash')];
   const verdicts = [...document.querySelectorAll('.verdict')];
-  caseRows.forEach((row, index) => { hashes[index].textContent = row.hash; });
+  caseRows.forEach((row, index) => { hashes[index].textContent = row.hash; hashes[index].title = row.hash; });
   function simulationInvoice(sim) {
     const value = scValue(sim);
     if (!ArrayBuffer.isView(value) || value.byteLength !== 32) {
@@ -1436,6 +1552,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       });
       $('tamperDiffBody').replaceChildren(...rows);
       $('tamperHash').textContent = result.hash;
+      $('tamperHash').title = result.hash;
       setVerdict('layer1Verdict', result.layer1Sdk.verdict, result.layer1Sdk.allowed, result.layer1Sdk.detail);
       setVerdict('layer2Verdict', result.layer2Soroban.verdict, result.layer2Soroban.expectedAllowed, result.layer2Soroban.detail);
       canSimulate = Boolean(server && result.amountStroops);
@@ -1449,7 +1566,10 @@ window.addEventListener('online', loadLegacyIfOpen);
     syncSimulationButton();
   }
   for (const id of Object.values(orderFields)) {
-    $(id).addEventListener($(id).tagName === 'SELECT' ? 'change' : 'input', updateTamper);
+    $(id).addEventListener($(id).tagName === 'SELECT' ? 'change' : 'input', () => {
+      for (const chip of $('presetBar').querySelectorAll('button[data-preset]')) chip.removeAttribute('data-active');
+      updateTamper();
+    });
   }
   $('presetBar').onclick = async (event) => {
     const button = event.target.closest('button[data-preset]');
@@ -1457,6 +1577,9 @@ window.addEventListener('online', loadLegacyIfOpen);
     const cockpit = await cockpitModule;
     const preset = cockpit?.ATTACK_PRESETS.find(item => item.id === button.dataset.preset);
     if (!preset) return;
+    for (const chip of $('presetBar').querySelectorAll('button[data-preset]')) {
+      chip.toggleAttribute('data-active', chip === button);
+    }
     for (const [field, id] of Object.entries(orderFields)) $(id).value = preset.order[field];
     await updateTamper();
   };
