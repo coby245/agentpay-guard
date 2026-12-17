@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `npx agentpay-guard` — Unified CLI entrypoint for AI agents, MCP hosts, and Stellar developers.
+// `node ./bin/agentpay-guard.mjs` — Unified CLI entrypoint for AI agents, MCP hosts, and Stellar developers.
 //
 // Subcommands:
 //   agentpay-guard mcp                     Start the 5-tool stdio JSON-RPC 2.0 MCP server
@@ -8,7 +8,9 @@
 //   agentpay-guard problem [preset-id]     Emit RFC 9457 application/problem+json for an attack vector
 //   agentpay-guard live                    Launch the local Smart-Account Vault Web Terminal
 //   agentpay-guard pilot [flags]           Run the consent-gated developer pilot trial
+//   agentpay-guard pilot:verify <dir|file> Validate collected pilot-session@1 JSON reports
 //   agentpay-guard mainnet:check [--offline] Probe live Stellar Mainnet Protocol 30 & SAC footprints
+//   agentpay-guard mainnet:init            Generate disposable .env.mainnet (mode 0600) in current directory
 
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -43,8 +45,9 @@ function printHelp() {
     '  problem [preset-id]       Print RFC 9457 application/problem+json for a blocked quote preset',
     '  live                      Start local Smart-Account Vault Terminal on http://127.0.0.1:4021',
     '  pilot [--self-test]       Run interactive or self-test developer pilot session',
-    '  pilot:verify [dir]        Validate collected pilot-session@1 JSON reports',
+    '  pilot:verify <dir|file>   Validate collected pilot-session@1 JSON reports (defaults to docs/pilot-results)',
     '  mainnet:check [--offline] Verify Stellar Mainnet Protocol 30 RPC & XLM/USDC SAC footprints',
+    '  mainnet:init              Create/inspect disposable .env.mainnet burner keys in current directory',
     '',
     `Attack presets for 'problem': ${ATTACK_PRESETS.filter((p) => p.id !== 'approved-signal').map((p) => p.id).join(', ')}`,
   ].join('\n'));

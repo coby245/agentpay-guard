@@ -9,15 +9,16 @@
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 export const PROBLEM_BASE_URI = 'https://coby245.github.io/agentpay-guard/problems/';
 
-const SOROBAN_CODE_BY_NAME = Object.freeze({
+export const SOROBAN_CODE_BY_NAME = Object.freeze({
   MerchantNotAllowed: 5,
   MandateMismatch: 16,
   MandateExceeded: 18,
   InvoiceAlreadyRefunded: 23,
+  AgentSignerNotSet: 24,
   InvoiceCancelled: 26,
 });
 
-const PROBLEM_CATALOG = Object.freeze({
+export const PROBLEM_CATALOG = Object.freeze({
   InvalidQuoteAmount: {
     slug: 'invalid-quote-amount',
     title: 'Invalid HTTP 402 quote amount',
@@ -58,6 +59,21 @@ const PROBLEM_CATALOG = Object.freeze({
     title: 'Purchase exceeds remaining Soroban mandate allowance',
     status: 402,
   },
+  InvoiceAlreadyRefunded: {
+    slug: 'invoice-already-refunded',
+    title: 'Invoice has already been refunded on-chain',
+    status: 409,
+  },
+  InvoiceCancelled: {
+    slug: 'invoice-cancelled',
+    title: 'Invoice was cancelled before settlement',
+    status: 409,
+  },
+  PaymentOutcomeUncertain: {
+    slug: 'payment-outcome-uncertain',
+    title: 'Payment settlement outcome uncertain; reconcile before retrying',
+    status: 504,
+  },
   DeliveryVerificationFailed: {
     slug: 'delivery-verification-failed',
     title: 'Merchant delivery response failed post-payment verification',
@@ -70,15 +86,51 @@ const PROBLEM_CATALOG = Object.freeze({
   },
 });
 
+function safeHttpStatus(candidate, fallback) {
+  return Number.isInteger(candidate) && candidate >= 400 && candidate <= 599 ? candidate : fallback;
+}
+
+function safeDetail(candidate, fallback) {
+  if (typeof candidate === 'string') {
+    return candidate.trim().length > 0 ? candidate : fallback;
+  }
+  if (candidate === undefined || candidate === null) return fallback;
+  const text = String(candidate).trim();
+  return text.length > 0 ? text : fallback;
+}
+
+function safeUriReference(instance) {
+  if (instance === undefined || instance === null) return undefined;
+  if (
+    typeof instance !== 'string'
+    || instance.length === 0
+    || instance.trim() !== instance
+    || /[\s\u0000-\u001F\u007F<>"{}|\\^`]/.test(instance)
+  ) {
+    throw new TypeError('RFC 9457 instance must be a valid RFC 3986 URI reference without whitespace');
+  }
+  return instance;
+}
+
 function inferCodeFromGuardedFetch(result) {
+  if (result?.paymentUncertain === true) return 'PaymentOutcomeUncertain';
+  if (typeof result?.code === 'string' && Object.hasOwn(PROBLEM_CATALOG, result.code)) {
+    return result.code;
+  }
+  if (result?.receipt) return 'DeliveryVerificationFailed';
   const reason = String(result?.reason ?? '');
+  if (/InvoiceAlreadyRefunded|Error\(Contract,\s*#23\)|#23\b/i.test(reason)) return 'InvoiceAlreadyRefunded';
+  if (/InvoiceCancelled|Error\(Contract,\s*#26\)|#26\b/i.test(reason)) return 'InvoiceCancelled';
+  if (/MerchantNotAllowed|Error\(Contract,\s*#5\)|#5\b|outside.*allowlist/i.test(reason)) return 'MerchantNotAllowed';
+  if (/MandateExceeded|Error\(Contract,\s*#18\)|#18\b|mandate allowance/i.test(reason)) return 'MandateExceeded';
+  if (/MandateMismatch|Error\(Contract,\s*#16\)|#16\b|commitment|mandate binding failed/i.test(reason)) return 'MandateMismatch';
   if (/asset differs/i.test(reason)) return 'QuoteAssetMismatch';
   if (/network differs/i.test(reason)) return 'QuoteNetworkMismatch';
-  if (/payTo destination differs|merchant/i.test(reason)) return 'QuotePayeeMismatch';
+  if (/payTo destination differs|payee differs/i.test(reason)) return 'QuotePayeeMismatch';
   if (/exceeds budget|exceeds maxAmount|exceeds the buyer-approved price/i.test(reason)) return 'QuoteAmountExceeded';
-  if (/commitment|MandateMismatch|#16/i.test(reason)) return 'MandateMismatch';
-  if (/invalid or missing price|unparseable 402 quote|invalid maxAmount/i.test(reason)) return 'InvalidQuoteAmount';
-  if (result?.receipt) return 'DeliveryVerificationFailed';
+  if (/could not parse 402 quote|invalid or missing price|unparseable 402 quote|invalid maxAmount|quote body/i.test(reason)) {
+    return 'InvalidQuoteAmount';
+  }
   return 'PaymentRejected';
 }
 
@@ -87,9 +139,10 @@ function inferCodeFromGuardedFetch(result) {
  * Returns `null` when the order/result is allowed (`decision === 'allow'` or both layers pass).
  */
 export function toProblemDetails(input, options = {}) {
-  if (!input || typeof input !== 'object') {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new TypeError('Expected an order evaluation or guardedFetch result object');
   }
+  const instance = safeUriReference(options.instance);
 
   // Shape A: evaluateCandidateOrder(...) output
   if (input.layer1Sdk && input.layer2Soroban) {
@@ -98,31 +151,37 @@ export function toProblemDetails(input, options = {}) {
     if (l1Ok && l2Ok) return null;
 
     const primaryLayer = !l1Ok ? 'layer1_sdk_presign' : 'layer2_soroban_check_auth';
-    const code = !l1Ok ? input.layer1Sdk.code : input.layer2Soroban.expectedCode;
+    const rawCode = !l1Ok ? input.layer1Sdk.code : input.layer2Soroban.expectedCode;
+    const code = typeof rawCode === 'string' && rawCode ? rawCode : 'PaymentRejected';
     const meta = PROBLEM_CATALOG[code] ?? PROBLEM_CATALOG.PaymentRejected;
     const sorobanCode = !l2Ok ? (SOROBAN_CODE_BY_NAME[input.layer2Soroban.expectedCode] ?? null) : null;
     const violatedFields = Array.isArray(input.diffs)
       ? input.diffs
-        .filter((d) => d.changed)
-        .map(({ field, approved, candidate }) => ({ field, approved, candidate }))
+        .filter((d) => d && d.changed)
+        .map(({ field, approved, candidate }) => ({
+          field: String(field),
+          approved: String(approved ?? ''),
+          candidate: String(candidate ?? ''),
+        }))
       : [];
 
-    const doc = {
+    const rawDetail = !l1Ok ? input.layer1Sdk.detail : input.layer2Soroban.detail;
+    const approvedCommitment = options.approvedCommitment ?? input.approvedCommitment;
+    return {
       type: `${PROBLEM_BASE_URI}${meta.slug}`,
       title: meta.title,
       status: meta.status,
-      detail: !l1Ok ? input.layer1Sdk.detail : input.layer2Soroban.detail,
+      detail: safeDetail(rawDetail, meta.title),
       code,
       enforcementLayer: primaryLayer,
       sorobanErrorCode: sorobanCode,
       signedStroops: '0',
       agentSignerBalanceStroops: '0',
-      ...(options.approvedCommitment ? { approvedCommitment: options.approvedCommitment } : {}),
+      ...(typeof approvedCommitment === 'string' && approvedCommitment ? { approvedCommitment } : {}),
       ...(typeof input.hash === 'string' && input.hash ? { candidateCommitment: input.hash } : {}),
-      ...(options.instance ? { instance: String(options.instance) } : {}),
+      ...(instance ? { instance } : {}),
       violatedFields,
     };
-    return doc;
   }
 
   // Shape B: guardedFetch(...) output
@@ -131,23 +190,42 @@ export function toProblemDetails(input, options = {}) {
     throw new TypeError('Unsupported input shape for toProblemDetails');
   }
 
-  const code = options.code ?? inferCodeFromGuardedFetch(input);
-  const meta = PROBLEM_CATALOG[code] ?? PROBLEM_CATALOG.PaymentRejected;
+  const uncertain = input.paymentUncertain === true;
   const hasReceipt = Boolean(input.receipt);
-  const status = Number.isInteger(input.status) && input.status >= 400 ? input.status : meta.status;
+  const code = options.code ?? (uncertain ? 'PaymentOutcomeUncertain' : inferCodeFromGuardedFetch(input));
+  const meta = PROBLEM_CATALOG[code] ?? PROBLEM_CATALOG.PaymentRejected;
+  const preserveUpstreamStatus = code === 'DeliveryVerificationFailed' || code === 'PaymentRejected';
+  const status = options.status !== undefined
+    ? safeHttpStatus(options.status, meta.status)
+    : preserveUpstreamStatus
+      ? safeHttpStatus(input.status, meta.status)
+      : meta.status;
+  const enforcementLayer = uncertain
+    ? (input.enforcementLayer ?? 'settlement_confirmation')
+    : hasReceipt
+      ? (input.enforcementLayer ?? 'delivery_verification')
+      : (input.enforcementLayer ?? (SOROBAN_CODE_BY_NAME[code] ? 'layer2_soroban_check_auth' : 'layer1_sdk_presign'));
+  const signedStroops = hasReceipt
+    ? 'settled_see_receipt'
+    : uncertain
+      ? 'unknown_reconcile_before_retry'
+      : '0';
 
   return {
     type: `${PROBLEM_BASE_URI}${meta.slug}`,
     title: meta.title,
     status,
-    detail: String(input.reason ?? meta.title),
+    detail: safeDetail(input.reason, meta.title),
     code,
-    enforcementLayer: hasReceipt ? 'delivery_verification' : 'layer1_sdk_presign',
-    sorobanErrorCode: SOROBAN_CODE_BY_NAME[code] ?? null,
-    signedStroops: hasReceipt ? 'settled_see_receipt' : '0',
-    ...(input.commitmentHash ? { approvedCommitment: input.commitmentHash } : {}),
-    ...(input.purpose ? { purpose: String(input.purpose) } : {}),
-    ...(options.instance ? { instance: String(options.instance) } : {}),
+    enforcementLayer,
+    sorobanErrorCode: Number.isInteger(input.sorobanErrorCode)
+      ? input.sorobanErrorCode
+      : (SOROBAN_CODE_BY_NAME[code] ?? null),
+    signedStroops,
+    paymentUncertain: uncertain,
+    ...(typeof input.commitmentHash === 'string' && input.commitmentHash ? { approvedCommitment: input.commitmentHash } : {}),
+    ...(input.purpose != null && String(input.purpose) ? { purpose: String(input.purpose) } : {}),
+    ...(instance ? { instance } : {}),
     ...(hasReceipt ? { receiptPresent: true } : {}),
   };
 }

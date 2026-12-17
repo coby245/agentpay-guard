@@ -215,7 +215,7 @@ export function buildPilotReport({
         const row = result?.rows?.find((entry) => entry.name === name);
         return {
           name, verdict: allowed(row?.verdict, ['ACCEPT', 'MandateMismatch (#16)', 'INCONCLUSIVE']),
-          ledger: Number.isSafeInteger(row?.ledger) && row.ledger > 0 ? row.ledger : null,
+          ledger: Number.isInteger(row?.ledger) && row.ledger > 0 && row.ledger <= 0xffffffff ? row.ledger : null,
           diagnostic: allowed(row?.diagnostic, diagnosticCodes),
         };
       });
@@ -224,7 +224,19 @@ export function buildPilotReport({
   });
   const safeFeedback = selfTest ? null : Object.fromEntries(feedbackQuestions.map(([key, , choices]) =>
     [key, allowed(feedback[key], choices.map(([value]) => value))]));
-  const technicalChecksPassed = safeSteps.every((step) => step.exitCode === 0);
+  const compInput = results.find((entry) => entry.id === 'comparison');
+  const comp = safeSteps[1];
+  const hasExplicitRows = Array.isArray(compInput?.rows);
+  const singleLedgerComparisonOk = comp?.status === 'MATCH'
+    && (!hasExplicitRows || (
+      comp.rows?.[0]?.verdict === 'ACCEPT'
+      && comp.rows?.[1]?.verdict === 'MandateMismatch (#16)'
+      && comp.rows?.[2]?.verdict === 'MandateMismatch (#16)'
+      && comp.rows.every((r) => r.ledger !== null)
+      && new Set(comp.rows.map((r) => r.ledger)).size === 1
+    ));
+  const technicalChecksPassed = safeSteps.every((step) => step.exitCode === 0)
+    && singleLedgerComparisonOk;
   return {
     schema: 'agentpay-guard/pilot-session@1',
     version: '6.6',

@@ -34,7 +34,12 @@ permission before publication.
    npm run pilot:session -- --output pilot-session-result.json
    ```
 
-   You can also run `node scripts/pilot-session.mjs --output pilot-session-result.json`.
+   You can also run `node ./bin/agentpay-guard.mjs pilot --output pilot-session-result.json`.
+   Keep personal or opt-in pilot reports outside Git unless consented, and validate a report file or folder mechanically with:
+
+   ```sh
+   npm run pilot:verify -- pilot-session-result.json
+   ```
    The CLI asks you to confirm that you are a human developer outside the
    project team. Press Enter when ready for each of the three checks. It runs
    the SDK request check against the approved request and a changed SKU,
@@ -70,7 +75,7 @@ with zero repository setup) or click **Run 31-Check Live Audit** and use the Tam
 to compare the approved query with `?tier=pro` and the SKU substitution. Offline, record
 the local hash checks and 12 Chaos outcomes as offline observations (`eligibleAsExternalTraction: false`). Build the file with `node scripts/standalone.mjs` if
 needed. You can also run `npm run live` and open the local verifier at
-`http://127.0.0.1:4021/`. For a CLI scorecard, run `npm run judge`. For the three-order comparison alone, run `npm run compare`. To mechanically validate collected JSON reports, run `npm run pilot:verify`.
+`http://127.0.0.1:4021/`. For a CLI scorecard, run `npm run judge`. For the three-order comparison alone, run `npm run compare`. To mechanically validate collected JSON reports in a directory (defaulting to `docs/pilot-results` when no path argument is supplied) or a single JSON file, run `npm run pilot:verify -- <dir-or-file>` and inspect `totalJsonFiles`, `internalSelfTestsIgnored`, and `uniqueEligibleSelfReportedCount` (`independentlyVerifiedExternalHumanCount` stays `0` until independently verified). When sharing feedback, participants may choose private DM/Discord (`Copy Pilot JSON`) or a public GitHub Issue (`Submit via GitHub Issue ↗`, which publishes the pasted JSON publicly). Unchecking research consent in the browser immediately clears any generated JSON buffer, fallback textarea, and pre-filled Issue URL.
 Record the route, elapsed time, verdicts, ledgers, and first blocker manually
 using the current fixture. The recorded baseline is ACCEPT, #16, #16
 on ledger 6282076. Compare your live observations with the [v6.4 evidence](evidence-v64-flagship.json).

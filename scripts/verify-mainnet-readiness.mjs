@@ -7,11 +7,12 @@
 //      on-chain footprint existence for Mainnet Native XLM SAC (`CAS3J7GY...`) and Official Circle
 //      Mainnet USDC SAC (`CCW67TSZ...`).
 //    - Checks local `.env.mainnet` disposable burner balance on Mainnet Horizon (if initialized)
-//      and prints zero-confusion funding instructions (`mainnetDeploymentStatus: "awaiting_burner_funding"`
-//      or `"ready_to_execute_mainnet_proof"`). Never fabricates a Mainnet deployment!
+//      and prints zero-confusion funding instructions (`mainnetDeploymentStatus: "awaiting_burner_funding"`,
+//      `"burner_not_initialized"`, or `"ready_to_execute_mainnet_proof"`). Never fabricates a Mainnet deployment!
 // 2. Post-deployment (`docs/evidence-v66-mainnet.json` present):
-//    - Cryptographically verifies the deployed Mainnet Vault instance & WASM hash on Mainnet Soroban RPC,
-//      every Mainnet Horizon transaction hash (`SUCCESS`), and the `0 XLM` agent balance invariant.
+//    - Cryptographically verifies the deployed Mainnet Vault `ScContractInstance` executable WASM hash AND
+//      `ContractCode` on Mainnet Soroban RPC, all 13 mandatory Mainnet Horizon transaction hashes (`SUCCESS`,
+//      source account, and ledger sequence), and the `0 XLM` (`404`) agent balance invariant.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -23,11 +24,16 @@ import {
   MAINNET_HORIZON_URL,
   MAINNET_NATIVE_SAC,
   MAINNET_RPC_URLS,
+  REQUIRED_MAINNET_TX_LABELS,
+  resolveRepoRoot,
 } from './mainnet-micro-proof.mjs';
 
 export const MAINNET_CIRCLE_USDC_ISSUER = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
 export const MAINNET_CIRCLE_USDC_SAC = new sdk.Asset('USDC', MAINNET_CIRCLE_USDC_ISSUER).contractId(sdk.Networks.PUBLIC);
 export const EXPECTED_WASM_BYTES = 28_638;
+
+const xdrField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
+const xdrBytes = (v) => (v instanceof Uint8Array ? v : (v?.value instanceof Uint8Array ? v.value : (typeof v?.toXDR === 'function' ? v.toXDR() : Buffer.from(v))));
 
 function readBurnerPublic(envPath) {
   if (!fs.existsSync(envPath)) return null;
@@ -37,7 +43,7 @@ function readBurnerPublic(envPath) {
   return owner ? { owner, agent } : null;
 }
 
-export function verifyLocalWasm(wasmPath = path.resolve(process.cwd(), 'contracts/allowance-guard.wasm')) {
+export function verifyLocalWasm(wasmPath = path.resolve(resolveRepoRoot(), 'contracts/allowance-guard.wasm')) {
   const bytes = fs.readFileSync(wasmPath);
   const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
   return {
@@ -48,23 +54,44 @@ export function verifyLocalWasm(wasmPath = path.resolve(process.cwd(), 'contract
   };
 }
 
+function decodeInstanceWasmHashHex(entryVal) {
+  const data = xdrField(entryVal, 'contractData');
+  const scVal = xdrField(data, 'val');
+  const instance = xdrField(scVal, 'instance');
+  const executable = xdrField(instance, 'executable');
+  const wasmHash = xdrField(executable, 'wasmHash');
+  if (!wasmHash) return null;
+  return Buffer.from(xdrBytes(wasmHash)).toString('hex');
+}
+
 async function probeMainnetRpc(rpcUrls = MAINNET_RPC_URLS) {
+  const custom = process.env.APG_MAINNET_RPC_URL;
+  const candidates = custom ? [custom, ...rpcUrls] : [...rpcUrls];
   const errors = [];
-  for (const url of rpcUrls) {
+  for (const url of candidates) {
     try {
       const server = new sdk.rpc.Server(url, { timeout: 12_000 });
-      const latest = await server.getLatestLedger();
+      const [latest, net] = await Promise.all([
+        server.getLatestLedger(),
+        typeof server.getNetwork === 'function'
+          ? server.getNetwork()
+          : Promise.resolve({ passphrase: sdk.Networks.PUBLIC }),
+      ]);
+      if (net?.passphrase && net.passphrase !== sdk.Networks.PUBLIC) {
+        throw new Error(`RPC passphrase mismatch (${net.passphrase})`);
+      }
       if (!Number.isInteger(latest?.sequence) || latest.sequence <= 0) {
         throw new Error('Invalid latestLedger response');
       }
       const xlmKey = new sdk.Contract(MAINNET_NATIVE_SAC).getFootprint();
       const usdcKey = new sdk.Contract(MAINNET_CIRCLE_USDC_SAC).getFootprint();
       const entries = await server.getLedgerEntries(xlmKey, usdcKey);
+      const protocolVersion = latest.protocolVersion ?? net?.protocolVersion ?? null;
       return {
-        ok: (entries.entries?.length ?? 0) === 2,
+        ok: (entries.entries?.length ?? 0) === 2 && protocolVersion === 30,
         rpcUrl: url,
         server,
-        protocolVersion: latest.protocolVersion ?? null,
+        protocolVersion,
         latestLedger: latest.sequence,
         nativeXlmSac: MAINNET_NATIVE_SAC,
         circleUsdcSac: MAINNET_CIRCLE_USDC_SAC,
@@ -81,15 +108,21 @@ async function fetchHorizonAccount(publicKey) {
   const res = await fetch(`${MAINNET_HORIZON_URL}/accounts/${publicKey}`, {
     signal: AbortSignal.timeout(10_000),
   });
-  if (res.status === 404) return { active: false, xlmBalance: '0' };
+  if (res.status === 404) return { active: false, xlmBalance: '0', horizonStatus: 404 };
   if (!res.ok) throw new Error(`Mainnet Horizon HTTP ${res.status}`);
   const data = await res.json();
   const native = (data.balances || []).find((b) => b.asset_type === 'native');
-  return { active: true, xlmBalance: native?.balance ?? '0' };
+  return { active: true, xlmBalance: native?.balance ?? '0', horizonStatus: 200 };
 }
 
-async function verifyMainnetEvidenceOnChain(evidence, server) {
+export async function verifyMainnetEvidenceOnChain(evidence, server) {
   const checks = [];
+  if (evidence?.schema !== 'agentpay-guard/evidence-v66-mainnet@1') {
+    throw new Error(`Unexpected Mainnet evidence schema: ${evidence?.schema}`);
+  }
+  if (evidence?.network !== 'stellar:pubnet' || evidence?.networkPassphrase !== sdk.Networks.PUBLIC) {
+    throw new Error('Mainnet evidence network / networkPassphrase does not match Stellar Public Mainnet');
+  }
   if (evidence.wasm?.sha256 !== EXPECTED_WASM_SHA256) {
     throw new Error(`Mainnet evidence WASM SHA-256 mismatch: ${evidence.wasm?.sha256}`);
   }
@@ -97,14 +130,49 @@ async function verifyMainnetEvidenceOnChain(evidence, server) {
   if (!sdk.StrKey.isValidContract(vaultId)) {
     throw new Error(`Invalid Mainnet vault contract ID: ${vaultId}`);
   }
-  const vaultEntries = await server.getLedgerEntries(new sdk.Contract(vaultId).getFootprint());
-  if (!vaultEntries.entries?.length) {
+  const ownerPub = evidence.vault?.owner;
+  const merchantPub = evidence.vault?.merchant;
+  const agentPub = evidence.vault?.zeroBalanceAgent;
+  if (!sdk.StrKey.isValidEd25519PublicKey(ownerPub) || !sdk.StrKey.isValidEd25519PublicKey(merchantPub) || !sdk.StrKey.isValidEd25519PublicKey(agentPub)) {
+    throw new Error('Mainnet evidence missing valid owner, merchant, or zeroBalanceAgent public keys');
+  }
+
+  const codeKey = sdk.xdr.LedgerKey.contractCode(
+    new sdk.xdr.LedgerKeyContractCode({ hash: Buffer.from(EXPECTED_WASM_SHA256, 'hex') }),
+  );
+  const vaultEntries = await server.getLedgerEntries(new sdk.Contract(vaultId).getFootprint(), codeKey);
+  const entriesList = vaultEntries.entries ?? [];
+  if (entriesList.length === 0) {
     throw new Error(`Mainnet vault ${vaultId} not found on ledger`);
   }
-  checks.push({ check: 'vault_instance_live', ok: true, contractId: vaultId });
+  const instanceEntry = entriesList.find((e) => decodeInstanceWasmHashHex(e.val) !== null) ?? entriesList[0];
+  const instanceWasmHash = decodeInstanceWasmHashHex(instanceEntry?.val);
+  if (instanceWasmHash !== EXPECTED_WASM_SHA256) {
+    throw new Error(`Mainnet vault executable WASM hash (${instanceWasmHash ?? 'missing'}) mismatches expected ${EXPECTED_WASM_SHA256}`);
+  }
+  checks.push({ check: 'vault_instance_and_wasm_verified', ok: true, contractId: vaultId, wasmSha256: instanceWasmHash });
 
-  const txEntries = Object.entries(evidence.transactions || {});
+  // Verify zero-balance agent invariant live on Mainnet Horizon
+  const agentAcc = await fetchHorizonAccount(agentPub);
+  if (agentAcc.active && Number(agentAcc.xlmBalance) > 0) {
+    throw new Error(`Zero-balance agent invariant failed: ${agentPub} holds ${agentAcc.xlmBalance} XLM on Mainnet`);
+  }
+  checks.push({ check: 'zero_balance_agent_unfunded', ok: true, agent: agentPub, horizonStatus: agentAcc.horizonStatus });
+
+  if (evidence.transactions && evidence.txs && JSON.stringify(evidence.transactions) !== JSON.stringify(evidence.txs)) {
+    throw new Error('Mainnet evidence `transactions` and `txs` maps disagree');
+  }
+  const txMap = evidence.transactions ?? evidence.txs ?? {};
+  const txEntries = Object.entries(txMap);
   if (txEntries.length === 0) throw new Error('Mainnet evidence contains 0 transactions');
+
+  for (const requiredLabel of REQUIRED_MAINNET_TX_LABELS) {
+    if (!txMap[requiredLabel]) {
+      throw new Error(`Mainnet evidence missing required transaction step "${requiredLabel}"`);
+    }
+  }
+
+  const merchantSignedLabels = new Set(['registerInvoiceA', 'registerInvoiceB', 'merchantRefundInvoice', 'mergeMerchantAccount']);
   for (const [label, txHash] of txEntries) {
     if (!/^[0-9a-f]{64}$/.test(txHash)) throw new Error(`Invalid tx hash for ${label}`);
     const res = await fetch(`${MAINNET_HORIZON_URL}/transactions/${txHash}`, {
@@ -113,18 +181,29 @@ async function verifyMainnetEvidenceOnChain(evidence, server) {
     if (!res.ok) throw new Error(`Mainnet Horizon HTTP ${res.status} for tx ${label} (${txHash})`);
     const tx = await res.json();
     if (tx.successful !== true) throw new Error(`Mainnet tx ${label} was not successful`);
-    checks.push({ check: `tx_${label}`, ok: true, hash: txHash, ledger: tx.ledger_attr });
+    const ledgerSeq = tx.ledger ?? tx.ledger_attr ?? null;
+    if (!Number.isInteger(ledgerSeq) || ledgerSeq <= 0) {
+      throw new Error(`Mainnet Horizon tx ${label} missing valid ledger number`);
+    }
+    const expectedSource = merchantSignedLabels.has(label) ? merchantPub : ownerPub;
+    if (tx.source_account && tx.source_account !== expectedSource) {
+      throw new Error(`Mainnet tx ${label} source_account (${tx.source_account}) mismatches expected ${expectedSource}`);
+    }
+    checks.push({ check: `tx_${label}`, ok: true, hash: txHash, ledger: ledgerSeq });
   }
   return checks;
 }
 
 export async function checkMainnetReadiness({
-  repoRoot = process.cwd(),
+  repoRoot,
   offline = false,
 } = {}) {
-  const wasm = verifyLocalWasm(path.resolve(repoRoot, 'contracts/allowance-guard.wasm'));
-  const envPath = path.resolve(repoRoot, '.env.mainnet');
-  const evidencePath = path.resolve(repoRoot, 'docs/evidence-v66-mainnet.json');
+  const resolvedRoot = repoRoot ? path.resolve(repoRoot) : resolveRepoRoot();
+  const wasm = verifyLocalWasm(path.resolve(resolvedRoot, 'contracts/allowance-guard.wasm'));
+  const cwdEnv = path.resolve(process.cwd(), '.env.mainnet');
+  const rootEnv = path.resolve(resolvedRoot, '.env.mainnet');
+  const envPath = fs.existsSync(cwdEnv) ? cwdEnv : rootEnv;
+  const evidencePath = path.resolve(resolvedRoot, 'docs/evidence-v66-mainnet.json');
   const burner = readBurnerPublic(envPath);
   const hasEvidence = fs.existsSync(evidencePath);
 
@@ -159,11 +238,17 @@ export async function checkMainnetReadiness({
   }
 
   let verifiedMainnetProof = null;
-  let mainnetDeploymentStatus = burnerStatus?.readyForProof
-    ? 'ready_to_execute_mainnet_proof'
-    : 'awaiting_burner_funding';
+  let mainnetDeploymentStatus = !burnerStatus
+    ? 'awaiting_burner_funding'
+    : burnerStatus.readyForProof
+      ? 'ready_to_execute_mainnet_proof'
+      : 'awaiting_burner_funding';
 
+  const networkReady = wasm.ok && rpc.ok && rpc.protocolVersion === 30;
   if (hasEvidence) {
+    if (!networkReady) {
+      throw new Error(`Refusing post-deployment Mainnet verification: Protocol 30 / WASM check failed (protocol=${rpc.protocolVersion})`);
+    }
     const evidence = JSON.parse(fs.readFileSync(evidencePath, 'utf8'));
     const checks = await verifyMainnetEvidenceOnChain(evidence, rpc.server);
     mainnetDeploymentStatus = 'verified_on_mainnet';
@@ -175,7 +260,7 @@ export async function checkMainnetReadiness({
   }
 
   return {
-    ok: wasm.ok && rpc.ok && rpc.protocolVersion === 30,
+    ok: networkReady,
     mode: 'live_mainnet_probe',
     wasm,
     mainnetRpc: {
@@ -187,6 +272,7 @@ export async function checkMainnetReadiness({
       sacEntriesVerified: rpc.sacEntriesVerified,
     },
     mainnetDeploymentStatus,
+    burnerInitialized: Boolean(burnerStatus),
     burnerStatus,
     verifiedMainnetProof,
   };

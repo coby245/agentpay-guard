@@ -1,69 +1,216 @@
-// Extend the Soroban state TTL of the deployed allowance-guard vaults so
-// an idle vault is not archived (archived instance storage makes
-// spend/withdraw fail until restored).
+// Extend the Soroban state TTL of all deployed AgentPay Guard Testnet vaults AND their
+// persistent Mandate / Invoice / Refunded records so idle evidence vaults remain live
+// well past the January–February 2027 hackathon judging window.
 //
 // Why a script in addition to contract TTL bumps: Soroban TTL extension is
-// permissionless — anyone may pay rent to extend entries via the
-// ExtendFootprintTtl host operation, no owner key or redeploy needed.
-// Extending ContractInstance + ContractCode keeps vault configuration, caps,
-// allowlists, and bytecode live; individual Mandate, Invoice, and Refunded
-// records live in separate Persistent entries that are extended automatically
-// on contract writes or via AllowanceGuard::bump_ttl(mandate_id, invoice_id).
+// permissionless — ANY funded Testnet account (including a disposable Friendbot key
+// if `.env` is absent) may pay rent to extend entries via `Operation.extendFootprintTtl`,
+// without needing the Vault owner's secret key or redeploying anything.
 //
-// Run: npm run extend-ttl [-- <contractId> ...]
-// Defaults to the XLM vault (deployment.json) and USDC vault
-// (deployment-usdc.json). Signs with the agent wallet (any funded testnet
-// account may pay the rent); the owner secret is not needed.
+// Compatible with `@stellar/stellar-sdk@17.5.0` (`ContractDataDurability.persistent` enum value).
+// Run: `npm run extend-ttl [-- <contractId> ...]`
+
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { loadWallets } from '../src/stellar.mjs';
-import { rpc } from '../src/contract.mjs';
 
-const EXTEND_TO_LEDGERS = 518_400; // ~30 days at ~5s/ledger
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TESTNET_RPC = process.env.SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
+// ~72 days at ~5s/ledger -> extends beyond end of February 2027 (within maxEntryTtl = 3,110,400)
+const EXTEND_TO_LEDGERS = Number(process.env.APG_EXTEND_TO_LEDGERS || 1_250_000);
 
-function defaultTargets() {
-  const targets = [];
-  for (const f of ['deployment.json', 'deployment-usdc.json']) {
-    try {
-      const d = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), f), 'utf8'));
-      if (d.contractId && d.wasmHash) targets.push({ label: f, contractId: d.contractId, wasmHash: d.wasmHash });
-    } catch { /* file absent: skip */ }
-  }
-  return targets;
-}
+const xdrField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
+const persistentDurability = () => (
+  typeof StellarSdk.xdr.ContractDataDurability.persistent === 'function'
+    ? StellarSdk.xdr.ContractDataDurability.persistent()
+    : StellarSdk.xdr.ContractDataDurability.persistent
+);
 
-function ledgerKeys({ contractId, wasmHash }) {
-  const instanceKey = StellarSdk.xdr.LedgerKey.contractData(
+function buildTupleDataKey(contractId, variantSymbol, hexId32) {
+  return StellarSdk.xdr.LedgerKey.contractData(
     new StellarSdk.xdr.LedgerKeyContractData({
       contract: StellarSdk.Address.fromString(contractId).toScAddress(),
-      key: StellarSdk.xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: StellarSdk.xdr.ContractDataDurability.persistent(),
+      key: StellarSdk.xdr.ScVal.scvVec([
+        StellarSdk.xdr.ScVal.scvSymbol(variantSymbol),
+        StellarSdk.xdr.ScVal.scvBytes(Buffer.from(hexId32, 'hex')),
+      ]),
+      durability: persistentDurability(),
     }),
   );
+}
+
+function buildInstanceAndCodeKeys(contractId, wasmHash) {
+  const instanceKey = new StellarSdk.Contract(contractId).getFootprint();
   const codeKey = StellarSdk.xdr.LedgerKey.contractCode(
     new StellarSdk.xdr.LedgerKeyContractCode({ hash: Buffer.from(wasmHash, 'hex') }),
   );
   return [instanceKey, codeKey];
 }
 
-async function liveUntil(keys) {
-  const res = await rpc.getLedgerEntries(...keys);
-  const latest = res.latestLedger;
-  return res.entries.map((e) => ({
-    liveUntilLedgerSeq: e.liveUntilLedgerSeq ?? null,
-    ledgersLeft: e.liveUntilLedgerSeq ? e.liveUntilLedgerSeq - latest : null,
-  }));
+function readJsonIfExists(relPath) {
+  const full = path.resolve(REPO_ROOT, relPath);
+  if (!fs.existsSync(full)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(full, 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
-async function extendOne(signer, target) {
-  const keys = ledgerKeys(target);
-  const before = await liveUntil(keys);
-  console.log(`${target.label}: ${target.contractId}`);
-  console.log(`  before: instance ${JSON.stringify(before[0])}, code ${JSON.stringify(before[1])}`);
+export function discoverEvidenceTargets() {
+  const byId = new Map();
+  const addTarget = (label, contractId, wasmHash, extraKeys = []) => {
+    if (!contractId || !wasmHash) return;
+    const existing = byId.get(contractId);
+    if (existing) {
+      existing.extraKeys.push(...extraKeys);
+      return;
+    }
+    byId.set(contractId, { label, contractId, wasmHash, extraKeys: [...extraKeys] });
+  };
+
+  for (const depFile of ['deployment.json', 'deployment-usdc.json']) {
+    const d = readJsonIfExists(depFile);
+    if (d?.contractId && d?.wasmHash) {
+      const extras = [];
+      if (/^[0-9a-f]{64}$/i.test(d.demoMandate?.mandateId ?? '')) {
+        extras.push({ label: 'Mandate(demo)', key: buildTupleDataKey(d.contractId, 'Mandate', d.demoMandate.mandateId) });
+      }
+      addTarget(depFile, d.contractId, d.wasmHash, extras);
+    }
+  }
+
+  const flagship = readJsonIfExists('docs/evidence-v64-flagship.json');
+  if (flagship?.wasm?.sha256) {
+    const wasmHash = flagship.wasm.sha256;
+    if (flagship.vault?.contractId) {
+      const cid = flagship.vault.contractId;
+      const extras = [];
+      if (flagship.mandate?.mandateId) {
+        extras.push({ label: 'Mandate(flagship)', key: buildTupleDataKey(cid, 'Mandate', flagship.mandate.mandateId) });
+      }
+      for (const [name, inv] of Object.entries(flagship.invoices || {})) {
+        if (inv?.invoiceId) {
+          extras.push({ label: `Invoice(${name})`, key: buildTupleDataKey(cid, 'Invoice', inv.invoiceId) });
+        }
+        if (inv?.refunded && inv?.invoiceId) {
+          extras.push({ label: `Refunded(${name})`, key: buildTupleDataKey(cid, 'Refunded', inv.invoiceId) });
+        }
+      }
+      addTarget('evidence-v64-xlm', cid, wasmHash, extras);
+    }
+    if (flagship.httpX402UsdcVault?.contractId) {
+      const cid = flagship.httpX402UsdcVault.contractId;
+      const extras = [];
+      if (flagship.httpX402UsdcVault.mandateId) {
+        extras.push({ label: 'Mandate(usdc)', key: buildTupleDataKey(cid, 'Mandate', flagship.httpX402UsdcVault.mandateId) });
+      }
+      if (flagship.httpX402UsdcVault.invoiceId) {
+        extras.push({ label: 'Invoice(usdc)', key: buildTupleDataKey(cid, 'Invoice', flagship.httpX402UsdcVault.invoiceId) });
+      }
+      addTarget('evidence-v64-usdc', cid, wasmHash, extras);
+    }
+  }
+
+  const mpp = readJsonIfExists('docs/evidence-v66-mpp.json');
+  if (mpp?.vaultContractId && mpp?.wasmSha256) {
+    const cid = mpp.vaultContractId;
+    const extras = [];
+    if (mpp.mandateId) {
+      extras.push({ label: 'Mandate(mpp)', key: buildTupleDataKey(cid, 'Mandate', mpp.mandateId) });
+    }
+    if (mpp.invoiceId) {
+      extras.push({ label: 'Invoice(mpp)', key: buildTupleDataKey(cid, 'Invoice', mpp.invoiceId) });
+    }
+    addTarget('evidence-v66-mpp', cid, mpp.wasmSha256, extras);
+  }
+
+  return [...byId.values()];
+}
+
+async function resolveCliTarget(rpc, contractId) {
+  const known = discoverEvidenceTargets().find((t) => t.contractId === contractId);
+  if (known) return known;
+  const instanceKey = new StellarSdk.Contract(contractId).getFootprint();
+  const res = await rpc.getLedgerEntries(instanceKey);
+  const entryVal = res.entries?.[0]?.val;
+  const data = xdrField(entryVal, 'contractData');
+  const scVal = xdrField(data, 'val');
+  const instance = xdrField(scVal, 'instance');
+  const executable = xdrField(instance, 'executable');
+  const wasmRaw = xdrField(executable, 'wasmHash');
+  const wasmBytes = wasmRaw instanceof Uint8Array ? wasmRaw : (wasmRaw?.value instanceof Uint8Array ? wasmRaw.value : (typeof wasmRaw?.toXDR === 'function' ? wasmRaw.toXDR() : wasmRaw));
+  const wasmHash = wasmBytes ? Buffer.from(wasmBytes).toString('hex') : null;
+  if (!wasmHash) {
+    throw new Error(`Contract ${contractId} not found on RPC (or archived — run stellar contract restore first)`);
+  }
+  return { label: 'cli', contractId, wasmHash, extraKeys: [] };
+}
+
+async function resolveRentPayer(rpc) {
+  const envPath = path.resolve(REPO_ROOT, '.env');
+  if (fs.existsSync(envPath)) {
+    const text = fs.readFileSync(envPath, 'utf8');
+    const sec = text.match(/^(?:AGENT_SECRET|FACILITATOR_SECRET|OWNER_SECRET)=(S[A-Z2-7]{55})\s*$/m)?.[1];
+    if (sec) {
+      const kp = StellarSdk.Keypair.fromSecret(sec);
+      try {
+        await rpc.getAccount(kp.publicKey());
+        return kp;
+      } catch { /* fall through to Friendbot rent payer */ }
+    }
+  }
+  const ephemeral = StellarSdk.Keypair.random();
+  const res = await fetch(`https://friendbot.stellar.org/?addr=${ephemeral.publicKey()}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`Friendbot HTTP ${res.status} funding TTL rent payer`);
+  return ephemeral;
+}
+
+function dedupeNamedKeys(namedKeys) {
+  const seen = new Set();
+  const out = [];
+  for (const item of namedKeys) {
+    const b64 = item.key.toXDR('base64');
+    if (seen.has(b64)) continue;
+    seen.add(b64);
+    out.push({ ...item, b64 });
+  }
+  return out;
+}
+
+async function inspectTtls(rpc, namedKeys) {
+  const res = await rpc.getLedgerEntries(...namedKeys.map((k) => k.key));
+  const latest = res.latestLedger;
+  const byB64 = new Map((res.entries || []).map((e) => [e.key.toXDR('base64'), e]));
+  return namedKeys.map((item) => {
+    const entry = byB64.get(item.b64);
+    const liveUntil = entry?.liveUntilLedgerSeq ?? null;
+    return {
+      label: item.label,
+      present: Boolean(entry),
+      liveUntilLedgerSeq: liveUntil,
+      ledgersLeft: liveUntil ? liveUntil - latest : null,
+    };
+  });
+}
+
+async function extendTarget(rpc, signer, target) {
+  const [instanceKey, codeKey] = buildInstanceAndCodeKeys(target.contractId, target.wasmHash);
+  const allNamed = dedupeNamedKeys([
+    { label: 'instance', key: instanceKey },
+    { label: 'wasmCode', key: codeKey },
+    ...target.extraKeys,
+  ]);
+  const before = await inspectTtls(rpc, allNamed);
+  const liveNamed = allNamed.filter((_, idx) => before[idx].present);
+  console.log(`\n${target.label}: ${target.contractId}`);
+  console.log(`  before (${liveNamed.length}/${allNamed.length} live): ${JSON.stringify(before)}`);
 
   const account = await rpc.getAccount(signer.publicKey());
-  const sorobanData = new StellarSdk.SorobanDataBuilder().setReadOnly(keys).build();
+  const sorobanData = new StellarSdk.SorobanDataBuilder().setReadOnly(liveNamed.map((k) => k.key)).build();
   const tx = new StellarSdk.TransactionBuilder(account, {
     fee: '1000000',
     networkPassphrase: StellarSdk.Networks.TESTNET,
@@ -72,62 +219,51 @@ async function extendOne(signer, target) {
     .setSorobanData(sorobanData)
     .setTimeout(120)
     .build();
+
   const sim = await rpc.simulateTransaction(tx);
   if (StellarSdk.rpc.Api.isSimulationError(sim)) {
     throw new Error(`extend-ttl simulation failed for ${target.contractId}: ${sim.error}`);
   }
   const prepared = StellarSdk.rpc.assembleTransaction(tx, sim).build();
   prepared.sign(signer);
+  const txHash = Buffer.from(prepared.hash()).toString('hex');
   const sent = await rpc.sendTransaction(prepared);
   if (sent.status === 'ERROR') {
-    throw new Error(`extend-ttl send failed: ${JSON.stringify(sent.errorResult || sent)}`);
+    throw new Error(`extend-ttl send failed for ${target.contractId}: ${txHash}`);
   }
-  let result = await rpc.getTransaction(sent.hash);
+  let result = await rpc.getTransaction(txHash);
   for (let i = 0; i < 30 && result.status === 'NOT_FOUND'; i++) {
     await new Promise((r) => setTimeout(r, 2000));
-    result = await rpc.getTransaction(sent.hash);
+    result = await rpc.getTransaction(txHash);
   }
-  if (result.status !== 'SUCCESS') throw new Error(`extend-ttl tx ${result.status} ${sent.hash}`);
-  const after = await liveUntil(keys);
-  console.log(`  extended: tx ${sent.hash}`);
-  console.log(`  after:  instance ${JSON.stringify(after[0])}, code ${JSON.stringify(after[1])}`);
-  return sent.hash;
+  if (result.status !== 'SUCCESS') throw new Error(`extend-ttl tx ${result.status} (${txHash})`);
+
+  const after = await inspectTtls(rpc, liveNamed);
+  console.log(`  extended (+${EXTEND_TO_LEDGERS} ledgers): tx ${txHash}`);
+  console.log(`  after:  ${JSON.stringify(after)}`);
+  return { contractId: target.contractId, txHash, after };
 }
 
-async function resolveTarget(contractId) {
-  const known = defaultTargets().find((t) => t.contractId === contractId);
-  if (known) return known;
-  // Look up the executable wasm hash directly from the contract instance on Soroban RPC
-  const instanceKey = StellarSdk.xdr.LedgerKey.contractData(
-    new StellarSdk.xdr.LedgerKeyContractData({
-      contract: StellarSdk.Address.fromString(contractId).toScAddress(),
-      key: StellarSdk.xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: StellarSdk.xdr.ContractDataDurability.persistent(),
-    }),
-  );
-  const res = await rpc.getLedgerEntries(instanceKey);
-  const wasmHash = res.entries?.[0]?.val
-    ?.contractData()
-    ?.val()
-    ?.instance()
-    ?.executable()
-    ?.wasmHash()
-    ?.toString('hex');
-  if (!wasmHash) {
-    throw new Error(`contract ${contractId} not found on RPC (or already archived — use stellar contract restore first)`);
+export async function runExtendTtl(cliIds = []) {
+  const rpc = new StellarSdk.rpc.Server(TESTNET_RPC);
+  const targets = cliIds.length
+    ? await Promise.all(cliIds.map((id) => resolveCliTarget(rpc, id)))
+    : discoverEvidenceTargets();
+  if (!targets.length) {
+    throw new Error('No deployment or evidence targets found to extend.');
   }
-  return { label: 'cli', contractId, wasmHash };
+  const signer = await resolveRentPayer(rpc);
+  const out = [];
+  for (const target of targets) {
+    out.push(await extendTarget(rpc, signer, target));
+  }
+  console.log('\nTTL extension complete across all evidence vaults & persistent records.');
+  return out;
 }
 
-const cliIds = process.argv.slice(2);
-const targets = cliIds.length
-  ? await Promise.all(cliIds.map(resolveTarget))
-  : defaultTargets();
-if (!targets.length) {
-  console.error('No deployment files found; nothing to extend.');
-  process.exit(1);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runExtendTtl(process.argv.slice(2)).catch((err) => {
+    console.error(err.stack || err);
+    process.exitCode = 1;
+  });
 }
-
-const { agent } = await loadWallets(); // agent pays rent; owner secret not loaded
-for (const target of targets) await extendOne(agent, target);
-console.log('TTL extension done. Re-run monthly (or before a demo after long idle).');

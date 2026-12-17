@@ -1,4 +1,6 @@
-# Demo video script — Stellar Hacks: Full Orbit (≤3 min, English, REQUIRED)
+# [Archived v3 Script] Demo video script — Stellar Hacks: Full Orbit (≤3 min, English)
+
+> **Archive note:** Historical v3 dashboard script preserved for build provenance. For the current **v6.6** demo video guide (note: demo video is **optional** under official Full Orbit rules in [`docs/rules-check.md`](rules-check.md)), see [`docs/demo-v6.md`](demo-v6.md).
 
 Format: screen recording of the dashboard (http://localhost:4020) + voiceover.
 Target 2:40. Show the Soroban contract card, real testnet transactions and the

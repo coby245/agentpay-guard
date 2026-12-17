@@ -142,7 +142,6 @@ export async function computeCanonicalCommitmentV2(descriptor) {
 
 function parseStroops(value) {
   if (typeof value !== 'string' && typeof value !== 'number') return null;
-  // Numbers can lose precision before reaching this API. Use decimal strings for large amounts.
   let decimal = String(value).trim();
   if (typeof value === 'number') decimal = decimal.replace(/^([1-9])e-7$/, '0.000000$1');
   if (!/^\d+(?:\.\d{1,7})?$/.test(decimal)) return null;
@@ -161,13 +160,13 @@ export const MCP_SCENARIOS = Object.freeze([
 ]);
 
 const mppEvidence = Object.freeze({
-  contractId: 'CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK',
-  mandateId: '3fd31f551f50b88e13206bac31b36b9677c15cef45231f0ffe0a75fe4e2e79b5',
-  mandateTx: '0398d0b05c367a55f6aa5d5e8ca65d70d524fdb7abeff36dc2c6cf541fae8ea6',
-  recordedOnChainPurposeHash: '3b3ec26d919d461bfbae792fe675a9f7178fd8d9f5642c15a4f3834f180e43d5',
-  invoiceId: '515bdf17d6de7fd0b812ca99a2159cb3e1c0f9463500b57ffebe42ba49f516ce',
-  txHash: '080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6',
-  zeroAgent: 'GD6AJV5AJTEAO522YCUGNYKB7NG2EQZLF6BMY7JRV73E3J2RCVIK74G4',
+  contractId: 'CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6',
+  mandateId: '24ccd7107a03dd9c663d8b3a291e3c82a189830a187c1f4d8a85358229510db3',
+  mandateTx: '4b66012f45d516f1585fa60bc12614ad29751a352125af7fe7d8b8c5b7c328a3',
+  recordedOnChainPurposeHash: '3e680eade375b9b703b66a3ccdd6a97c58f102e3a6b69d9de694d2d6407066cf',
+  invoiceId: '754e0a6bbcd59b6da3441c80f9c2467261cf7a3c8411f5df78c99c5f71b65c80',
+  txHash: '4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703',
+  zeroAgent: 'GAI2BFLFDYT2O3KRD3DLEHGTL43N2V7WSQYADOUIPA5IW4TLLSAZM23O',
 });
 
 const usdcEvidence = Object.freeze({
@@ -189,7 +188,6 @@ export function runMcpWalkthrough(scenarioId = 'happy-path') {
   const { contractId, mandateId, mandateTx } = evidence;
   const url = APPROVED_DESCRIPTOR.origin + (isMpp ? '/mpp/signal' : APPROVED_DESCRIPTOR.path);
   const maxAmount = blocked || isMpp ? 3 : 0.01;
-  // The XLM descriptor is recorded. The USDC preview uses illustrative purchase parameters.
   const commitment = blocked ? { ...APPROVED_DESCRIPTOR } : isMpp ? {
     ...APPROVED_DESCRIPTOR, path: '/mpp/signal', sku: 'mpp-dual-protocol-signal',
   } : {
@@ -336,7 +334,7 @@ export async function evaluateCandidateOrder(candidate = {}, approved = APPROVED
   } else if (approvedHash === APPROVED_COMMITMENT_HASH && amount > flagship.remainingStroops) {
     layer2Soroban = vaultResult(false, 'MandateExceeded', 'The amount exceeds the recorded remaining aggregate mandate budget.', ' (#18)');
   }
-  return { hash, matchesApprovedHash, amountStroops, diffs, layer1Sdk, layer2Soroban };
+  return { hash, approvedCommitment: approvedHash, matchesApprovedHash, amountStroops, diffs, layer1Sdk, layer2Soroban };
 }
 
 function bytes32(value) {
@@ -350,7 +348,6 @@ export async function buildCandidateSimulationTx(sdk, server, candidate = {}, fi
   if (!evaluation.amountStroops) throw new RangeError('InvalidQuoteAmount');
   const { hash, amountStroops } = evaluation;
   const merchant = candidate.merchant ?? approved.merchant;
-  // Use a funded source even when the invoice payee is an unfunded address.
   const source = fixture.source ?? approved.merchant;
   const [latest, account] = await Promise.all([server.getLatestLedger(), server.getAccount(source)]);
   const mandateExpiry = Number(fixture.mandateExpiry ?? approved.expiryLedger);
@@ -386,38 +383,74 @@ const PROBLEM_BY_CODE = Object.freeze({
   MerchantNotAllowed: ['merchant-not-allowed', 'Payee is outside the Soroban vault merchant allowlist', 402, 5],
   MandateMismatch: ['mandate-mismatch', 'Canonical v2 purchase commitment differs from buyer mandate', 402, 16],
   MandateExceeded: ['mandate-exceeded', 'Purchase exceeds remaining Soroban mandate allowance', 402, 18],
+  InvoiceAlreadyRefunded: ['invoice-already-refunded', 'Invoice has already been refunded on-chain', 409, 23],
+  AgentSignerNotSet: ['payment-rejected', 'Autonomous purchase rejected before settlement', 402, 24],
+  InvoiceCancelled: ['invoice-cancelled', 'Invoice was cancelled before settlement', 409, 26],
+  PaymentOutcomeUncertain: ['payment-outcome-uncertain', 'Payment settlement outcome uncertain; reconcile before retrying', 504, null],
+  DeliveryVerificationFailed: ['delivery-verification-failed', 'Merchant delivery response failed post-payment verification', 502, null],
+  PaymentRejected: ['payment-rejected', 'Autonomous purchase rejected before settlement', 402, null],
 });
 
+function safeProblemDetail(candidate, fallback) {
+  if (typeof candidate === 'string') return candidate.trim().length > 0 ? candidate : fallback;
+  if (candidate === undefined || candidate === null) return fallback;
+  const text = String(candidate).trim();
+  return text.length > 0 ? text : fallback;
+}
+
+function safeUriReference(instance) {
+  if (instance === undefined || instance === null) return undefined;
+  if (
+    typeof instance !== 'string'
+    || instance.length === 0
+    || instance.trim() !== instance
+    || /[\s\u0000-\u001F\u007F<>"{}|\\^`]/.test(instance)
+  ) {
+    throw new TypeError('RFC 9457 instance must be a valid RFC 3986 URI reference without whitespace');
+  }
+  return instance;
+}
+
 export function formatOrderProblemDetails(evaluation, options = {}) {
-  if (!evaluation || !evaluation.layer1Sdk || !evaluation.layer2Soroban) {
+  if (!evaluation || typeof evaluation !== 'object' || !evaluation.layer1Sdk || !evaluation.layer2Soroban) {
     throw new TypeError('Expected an evaluateCandidateOrder result');
   }
+  const instance = safeUriReference(options.instance);
   const l1Ok = evaluation.layer1Sdk.allowed === true;
   const l2Ok = evaluation.layer2Soroban.expectedAllowed === true;
   if (l1Ok && l2Ok) return null;
 
-  const code = !l1Ok ? evaluation.layer1Sdk.code : evaluation.layer2Soroban.expectedCode;
-  const [slug, title, status] = PROBLEM_BY_CODE[code] ?? ['payment-rejected', 'Autonomous purchase rejected before settlement', 402];
+  const rawCode = !l1Ok ? evaluation.layer1Sdk.code : evaluation.layer2Soroban.expectedCode;
+  const code = typeof rawCode === 'string' && rawCode ? rawCode : 'PaymentRejected';
+  const [slug, title, status] = PROBLEM_BY_CODE[code] ?? PROBLEM_BY_CODE.PaymentRejected;
   const l2Entry = PROBLEM_BY_CODE[evaluation.layer2Soroban.expectedCode];
   const sorobanErrorCode = !l2Ok && l2Entry ? l2Entry[3] : null;
   const violatedFields = Array.isArray(evaluation.diffs)
     ? evaluation.diffs
-      .filter((d) => d.changed)
-      .map(({ field, approved, candidate }) => ({ field, approved, candidate }))
+      .filter((d) => d && d.changed)
+      .map(({ field, approved, candidate }) => ({
+        field: String(field),
+        approved: String(approved ?? ''),
+        candidate: String(candidate ?? ''),
+      }))
     : [];
+  const approvedCommitment = options.approvedCommitment !== undefined
+    ? options.approvedCommitment
+    : (evaluation.approvedCommitment ?? APPROVED_COMMITMENT_HASH);
 
   return {
     type: `${PROBLEM_BASE_URI}${slug}`,
     title,
     status,
-    detail: !l1Ok ? evaluation.layer1Sdk.detail : evaluation.layer2Soroban.detail,
+    detail: safeProblemDetail(!l1Ok ? evaluation.layer1Sdk.detail : evaluation.layer2Soroban.detail, title),
     code,
     enforcementLayer: !l1Ok ? 'layer1_sdk_presign' : 'layer2_soroban_check_auth',
     sorobanErrorCode,
     signedStroops: '0',
     agentSignerBalanceStroops: '0',
-    approvedCommitment: options.approvedCommitment ?? APPROVED_COMMITMENT_HASH,
+    ...(typeof approvedCommitment === 'string' && approvedCommitment ? { approvedCommitment } : {}),
     ...(typeof evaluation.hash === 'string' && evaluation.hash ? { candidateCommitment: evaluation.hash } : {}),
+    ...(instance ? { instance } : {}),
     violatedFields,
   };
 }
@@ -604,7 +637,8 @@ export async function runBrowserPilotChecks({
 
 const allowChoice = (val, list) => list.includes(val) ? val : null;
 const cleanExit = (val) => Number.isInteger(val) && val >= 0 && val <= 255 ? val : null;
-const cleanMs = (val) => Number.isFinite(val) && val >= 0 ? Math.round(val * 100) / 100 : null;
+const cleanMs = (val) => Number.isFinite(val) && val >= 0 && val <= 3_600_000 ? Math.round(val * 100) / 100 : null;
+const cleanU32Ledger = (val) => Number.isInteger(val) && val > 0 && val <= 0xffffffff ? val : null;
 
 export function buildBrowserPilotReport({
   selfTest = false,
@@ -638,7 +672,7 @@ export function buildBrowserPilotReport({
         return {
           name,
           verdict: allowChoice(row?.verdict, ['ACCEPT', 'MandateMismatch (#16)', 'INCONCLUSIVE']),
-          ledger: Number.isSafeInteger(row?.ledger) && row.ledger > 0 ? row.ledger : null,
+          ledger: cleanU32Ledger(row?.ledger),
           diagnostic: allowChoice(row?.diagnostic, PILOT_DIAGNOSTICS),
         };
       });
@@ -652,21 +686,25 @@ export function buildBrowserPilotReport({
       allowChoice(feedback?.[key], choices.map(([v]) => v)),
     ]),
   );
-  const technicalChecksPassed = safeSteps.every((s) => s.exitCode === 0);
-  const liveMatch = !offline
-    && safeSteps[1].status === 'MATCH'
+  const singleLedgerMatch = safeSteps[1].status === 'MATCH'
     && safeSteps[1].rows[0].verdict === 'ACCEPT'
     && safeSteps[1].rows[1].verdict === 'MandateMismatch (#16)'
     && safeSteps[1].rows[2].verdict === 'MandateMismatch (#16)'
-    && safeSteps[1].rows.every((r) => r.ledger !== null);
+    && safeSteps[1].rows.every((r) => r.ledger !== null)
+    && new Set(safeSteps[1].rows.map((r) => r.ledger)).size === 1;
+  const technicalChecksPassed = safeSteps.every((s) => s.exitCode === 0)
+    && safeSteps[0].commandExitCodes.approved === 0
+    && safeSteps[0].commandExitCodes.changedSku === 1
+    && singleLedgerMatch;
+  const liveMatch = !offline && technicalChecksPassed;
 
   return {
     schema: 'agentpay-guard/pilot-session@1',
     version: '6.6',
     surface: 'browser_live',
     participantType: selfTest ? 'internal_self_test' : 'external_developer_self_reported',
-    eligibleAsExternalTraction: !selfTest && confirmedExternal === true && technicalChecksPassed
-      && liveMatch && Object.values(safeFeedback).every((v) => v !== null),
+    eligibleAsExternalTraction: !selfTest && confirmedExternal === true && liveMatch
+      && Object.values(safeFeedback).every((v) => v !== null),
     elapsedMs: cleanMs(elapsedMs),
     technicalChecksPassed,
     steps: safeSteps,
@@ -686,6 +724,7 @@ export const MAINNET_PROBE_CONFIG = Object.freeze({
 export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE_CONFIG.rpcUrls) {
   if (!sdk?.rpc?.Server || !sdk?.Contract) throw new TypeError('Stellar SDK unavailable');
   const errors = [];
+  let mismatchFallback = null;
   for (const url of rpcUrls) {
     try {
       const server = new sdk.rpc.Server(url);
@@ -698,7 +737,7 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
       const entries = await server.getLedgerEntries(xlmKey, usdcKey);
       const count = entries?.entries?.length ?? 0;
       if (count !== 2) throw new Error(`Expected 2 Mainnet SAC ledger entries, received ${count}`);
-      return {
+      const candidate = {
         ok: latest.protocolVersion === 30,
         rpcUrl: url,
         protocolVersion: latest.protocolVersion ?? null,
@@ -707,21 +746,53 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
         nativeXlmSac: MAINNET_PROBE_CONFIG.nativeXlmSac,
         circleUsdcSac: MAINNET_PROBE_CONFIG.circleUsdcSac,
       };
+      if (candidate.ok) return candidate;
+      mismatchFallback ??= candidate;
+      errors.push(`${url}: protocolVersion=${candidate.protocolVersion} (expected 30)`);
     } catch (err) {
       errors.push(`${url}: ${err?.message || err}`);
     }
   }
+  if (mismatchFallback) return mismatchFallback;
   throw new Error(errors.join(' | '));
 }
 
 export const VARIAL_SDK_VERSION = '7.0.0';
 
+function withBridgeTimeout(promiseFn, waitMs, label) {
+  if (!Number.isFinite(waitMs) || waitMs <= 0) return promiseFn();
+  let timer = 0;
+  let settled = false;
+  return new Promise((resolve) => {
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve({ __bridgeTimedOut: true, error: { code: 'ETIMEDOUT', message: `${label} timed out after ${waitMs}ms without response from Varial.` } });
+    }, waitMs);
+    Promise.resolve()
+      .then(promiseFn)
+      .then((val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ error: { code: -1, message: err?.message || String(err) } });
+      });
+  });
+}
+
 /**
  * Spec-compliant `@stellar/varial-sdk` v7.0.0 / Freighter v6.0+ browser extension bridge.
  * Uses the exact `FREIGHTER_EXTERNAL_MSG_REQUEST` / `FREIGHTER_EXTERNAL_MSG_RESPONSE`
- * `window.postMessage` protocol (`messagedId` correlation) or injected `window.freighterApi`.
+ * `window.postMessage` protocol (`messagedId` correlation) or injected `window.freighterApi`,
+ * with bounded timeouts on every read and interactive call so closed popups never freeze UI state.
  */
-export function createVarialBridge(win = globalThis.window, timeoutMs = 2000) {
+export function createVarialBridge(win = globalThis.window, timeoutMs = 2000, interactiveTimeoutMs = 60000) {
   if (!win || typeof win.postMessage !== 'function' || typeof win.addEventListener !== 'function') {
     return {
       isConnected: async () => ({ isConnected: false, error: { code: -1, message: 'Browser window unavailable' } }),
@@ -730,56 +801,132 @@ export function createVarialBridge(win = globalThis.window, timeoutMs = 2000) {
       signTransaction: async () => ({ signedTxXdr: '', signerAddress: '', error: { code: -1, message: 'Browser window unavailable' } }),
     };
   }
+
+  const readWaitMs = Math.max(5, Number(timeoutMs) || 2000);
+  const promptWaitMs = Math.max(readWaitMs, Number(interactiveTimeoutMs) || 60000);
+
   if (win.freighterApi && typeof win.freighterApi.isConnected === 'function') {
-    return win.freighterApi;
+    const api = win.freighterApi;
+    return {
+      async isConnected() {
+        const res = await withBridgeTimeout(() => api.isConnected(), readWaitMs, 'Varial connection check');
+        if (res?.__bridgeTimedOut) return { isConnected: false, timedOut: true, error: res.error };
+        return { isConnected: Boolean(res?.isConnected ?? res === true), error: res?.error ?? null };
+      },
+      async requestAccess() {
+        const res = await withBridgeTimeout(() => api.requestAccess(), promptWaitMs, 'Varial access approval');
+        if (res?.__bridgeTimedOut) return { address: '', timedOut: true, error: res.error };
+        return { address: res?.address || res?.publicKey || '', error: res?.error ?? null };
+      },
+      async getNetworkDetails() {
+        const res = await withBridgeTimeout(() => api.getNetworkDetails(), readWaitMs * 2, 'Varial network check');
+        if (res?.__bridgeTimedOut || !res || typeof res !== 'object') {
+          return {
+            network: '',
+            networkUrl: '',
+            networkPassphrase: '',
+            error: res?.error ?? { code: -1, message: 'Unable to read Varial network details' },
+          };
+        }
+        return {
+          network: res.network || '',
+          networkUrl: res.networkUrl || '',
+          networkPassphrase: res.networkPassphrase || '',
+          sorobanRpcUrl: res.sorobanRpcUrl,
+          error: res.error ?? null,
+        };
+      },
+      async signTransaction(transactionXdr, opts = {}) {
+        const res = await withBridgeTimeout(() => api.signTransaction(transactionXdr, opts), promptWaitMs, 'Varial transaction signature');
+        if (res?.__bridgeTimedOut) return { signedTxXdr: '', signerAddress: '', timedOut: true, error: res.error };
+        return {
+          signedTxXdr: typeof res === 'string' ? res : (res?.signedTxXdr || res?.signedTransaction || ''),
+          signerAddress: res?.signerAddress || '',
+          error: res?.error ?? null,
+        };
+      },
+    };
   }
 
-  const targetOrigin = win.location?.origin && win.location.origin !== 'null' ? win.location.origin : '*';
-  const postToExtension = (payload, waitMs = 0) => new Promise((resolve) => {
+  // Standalone `file://` pages have opaque `'null'` origin in Chromium; extensions do not inject content scripts
+  // on `file://` by default and `window.postMessage(..., 'file://')` triggers a targetOrigin security warning.
+  if (win.location?.protocol === 'file:' && win.freighter !== true) {
+    const fileMsg = 'Browser wallet extensions require http://127.0.0.1:4021 (`node bin/agentpay-guard.mjs live`) or https:// origin instead of file://.';
+    return {
+      isConnected: async () => ({ isConnected: false, fileProtocol: true, error: { code: -2, message: fileMsg } }),
+      requestAccess: async () => ({ address: '', error: { code: -2, message: fileMsg } }),
+      getNetworkDetails: async () => ({ network: '', networkPassphrase: '', error: { code: -2, message: fileMsg } }),
+      signTransaction: async () => ({ signedTxXdr: '', signerAddress: '', error: { code: -2, message: fileMsg } }),
+    };
+  }
+
+  const targetOrigin = win.location?.origin && win.location.origin !== 'null' && !win.location.origin.startsWith('file:')
+    ? win.location.origin
+    : '*';
+
+  const postToExtension = (payload, waitMs) => new Promise((resolve) => {
     const messageId = Date.now() + Math.random();
     let timer = 0;
+    const cleanup = () => {
+      win.removeEventListener('message', onMessage, false);
+      if (timer) clearTimeout(timer);
+    };
     const onMessage = (event) => {
       const data = event?.data;
       if (event.source !== win || data?.source !== 'FREIGHTER_EXTERNAL_MSG_RESPONSE') return;
       if (data.messagedId !== messageId && data.messageId !== messageId) return;
-      win.removeEventListener('message', onMessage, false);
-      if (timer) clearTimeout(timer);
+      cleanup();
       resolve(data);
     };
     win.addEventListener('message', onMessage, false);
     if (waitMs > 0) {
       timer = setTimeout(() => {
-        win.removeEventListener('message', onMessage, false);
-        resolve({ isConnected: false, publicKey: '', timedOut: true });
+        cleanup();
+        resolve({
+          isConnected: false,
+          publicKey: '',
+          timedOut: true,
+          apiError: { code: 'ETIMEDOUT', message: `Varial popup did not respond within ${waitMs}ms.` },
+        });
       }, waitMs);
     }
-    win.postMessage({
-      source: 'FREIGHTER_EXTERNAL_MSG_REQUEST',
-      messageId,
-      apiVersion: VARIAL_SDK_VERSION,
-      ...payload,
-    }, targetOrigin);
+    try {
+      win.postMessage({
+        source: 'FREIGHTER_EXTERNAL_MSG_REQUEST',
+        messageId,
+        apiVersion: VARIAL_SDK_VERSION,
+        ...payload,
+      }, targetOrigin);
+    } catch (err) {
+      cleanup();
+      resolve({ isConnected: false, publicKey: '', apiError: { code: -1, message: err?.message || String(err) } });
+    }
   });
 
   return {
     async isConnected() {
       if (win.freighter === true) return { isConnected: true };
-      const res = await postToExtension({ type: 'REQUEST_CONNECTION_STATUS' }, timeoutMs);
+      const res = await postToExtension({ type: 'REQUEST_CONNECTION_STATUS' }, readWaitMs);
       return { isConnected: Boolean(res?.isConnected) };
     },
     async requestAccess() {
-      const res = await postToExtension({ type: 'REQUEST_ACCESS' });
-      return { address: res?.publicKey || '', error: res?.apiError ?? null };
+      const res = await postToExtension({ type: 'REQUEST_ACCESS' }, promptWaitMs);
+      return {
+        address: res?.publicKey || '',
+        error: res?.apiError ?? null,
+        ...(res?.timedOut ? { timedOut: true } : {}),
+      };
     },
     async getNetworkDetails() {
-      const res = await postToExtension({ type: 'REQUEST_NETWORK_DETAILS' }, timeoutMs * 2);
+      const res = await postToExtension({ type: 'REQUEST_NETWORK_DETAILS' }, readWaitMs * 2);
       const d = res?.networkDetails || {};
       return {
         network: d.network || '',
         networkUrl: d.networkUrl || '',
         networkPassphrase: d.networkPassphrase || '',
         sorobanRpcUrl: d.sorobanRpcUrl,
-        error: res?.apiError ?? null,
+        ...(res?.timedOut ? { timedOut: true } : {}),
+        error: res?.apiError ?? (!d.networkPassphrase ? { code: -1, message: 'Varial returned empty network details' } : null),
       };
     },
     async signTransaction(transactionXdr, opts = {}) {
@@ -788,10 +935,11 @@ export function createVarialBridge(win = globalThis.window, timeoutMs = 2000) {
         transactionXdr,
         networkPassphrase: opts.networkPassphrase,
         accountToSign: opts.address,
-      });
+      }, promptWaitMs);
       return {
         signedTxXdr: res?.signedTransaction || '',
         signerAddress: res?.signerAddress || '',
+        ...(res?.timedOut ? { timedOut: true } : {}),
         error: res?.apiError ?? null,
       };
     },

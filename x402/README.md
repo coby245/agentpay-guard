@@ -4,7 +4,8 @@ The x402 package is version `0.5.0` and uses `@stellar/stellar-sdk` `^17.5.0`, a
 
 | Payment path | Asset payer and fee sponsor | Evidence |
 | --- | --- | --- |
-| Recorded v6.4 HTTP x402 Exact | The Circle Testnet USDC vault pays **0.01 USDC**. Hosted x402.org sponsors the envelope. The Ed25519 agent signing key holds **0 XLM / 0 USDC**. | [HTTP settlement](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) |
+| Recorded v6.4 HTTP x402 Exact | The Circle Testnet USDC vault pays **0.01 USDC**. Hosted x402.org sponsors the envelope. The Ed25519 agent signing key holds **0 XLM / 0 USDC**. | [HTTP settlement](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) · [v6.4 JSON](../docs/evidence-v64-flagship.json) |
+| Recorded v6.6 Stellar MPP Charge (`draft-stellar-charge-00`) | The MPP Smart-Account Vault (`CCXAMQLQ…TPO6`) pays **1.50 XLM** over `WWW-Authenticate: Payment` → `Authorization: Payment` (`did:pkh:stellar:testnet:CCXA…TPO6`) → `Payment-Receipt`. Dedicated sponsor pays fees; agent key `GAI2BF…M23O` holds **0 XLM** (`Horizon 404`). | [MPP settlement](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703) · [MPP JSON](../docs/evidence-v66-mpp.json) · [`vault-mpp.mjs`](vault-mpp.mjs) |
 | Recorded v6.4 direct SEP-41 | The flagship XLM vault pays **1.5 XLM**. A dedicated Testnet account sponsors the envelope. | [SAC transfer](https://stellar.expert/explorer/testnet/tx/99b153e7fed7df5deea945f98ecef37e0d74162a51c4873f0692ca8c09790f86) |
 | Historical client-gated x402 | The agent wallet pays from its own USDC balance after a client-side policy check. | [Earlier HTTP settlement](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
 

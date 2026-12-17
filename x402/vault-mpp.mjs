@@ -27,7 +27,12 @@ import {
   serializeMppCredential,
   serializeMppReceipt,
 } from '../sdk/mpp-wire.mjs';
-import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
+import {
+  canonicalizeQuery,
+  computePurchaseCommitment,
+  normalizePurchaseDescriptor,
+} from '../sdk/purchase-commitment.mjs';
+import { PROBLEM_CONTENT_TYPE } from '../sdk/problem-details.mjs';
 import { createVaultSmartSigner } from './vault-signer.mjs';
 
 const sdk = createRequire(import.meta.url)('@stellar/stellar-sdk');
@@ -40,6 +45,7 @@ export const ALL_ZEROS_PLACEHOLDER = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 export const TESTNET_CAIP2 = 'stellar:testnet';
 export const PUBNET_CAIP2 = 'stellar:pubnet';
 export const DEFAULT_TESTNET_RPC = 'https://soroban-testnet.stellar.org';
+export const DEFAULT_PUBNET_RPC = 'https://mainnet.sorobanrpc.com';
 
 const xdrType = (v) => (typeof v?.switch === 'function' ? v.switch().name : (v?.name ?? v?.type));
 const xdrField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
@@ -55,6 +61,26 @@ function normalizeCaip2(network) {
   if (network === 'testnet' || network === TESTNET_CAIP2) return TESTNET_CAIP2;
   if (network === 'pubnet' || network === 'mainnet' || network === PUBNET_CAIP2) return PUBNET_CAIP2;
   throw new TypeError(`Unsupported Stellar MPP network "${network}"`);
+}
+
+function resolveMppRpcUrl(caip2, rpcUrl) {
+  const resolved = rpcUrl ?? (caip2 === PUBNET_CAIP2 ? DEFAULT_PUBNET_RPC : DEFAULT_TESTNET_RPC);
+  if (caip2 === PUBNET_CAIP2 && /testnet/i.test(resolved)) {
+    throw new TypeError(`Refusing to pair ${PUBNET_CAIP2} MPP flow with Testnet RPC "${resolved}"`);
+  }
+  if (caip2 === TESTNET_CAIP2 && /mainnet\.sorobanrpc|pubnet/i.test(resolved)) {
+    throw new TypeError(`Refusing to pair ${TESTNET_CAIP2} MPP flow with Mainnet RPC "${resolved}"`);
+  }
+  return resolved;
+}
+
+function parseChallengeExpiresMs(expires) {
+  if (expires === undefined || expires === null) return null;
+  const ms = Date.parse(String(expires));
+  if (!Number.isFinite(ms)) {
+    throw new Error('Malformed MPP challenge expires timestamp');
+  }
+  return ms;
 }
 
 export function parseStellarDidPkh(source) {
@@ -135,21 +161,33 @@ function verifyEnvelopeSingleTransferOp(tx, expected) {
 
 function verifySimulatedTransferEvents(events, expected) {
   const transfers = [];
+  const forbiddenNames = new Set(['burn', 'clawback', 'mint']);
   for (const raw of events ?? []) {
     const ev = typeof raw?.event === 'function' ? raw.event() : (raw?.event ?? raw);
     const evType = xdrType(xdrField(ev, 'type'));
     if (evType !== 'contract') continue;
     const bodyV0 = xdrField(xdrField(ev, 'body'), 'v0');
     const topics = xdrField(bodyV0, 'topics') ?? [];
-    if (topics.length < 3) continue;
-    const t0 = scValToNative(topics[0]);
-    if (String(t0) !== 'transfer') continue;
+    if (topics.length === 0) continue;
+    const t0 = String(scValToNative(topics[0]));
+    if (forbiddenNames.has(t0)) {
+      throw new Error(`Unexpected token mutation event "${t0}" in MPP charge simulation`);
+    }
+    if (t0 !== 'transfer') continue;
+    if (topics.length < 3 || topics.length > 4) {
+      throw new Error(`Invalid SEP-41 transfer event topic arity (${topics.length})`);
+    }
     const from = Address.fromScVal(topics[1]).toString();
     const to = Address.fromScVal(topics[2]).toString();
     const dataNative = scValToNative(xdrField(bodyV0, 'data'));
-    const amount = typeof dataNative === 'object' && dataNative !== null && 'amount' in dataNative
-      ? BigInt(dataNative.amount)
-      : BigInt(dataNative);
+    let rawAmount = dataNative;
+    if (typeof dataNative === 'object' && dataNative !== null && 'amount' in dataNative) {
+      rawAmount = dataNative.amount;
+    }
+    if (typeof rawAmount !== 'bigint' && typeof rawAmount !== 'number' && !(typeof rawAmount === 'string' && /^\d+$/.test(rawAmount))) {
+      throw new Error('SEP-41 transfer event amount is not an integer');
+    }
+    const amount = BigInt(rawAmount);
     const cidRaw = xdrField(ev, 'contractId');
     const cidBytes = cidRaw?.value instanceof Uint8Array ? cidRaw.value : cidRaw;
     if (!cidBytes) continue;
@@ -168,6 +206,36 @@ function verifySimulatedTransferEvents(events, expected) {
   }
 }
 
+async function readBoundedText(response, maxBodyBytes = 1_048_576) {
+  if (!response?.body || typeof response.body.getReader !== 'function') {
+    const text = typeof response?.text === 'function' ? await response.text() : '';
+    if (Buffer.byteLength(text, 'utf8') > maxBodyBytes) {
+      throw new RangeError(`MPP response body exceeds maxBodyBytes (${maxBodyBytes})`);
+    }
+    return text;
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const chunks = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxBodyBytes) {
+        void reader.cancel().catch(() => {});
+        throw new RangeError(`MPP response body exceeds maxBodyBytes (${maxBodyBytes})`);
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+    chunks.push(decoder.decode());
+    return chunks.join('');
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 /**
  * Build a sponsored pull-mode MPP `Authorization: Payment ...` header signed by the
  * zero-balance agent Ed25519 key for a Protocol 30 Smart-Account Vault (`C...`).
@@ -177,7 +245,7 @@ export async function createVaultMppCredential({
   vaultContractId,
   agentSecret,
   invoiceId,
-  rpcUrl = DEFAULT_TESTNET_RPC,
+  rpcUrl,
   timeoutSeconds = 120,
 }) {
   if (challenge?.method !== 'stellar' || challenge?.intent !== 'charge') {
@@ -187,13 +255,24 @@ export async function createVaultMppCredential({
   if (req?.methodDetails?.feePayer !== true) {
     throw new Error('Smart-Account Vault with 0-XLM agent requires server-sponsored MPP charge (feePayer=true)');
   }
+  const expiresMs = parseChallengeExpiresMs(challenge.expires);
+  if (expiresMs !== null && expiresMs <= Date.now()) {
+    throw new Error('MPP challenge has already expired; refusing to sign');
+  }
   const caip2 = normalizeCaip2(req.methodDetails?.network ?? TESTNET_CAIP2);
   const networkPassphrase = passphraseForNetwork(caip2);
+  const resolvedRpcUrl = resolveMppRpcUrl(caip2, rpcUrl);
   const amount = BigInt(req.amount);
   if (amount <= 0n) throw new RangeError('MPP challenge amount must be positive');
 
   const signer = createVaultSmartSigner({ vaultContractId, agentSecret, invoiceId, networkPassphrase });
-  const server = new rpc.Server(rpcUrl);
+  const server = new rpc.Server(resolvedRpcUrl);
+  if (caip2 === PUBNET_CAIP2 && typeof server.getNetwork === 'function') {
+    const net = await server.getNetwork();
+    if (net?.passphrase && net.passphrase !== networkPassphrase) {
+      throw new Error(`RPC passphrase mismatch on ${resolvedRpcUrl}: expected Mainnet passphrase`);
+    }
+  }
 
   const placeholder = new Account(ALL_ZEROS_PLACEHOLDER, '0');
   const token = new Contract(req.currency);
@@ -204,9 +283,9 @@ export async function createVaultMppCredential({
     nativeToScVal(amount, { type: 'i128' }),
   );
 
-  const expiresSec = challenge.expires ? Math.floor(new Date(challenge.expires).getTime() / 1000) : null;
+  const expiresSec = expiresMs !== null ? Math.floor(expiresMs / 1000) : null;
   const builder = new TransactionBuilder(placeholder, { fee: BASE_FEE, networkPassphrase }).addOperation(op);
-  if (expiresSec) builder.setTimebounds(0, expiresSec);
+  if (expiresSec !== null) builder.setTimebounds(0, expiresSec);
   else builder.setTimeout(timeoutSeconds);
 
   const unsignedTx = builder.build();
@@ -214,7 +293,9 @@ export async function createVaultMppCredential({
     server.prepareTransaction(unsignedTx),
     server.getLatestLedger(),
   ]);
-  const validUntilLedger = latest.sequence + 30;
+  const remainingSec = expiresSec !== null ? Math.max(5, expiresSec - Math.floor(Date.now() / 1000)) : timeoutSeconds;
+  const approxLedgers = Math.min(60, Math.max(6, Math.ceil(remainingSec / 5) + 4));
+  const validUntilLedger = latest.sequence + approxLedgers;
 
   const expected = { currency: req.currency, from: vaultContractId, to: req.recipient, amount };
   verifyEnvelopeSingleTransferOp(prepared, expected);
@@ -257,23 +338,37 @@ export async function payMppFromVault({
   vaultContractId,
   agentSecret,
   invoiceId,
-  rpcUrl = DEFAULT_TESTNET_RPC,
+  rpcUrl,
   fetchImpl = globalThis.fetch,
   maxAmountAtomic = null,
   expectedPayTo = null,
   expectedAsset = null,
-  expectedNetwork = TESTNET_CAIP2,
+  expectedNetwork = null,
   commitment = null,
   approvedCommitmentHash = null,
+  maxBodyBytes = 1_048_576,
 }) {
   const target = new URL(url);
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
     throw new TypeError('Expected an HTTP(S) URL without embedded credentials');
   }
-  if (commitment && approvedCommitmentHash) {
-    const candidateHash = computePurchaseCommitment(commitment);
-    if (candidateHash !== approvedCommitmentHash) {
+  let normalizedCommitment = null;
+  if (commitment) {
+    normalizedCommitment = normalizePurchaseDescriptor(commitment);
+    const candidateHash = computePurchaseCommitment(normalizedCommitment);
+    if (approvedCommitmentHash && candidateHash !== approvedCommitmentHash) {
       throw new Error('Pre-sign MandateMismatch: candidate commitment differs from buyer-approved commitment');
+    }
+    const actualOrigin = `${target.protocol}//${target.host}`.toLowerCase();
+    const actualQuery = canonicalizeQuery(target.search);
+    if (
+      actualOrigin !== normalizedCommitment.origin
+      || target.pathname !== normalizedCommitment.path
+      || actualQuery !== normalizedCommitment.query
+    ) {
+      throw new Error(
+        `Pre-sign MandateMismatch: request URL (${actualOrigin}${target.pathname}${actualQuery ? `?${actualQuery}` : ''}) differs from buyer commitment`,
+      );
     }
   }
 
@@ -283,7 +378,7 @@ export async function payMppFromVault({
   const wwwAuth = unpaid.headers.get('www-authenticate');
   if (!wwwAuth) throw new Error('HTTP 402 response missing WWW-Authenticate Payment challenge');
 
-  const challenge = deserializeMppChallenge(wwwAuth);
+  const challenge = deserializeMppChallenge(wwwAuth, { preferredMethod: 'stellar' });
   if (challenge.method !== 'stellar' || challenge.intent !== 'charge') {
     throw new Error(`Unsupported MPP method/intent: ${challenge.method}/${challenge.intent}`);
   }
@@ -291,20 +386,24 @@ export async function payMppFromVault({
   const quotedNetwork = normalizeCaip2(req.methodDetails?.network ?? TESTNET_CAIP2);
   const quotedAmount = BigInt(req.amount);
 
-  if (expectedNetwork && quotedNetwork !== normalizeCaip2(expectedNetwork)) {
-    throw new Error(`MPP quote network "${quotedNetwork}" does not match expected "${expectedNetwork}"`);
+  const resolvedExpectedNetwork = expectedNetwork ?? normalizedCommitment?.network ?? TESTNET_CAIP2;
+  const resolvedExpectedAsset = expectedAsset ?? normalizedCommitment?.asset ?? null;
+  const resolvedExpectedPayTo = expectedPayTo ?? normalizedCommitment?.merchant ?? null;
+
+  if (resolvedExpectedNetwork && quotedNetwork !== normalizeCaip2(resolvedExpectedNetwork)) {
+    throw new Error(`MPP quote network "${quotedNetwork}" does not match expected "${resolvedExpectedNetwork}"`);
   }
-  if (expectedAsset && req.currency !== expectedAsset) {
-    throw new Error(`MPP quote currency "${req.currency}" does not match expected "${expectedAsset}"`);
+  if (resolvedExpectedAsset && req.currency !== resolvedExpectedAsset) {
+    throw new Error(`MPP quote currency "${req.currency}" does not match expected "${resolvedExpectedAsset}"`);
   }
-  if (expectedPayTo && req.recipient !== expectedPayTo) {
-    throw new Error(`MPP quote recipient "${req.recipient}" does not match expected "${expectedPayTo}"`);
+  if (resolvedExpectedPayTo && req.recipient !== resolvedExpectedPayTo) {
+    throw new Error(`MPP quote recipient "${req.recipient}" does not match expected "${resolvedExpectedPayTo}"`);
   }
   if (maxAmountAtomic !== null && quotedAmount > BigInt(maxAmountAtomic)) {
     throw new Error(`MPP quote amount ${quotedAmount} exceeds maxAmountAtomic ${maxAmountAtomic}`);
   }
-  if (commitment && quotedAmount > BigInt(commitment.amountBoundStroops)) {
-    throw new Error(`MPP quote amount ${quotedAmount} exceeds commitment bound ${commitment.amountBoundStroops}`);
+  if (normalizedCommitment && quotedAmount > BigInt(normalizedCommitment.amountBoundStroops)) {
+    throw new Error(`MPP quote amount ${quotedAmount} exceeds commitment bound ${normalizedCommitment.amountBoundStroops}`);
   }
 
   const { authorizationHeader } = await createVaultMppCredential({
@@ -320,9 +419,41 @@ export async function payMppFromVault({
     redirect: 'error',
     headers: { Authorization: authorizationHeader },
   });
-  const text = await paid.text();
+
+  // Salvage `Payment-Receipt` BEFORE reading response body so stream errors never lose settlement proof.
   const receiptHeader = paid.headers.get('payment-receipt');
-  const receipt = receiptHeader ? deserializeMppReceipt(receiptHeader) : null;
+  let receipt = null;
+  let receiptParseError = null;
+  if (receiptHeader) {
+    try {
+      receipt = deserializeMppReceipt(receiptHeader);
+    } catch (err) {
+      receiptParseError = err;
+    }
+  }
+
+  let text;
+  try {
+    text = await readBoundedText(paid, maxBodyBytes);
+  } catch (err) {
+    const deliveryErr = new Error(
+      `MPP response body stream failed after HTTP ${paid.status}: ${err?.message || err}`,
+      { cause: err },
+    );
+    deliveryErr.status = paid.status;
+    deliveryErr.receipt = receipt;
+    deliveryErr.txHash = receipt?.reference ?? null;
+    deliveryErr.paymentUncertain = paid.status >= 500 || Boolean(receipt);
+    throw deliveryErr;
+  }
+
+  if (paid.status === 200 && receiptParseError) {
+    const err = new Error(`Malformed MPP Payment-Receipt header: ${receiptParseError.message}`);
+    err.status = 502;
+    err.paymentUncertain = true;
+    throw err;
+  }
+
   let body = text;
   try { body = JSON.parse(text); } catch { /* plain text */ }
 
@@ -336,6 +467,14 @@ export async function payMppFromVault({
   };
 }
 
+class RpcTransportError extends Error {
+  constructor(step, cause) {
+    super(`Soroban RPC unavailable during ${step}: ${cause?.message || cause}`);
+    this.name = 'RpcTransportError';
+    this.cause = cause;
+  }
+}
+
 /**
  * Start a spec-compliant MPP `stellar/charge` sponsored server (`WWW-Authenticate: Payment` +
  * `Payment-Receipt`) that supports BOTH classic `G...` accounts AND Protocol 30 `C...` Smart-Account Vaults!
@@ -346,84 +485,200 @@ export async function startLocalMppChargeServer({
   currency,
   amountStroops,
   network = TESTNET_CAIP2,
-  rpcUrl = DEFAULT_TESTNET_RPC,
+  rpcUrl,
   secretKey = crypto.randomBytes(32).toString('hex'),
   maxFeeStroops = 200_000,
+  challengeTtlMs = 180_000,
+  maxTrackedChallenges = 4_096,
   resourcePayload = { ok: true, signal: 'BTC-XLM +1.84% · Dual-Protocol MPP Verified' },
   host = '127.0.0.1',
   port = 0,
 }) {
   const caip2 = normalizeCaip2(network);
   const networkPassphrase = passphraseForNetwork(caip2);
+  const resolvedRpcUrl = resolveMppRpcUrl(caip2, rpcUrl);
   const feePayerKP = Keypair.fromSecret(feePayerSecret);
-  const rpcServer = new rpc.Server(rpcUrl);
-  const usedChallenges = new Set();
-  const usedHashes = new Set();
+  const rpcServer = new rpc.Server(resolvedRpcUrl);
+  // Map<challengeId, { state: 'in_flight' | 'ambiguous' | 'settled', txHash, receipt, body, retainUntilMs }>
+  const challengeLedger = new Map();
+  const usedHashes = new Map();
+
+  function pruneStaleEntries(now = Date.now()) {
+    for (const [id, entry] of challengeLedger) {
+      if (entry.state !== 'in_flight' && entry.retainUntilMs <= now) challengeLedger.delete(id);
+    }
+    for (const [h, retainUntilMs] of usedHashes) {
+      if (retainUntilMs <= now) usedHashes.delete(h);
+    }
+    while (challengeLedger.size > maxTrackedChallenges) {
+      const oldest = challengeLedger.keys().next().value;
+      if (!oldest) break;
+      challengeLedger.delete(oldest);
+    }
+  }
+
+  function makeFreshChallengeHeader(realm) {
+    const expires = new Date(Date.now() + challengeTtlMs).toISOString();
+    return serializeMppChallenge(createMppStellarChargeChallenge({
+      realm,
+      amountStroops: String(amountStroops),
+      currency,
+      recipient,
+      network: caip2,
+      feePayer: true,
+      description: 'AgentPay Guard MPP Sponsored Smart-Account Charge',
+      expires,
+      secretKey,
+    }));
+  }
+
+  function sendProblem(res, status, realm, slug, title, detail, extra = {}) {
+    if (status === 402) {
+      res.setHeader('WWW-Authenticate', makeFreshChallengeHeader(realm));
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', PROBLEM_CONTENT_TYPE);
+    return res.status(status).send(JSON.stringify({
+      type: `https://coby245.github.io/agentpay-guard/problems/${slug}`,
+      title,
+      status,
+      detail,
+      ...extra,
+    }));
+  }
 
   const app = express();
   app.get('/mpp/signal', async (req, res) => {
+    pruneStaleEntries();
     const realm = req.headers.host || `${host}`;
     const authHeader = req.headers.authorization;
     if (!authHeader) {
-      const expires = new Date(Date.now() + 180_000).toISOString();
-      const challenge = createMppStellarChargeChallenge({
-        realm,
-        amountStroops: String(amountStroops),
-        currency,
-        recipient,
-        network: caip2,
-        feePayer: true,
-        description: 'AgentPay Guard MPP Sponsored Smart-Account Charge',
-        expires,
-        secretKey,
-      });
-      res.setHeader('WWW-Authenticate', serializeMppChallenge(challenge));
+      res.setHeader('WWW-Authenticate', makeFreshChallengeHeader(realm));
       res.setHeader('Cache-Control', 'no-store');
-      return res.status(402).json({
+      res.setHeader('Content-Type', PROBLEM_CONTENT_TYPE);
+      return res.status(402).send(JSON.stringify({
         type: 'https://paymentauth.org/problems/payment-required',
         title: 'Payment Required',
         status: 402,
         detail: 'Provide an MPP stellar/charge credential in Authorization: Payment.',
-      });
+      }));
     }
 
     let credential;
     try {
       credential = deserializeMppCredential(authHeader);
     } catch (err) {
-      return res.status(400).json({ error: err.message });
+      return sendProblem(res, 400, realm, 'invalid-mpp-credential', 'Malformed MPP Credential', err.message);
     }
 
     const { challenge, payload, source } = credential;
-    const expectedId = computeMppChallengeId(challenge, secretKey);
+    let expectedId;
+    try {
+      expectedId = computeMppChallengeId(challenge, secretKey);
+    } catch (err) {
+      return sendProblem(res, 400, realm, 'invalid-mpp-credential', 'Malformed MPP Challenge', err.message);
+    }
     if (challenge.id !== expectedId) {
-      return res.status(402).json({ error: 'Invalid or tampered MPP challenge HMAC id' });
+      return sendProblem(res, 402, realm, 'mpp-verification-failed', 'Invalid MPP Challenge ID', 'Invalid or tampered MPP challenge HMAC id', {
+        reasonCode: 'challenge_hmac_mismatch',
+      });
     }
-    if (challenge.expires && Date.now() > new Date(challenge.expires).getTime()) {
-      return res.status(402).json({ error: 'MPP challenge expired' });
+    let expiresMs = null;
+    try {
+      expiresMs = parseChallengeExpiresMs(challenge.expires);
+    } catch (err) {
+      return sendProblem(res, 402, realm, 'mpp-verification-failed', 'Malformed MPP Challenge Expiry', err.message, {
+        reasonCode: 'challenge_expiry_malformed',
+      });
     }
-    if (usedChallenges.has(challenge.id)) {
-      return res.status(402).json({ error: 'MPP challenge already used (replay rejected)' });
-    }
-    if (payload?.type !== 'transaction' || typeof payload.transaction !== 'string') {
-      return res.status(400).json({ error: 'Expected pull-mode transaction credential' });
+    const existing = challengeLedger.get(challenge.id);
+    if (existing) {
+      if (existing.state === 'ambiguous' && existing.txHash) {
+        try {
+          const check = await rpcServer.getTransaction(existing.txHash);
+          if (check.status === 'SUCCESS') {
+            const receipt = {
+              method: 'stellar',
+              reference: existing.txHash,
+              status: 'success',
+              timestamp: new Date().toISOString(),
+            };
+            const body = {
+              ...resourcePayload,
+              mppSettlement: {
+                txHash: existing.txHash,
+                payerVault: existing.payerVault,
+                sponsoredBy: feePayerKP.publicKey(),
+                reconciledRetry: true,
+              },
+            };
+            existing.state = 'settled';
+            existing.receipt = receipt;
+            existing.body = body;
+            res.setHeader('Payment-Receipt', serializeMppReceipt(receipt));
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json(body);
+          }
+          if (check.status === 'FAILED') {
+            challengeLedger.delete(challenge.id);
+            usedHashes.delete(existing.txHash);
+          } else {
+            return sendProblem(
+              res,
+              504,
+              realm,
+              'payment-outcome-uncertain',
+              'MPP Settlement Still Pending Confirmation',
+              `Transaction ${existing.txHash} is still ${check.status} on Soroban RPC; verify before issuing a new payment.`,
+              { paymentUncertain: true, txHash: existing.txHash, reasonCode: 'settlement_pending' },
+            );
+          }
+        } catch (rpcErr) {
+          return sendProblem(res, 502, realm, 'rpc-unavailable', 'Soroban RPC Unavailable', rpcErr.message, {
+            paymentUncertain: true,
+            txHash: existing.txHash,
+          });
+        }
+      } else if (existing.state === 'in_flight') {
+        return sendProblem(res, 402, realm, 'mpp-challenge-replay', 'MPP Challenge Concurrent Replay Rejected', 'MPP challenge is already in flight', {
+          reasonCode: 'challenge_in_flight',
+        });
+      } else if (existing.state === 'settled') {
+        return sendProblem(res, 402, realm, 'mpp-challenge-replay', 'MPP Challenge Replay Rejected', 'MPP challenge already used (replay rejected)', {
+          reasonCode: 'challenge_already_settled',
+          settledTxHash: existing.txHash,
+        });
+      }
     }
 
-    usedChallenges.add(challenge.id);
-    let broadcastReachedNetwork = false;
+    if (expiresMs !== null && Date.now() > expiresMs) {
+      return sendProblem(res, 402, realm, 'mpp-challenge-expired', 'MPP Challenge Expired', 'MPP challenge expired; retry with the fresh WWW-Authenticate challenge.', {
+        reasonCode: 'challenge_expired',
+      });
+    }
+    if (payload?.type !== 'transaction' || typeof payload.transaction !== 'string') {
+      return sendProblem(res, 400, realm, 'invalid-mpp-credential', 'Unsupported MPP Credential Payload', 'Expected pull-mode transaction credential');
+    }
+
+    const retainUntilMs = Math.max(Date.now() + 600_000, (expiresMs ?? Date.now()) + 300_000);
+    const slot = { state: 'in_flight', txHash: null, payerVault: null, receipt: null, body: null, retainUntilMs };
+    challengeLedger.set(challenge.id, slot);
+
     try {
       const did = parseStellarDidPkh(source);
       if (did.network !== caip2) throw new Error('Credential DID network mismatch');
+      slot.payerVault = did.address;
 
       const clientEnv = xdr.TransactionEnvelope.fromXDR(payload.transaction, 'base64');
       const clientTx = new Transaction(clientEnv, networkPassphrase);
       if (clientTx.source !== ALL_ZEROS_PLACEHOLDER) {
         throw new Error('Expected ALL_ZEROS placeholder source on sponsored MPP charge');
       }
-      if (challenge.expires && clientTx.timeBounds) {
-        const expSec = Math.floor(new Date(challenge.expires).getTime() / 1000);
-        if (Number(clientTx.timeBounds.maxTime) > expSec) {
-          throw new Error('Transaction timeBounds.maxTime exceeds challenge expiry');
+      if (expiresMs !== null) {
+        const expSec = Math.floor(expiresMs / 1000);
+        const maxTime = Number(clientTx.timeBounds?.maxTime ?? 0);
+        if (!clientTx.timeBounds || maxTime <= 0 || maxTime > expSec) {
+          throw new Error('Sponsored MPP transaction requires finite timeBounds.maxTime within challenge expiry');
         }
       }
 
@@ -435,10 +690,9 @@ export async function startLocalMppChargeServer({
       };
       verifyEnvelopeSingleTransferOp(clientTx, expected);
 
-      // Rebuild outer envelope with server feePayer and simulate in ENFORCE auth mode!
-      // For `C...` Smart-Account Vaults, Soroban executes `CustomAccountInterface::__check_auth`
-      // on-chain against live ledger state (verifying agent Ed25519 signature, mandate hash, caps, & cancellation)!
-      const sponsorAcc = await rpcServer.getAccount(feePayerKP.publicKey());
+      const sponsorAcc = await rpcServer.getAccount(feePayerKP.publicKey()).catch((e) => {
+        throw new RpcTransportError('getAccount', e);
+      });
       const origSeq = sponsorAcc.sequenceNumber();
       const op0 = clientTx.operations[0];
       if (!(op0?.auth?.length > 0)) {
@@ -454,7 +708,9 @@ export async function startLocalMppChargeServer({
       if (!clientTx.timeBounds) simBuilder.setTimeout(120);
       const simTx = simBuilder.build();
 
-      const sim = await rpcServer.simulateTransaction(simTx, undefined, 'enforce');
+      const sim = await rpcServer.simulateTransaction(simTx, undefined, 'enforce').catch((e) => {
+        throw new RpcTransportError('simulateTransaction', e);
+      });
       if (rpc.Api.isSimulationError(sim)) {
         throw new Error(`Soroban enforce simulation rejected transfer: ${String(sim.error).split('\n', 1)[0]}`);
       }
@@ -477,21 +733,46 @@ export async function startLocalMppChargeServer({
 
       const txHash = Buffer.from(preparedTx.hash()).toString('hex');
       if (usedHashes.has(txHash)) throw new Error('Transaction hash replay rejected');
-      usedHashes.add(txHash);
+      usedHashes.set(txHash, retainUntilMs);
+      slot.txHash = txHash;
+      slot.state = 'ambiguous';
 
-      const sent = await rpcServer.sendTransaction(preparedTx);
-      broadcastReachedNetwork = sent.status === 'PENDING' || sent.status === 'DUPLICATE';
-      if (sent.status !== 'PENDING') {
+      const sent = await rpcServer.sendTransaction(preparedTx).catch((e) => {
+        throw new RpcTransportError('sendTransaction', e);
+      });
+      if (sent.status === 'ERROR') {
+        slot.state = 'in_flight';
+        usedHashes.delete(txHash);
+        throw new Error(`sendTransaction returned ERROR`);
+      }
+      if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') {
         throw new Error(`sendTransaction returned ${sent.status}`);
       }
 
-      let status = await rpcServer.getTransaction(txHash);
+      let status = await rpcServer.getTransaction(txHash).catch((e) => {
+        throw new RpcTransportError('getTransaction', e);
+      });
       for (let i = 0; i < 30 && status.status === 'NOT_FOUND'; i++) {
         await new Promise((r) => setTimeout(r, 1500));
-        status = await rpcServer.getTransaction(txHash);
+        status = await rpcServer.getTransaction(txHash).catch((e) => {
+          throw new RpcTransportError('getTransaction', e);
+        });
+      }
+      if (status.status === 'FAILED') {
+        slot.state = 'in_flight';
+        usedHashes.delete(txHash);
+        throw new Error(`On-chain MPP settlement FAILED (${txHash})`);
       }
       if (status.status !== 'SUCCESS') {
-        throw new Error(`On-chain MPP settlement ended with status ${status.status}`);
+        return sendProblem(
+          res,
+          504,
+          realm,
+          'payment-outcome-uncertain',
+          'MPP Settlement Confirmation Timed Out',
+          `Transaction ${txHash} is still ${status.status}; retry with the same challenge or reconcile on Horizon before re-paying.`,
+          { paymentUncertain: true, txHash, reasonCode: 'settlement_confirmation_timeout' },
+        );
       }
 
       const receipt = {
@@ -500,24 +781,47 @@ export async function startLocalMppChargeServer({
         status: 'success',
         timestamp: new Date().toISOString(),
       };
-      res.setHeader('Payment-Receipt', serializeMppReceipt(receipt));
-      res.setHeader('Cache-Control', 'no-store');
-      return res.status(200).json({
+      const body = {
         ...resourcePayload,
         mppSettlement: {
           txHash,
           payerVault: did.address,
           sponsoredBy: feePayerKP.publicKey(),
         },
-      });
+      };
+      slot.state = 'settled';
+      slot.receipt = receipt;
+      slot.body = body;
+      res.setHeader('Payment-Receipt', serializeMppReceipt(receipt));
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).json(body);
     } catch (err) {
-      if (!broadcastReachedNetwork) usedChallenges.delete(challenge.id);
-      return res.status(402).json({
-        type: 'https://coby245.github.io/agentpay-guard/problems/mpp-verification-failed',
-        title: 'MPP Smart-Account Verification Failed',
-        status: 402,
-        detail: err.message || String(err),
-      });
+      if (slot.state !== 'ambiguous') {
+        challengeLedger.delete(challenge.id);
+      }
+      if (err instanceof RpcTransportError) {
+        return sendProblem(
+          res,
+          502,
+          realm,
+          'rpc-unavailable',
+          'Soroban RPC Unavailable',
+          err.message,
+          slot.state === 'ambiguous' && slot.txHash ? { paymentUncertain: true, txHash: slot.txHash } : {},
+        );
+      }
+      return sendProblem(
+        res,
+        402,
+        realm,
+        'mpp-verification-failed',
+        'MPP Smart-Account Verification Failed',
+        err.message || String(err),
+        {
+          reasonCode: /InvoiceAlreadyUsed|#9\b/i.test(String(err.message)) ? 'invoice_already_used' : 'verification_failed',
+          ...(slot.state === 'ambiguous' && slot.txHash ? { paymentUncertain: true, txHash: slot.txHash } : {}),
+        },
+      );
     }
   });
 

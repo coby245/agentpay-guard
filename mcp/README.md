@@ -112,11 +112,11 @@ Payment uses the first configured option in this order.
    preserve any existing receipt or refund details.
    [Security audit](../docs/SECURITY.md#eight-vulnerabilities-and-protocol-traps-addressed-from-v61-to-v64)
 
-All options return `{ receipt, headers?, finalQuote? }`. If provided,
+All options return `{ receipt, headers?, finalQuote? }`. `guarded_fetch` handles both **HTTP `x402 v2`** (`PAYMENT-REQUIRED` → `PAYMENT-SIGNATURE`) and **Stellar `MPP`** (`WWW-Authenticate: Payment` → `Authorization: Payment` + `Payment-Receipt`), and attaches an RFC 9457 `problemDetails` object (`application/problem+json`) whenever `decision === "reject"`. If provided,
 `finalQuote` is checked before delivery. A failed checkout call does not
-trigger another payment option. After a payment timeout, check the wallet or
-ledger before retrying. With no option configured, a payable HTTP 402 returns
-configuration guidance.
+trigger another payment option. After a payment timeout (`paymentUncertain: true`), check the wallet or
+ledger via `verify_receipt` (passing `{ contractId, invoiceId }` for on-chain check or `{ txHash, localReceiptUrl }`) before retrying. With no option configured, a payable HTTP 402 returns
+configuration guidance. See also the [Stellar Agent Skill (`SKILL.md`)](../skills/agentpay-guard/SKILL.md) and [Dual-Protocol x402 + MPP guide](../x402/README.md).
 
 Example stdio MCP client configuration for a checkout process you provide. Replace the sample address with its endpoint.
 

@@ -10,10 +10,10 @@
   color-scheme:dark;
   --bg:#0b0e11; --panel:#161a1e; --surface:#1e2329; --surface-hover:#2b3139;
   --ink:#eaecef; --ink-soft:#cfd6de; --muted:#848e9c;
-  --line:#2b3139; --line-strong:#3b414d; --control:#3b414d;
+  --line:#2b3139; --line-strong:#3b414d; --control:#3b414d; --input-border:#6c7686;
   --accent:#f0b90b; --action:#fcd535; --action-hover:#f0b90b; --on-action:#0b0e11;
   --good:#0ecb81; --good-bg:rgba(14,203,129,.12); --good-line:rgba(14,203,129,.32);
-  --bad:#f6465d; --bad-bg:rgba(246,70,93,.12); --bad-line:rgba(246,70,93,.34);
+  --bad:#ff7a8a; --bad-bg:rgba(246,70,93,.12); --bad-line:rgba(246,70,93,.38);
   --code-bg:#0b0e11; --code-ink:#eaecef;
   --mono:"JetBrains Mono","IBM Plex Mono",ui-monospace,"Cascadia Code",Consolas,monospace;
   --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
@@ -22,10 +22,10 @@
   color-scheme:light;
   --bg:#f5f5f7; --panel:#ffffff; --surface:#fafafa; --surface-hover:#f0f1f3;
   --ink:#1e2329; --ink-soft:#2b3139; --muted:#5e6673;
-  --line:#eaecef; --line-strong:#d8dce1; --control:#cfd6de;
-  --accent:#9c6f00; --action:#fcd535; --action-hover:#f0b90b; --on-action:#181a20;
+  --line:#eaecef; --line-strong:#d8dce1; --control:#cfd6de; --input-border:#6e7787;
+  --accent:#7a5500; --action:#fcd535; --action-hover:#f0b90b; --on-action:#181a20;
   --good:#037a4b; --good-bg:#e6f9f1; --good-line:#a3e6ca;
-  --bad:#c91d38; --bad-bg:#feecee; --bad-line:#f8b8c2;
+  --bad:#b9152f; --bad-bg:#feecee; --bad-line:#f8b8c2;
   --code-bg:#181a20; --code-ink:#eaecef;
 }
 * {box-sizing:border-box}
@@ -50,8 +50,9 @@ button:hover:not(:disabled) {background:var(--action-hover)}
 button:disabled,button.ghost:disabled {background:var(--surface);color:var(--muted);border-color:var(--line);cursor:not-allowed;opacity:.65}
 button.ghost {background:var(--surface);border-color:var(--line-strong);color:var(--ink)}
 button.ghost:hover:not(:disabled) {background:var(--surface-hover);border-color:var(--muted)}
-button.ghost[data-active="true"] {background:rgba(240,185,11,.14);border-color:#f0b90b;color:#f0b90b}
-[data-theme="light"] button.ghost[data-active="true"] {background:rgba(240,185,11,.18);border-color:#d99b00;color:#6e4a00}
+button.ghost[data-active],button.ghost[aria-pressed="true"] {background:rgba(240,185,11,.14);border-color:#f0b90b;color:#f0b90b}
+[data-theme="light"] button.ghost[data-active],[data-theme="light"] button.ghost[aria-pressed="true"] {background:rgba(240,185,11,.18);border-color:#b88000;color:#5c3e00}
+#pilotTrialTitle,#tamperTitle,#pilotTrialCard {scroll-margin-block-start:72px}
 :focus-visible {outline:2px solid #f0b90b;outline-offset:2px}
 a {color:var(--accent);text-decoration:none;font-weight:600}
 a:hover {text-decoration:underline;text-underline-offset:3px}
@@ -101,7 +102,7 @@ main {padding-block:8px 32px}
 
 .cockpit-side {display:flex;flex-direction:column;gap:6px}
 .same-price-pill {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:5px 9px;border:1px solid var(--line);border-radius:3px;background:var(--surface);font-size:12px}
-.same-price-pill button {min-height:32px;padding:4px 10px;font-size:11.5px;border-radius:3px;white-space:nowrap;flex:0 0 auto}
+.same-price-pill button {min-height:44px;padding:6px 12px;font-size:12px;border-radius:3px;white-space:nowrap;flex:0 0 auto}
 @media(min-width:640px) {.same-price-pill{flex-wrap:nowrap}}
 .cockpit-status-row {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 
@@ -127,15 +128,15 @@ th {font:600 11px/1.3 var(--sans);color:var(--muted)}
 output {display:block;margin-top:8px;font-size:12px}
 #summary {padding:8px 10px;border-radius:3px;background:var(--surface);border:1px solid var(--line);color:var(--ink-soft)}
 label {font-size:11.5px;font-weight:600;color:var(--muted);display:block}
-input,select {border:1px solid var(--line-strong);border-radius:4px;padding:7px 10px;background:var(--surface);color:var(--ink);width:100%;margin-top:4px;font:500 13px var(--mono);transition:border-color .12s}
-input:hover,select:hover {border-color:var(--muted)}
+input,select {border:1px solid var(--input-border);border-radius:4px;padding:7px 10px;background:var(--surface);color:var(--ink);width:100%;margin-top:4px;font:500 13px var(--mono);transition:border-color .12s}
+input:hover,select:hover {border-color:var(--ink-soft)}
 input:focus,select:focus {border-color:#f0b90b;outline:none}
 .state {display:inline-flex;align-items:center;gap:4px;font:650 11px/1.3 var(--mono);border-radius:3px;padding:2px 7px;border:1px solid var(--line);background:var(--surface);color:var(--ink-soft)}
 .good {color:var(--good);background:var(--good-bg);border-color:var(--good-line)}
 .bad {color:var(--bad);background:var(--bad-bg);border-color:var(--bad-line)}
 
 .preset-strip {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0 0 10px}
-.preset-strip button {min-height:34px;padding:5px 10px;font-size:12px;border-radius:3px}
+.preset-strip button {min-height:44px;padding:6px 11px;font-size:12px;border-radius:3px}
 .tamper-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;margin:8px 0 6px}
 .tamper-fields label {min-width:0}
 #priceResult {margin:2px 0 8px;font-size:11.5px;color:var(--muted)}
@@ -343,17 +344,17 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <article class="card" aria-labelledby="tamperTitle">
         <div class="module-head">
           <div>
-            <h2 id="tamperTitle">HTTP 402 Quote &amp; Mandate Tamper Ticket</h2>
+            <h2 id="tamperTitle" tabindex="-1">HTTP 402 Quote &amp; Mandate Tamper Ticket</h2>
             <p class="sub" style="margin:0">Modify order parameters or load an attack vector to test pre-sign vs Soroban enforcement.</p>
           </div>
         </div>
         <div id="presetBar" class="preset-strip" aria-label="Order presets">
-          <button class="ghost" data-preset="approved-signal" data-active="true" type="button">Approved 1.5 XLM</button>
-          <button class="ghost" data-preset="prompt-injected-query" type="button">Query ?tier=pro</button>
-          <button class="ghost" data-preset="sku-substitution" type="button">SKU Swap</button>
-          <button class="ghost" data-preset="cross-asset-bait" type="button">USDC Bait</button>
-          <button class="ghost" data-preset="payee-substitution" type="button">Payee Swap</button>
-          <button class="ghost" data-preset="over-budget-spike" type="button">25 XLM Spike</button>
+          <button class="ghost" data-preset="approved-signal" data-active="true" aria-pressed="true" type="button">Approved 1.5 XLM</button>
+          <button class="ghost" data-preset="prompt-injected-query" aria-pressed="false" type="button">Query ?tier=pro</button>
+          <button class="ghost" data-preset="sku-substitution" aria-pressed="false" type="button">SKU Swap</button>
+          <button class="ghost" data-preset="cross-asset-bait" aria-pressed="false" type="button">USDC Bait</button>
+          <button class="ghost" data-preset="payee-substitution" aria-pressed="false" type="button">Payee Swap</button>
+          <button class="ghost" data-preset="over-budget-spike" aria-pressed="false" type="button">25 XLM Spike</button>
         </div>
         <div class="tamper-fields">
           <label for="quote">Amount (XLM)<input id="quote" value="1.5" inputmode="decimal" maxlength="24" autocomplete="off"></label>
@@ -398,7 +399,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
     <article id="pilotTrialCard" class="card pilot-card" aria-labelledby="pilotTrialTitle">
       <div class="module-head">
         <div>
-          <h2 id="pilotTrialTitle">60-Second Guided Developer Pilot · Zero-Install Browser Trial</h2>
+          <h2 id="pilotTrialTitle" tabindex="-1">60-Second Guided Developer Pilot · Zero-Install Browser Trial</h2>
           <p class="sub" style="margin:0">Runs the 3 protocol checks from <code>docs/pilot.md</code> directly in your browser (no repo clone, wallet, or private keys) and exports a strict <code>agentpay-guard/pilot-session@1</code> JSON report.</p>
         </div>
         <span class="state">External human pilots: 0</span>
@@ -557,11 +558,11 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         <output id="refundExample" aria-live="polite"></output></article>
       <article class="card span-full">
         <h2>Dual-Protocol Stellar MPP (<code>draft-stellar-charge-00</code>) Smart-Account Proof</h2>
-        <p class="sub">HTTP 402 (<code>WWW-Authenticate: Payment</code>) → <code>Authorization: Payment</code> (<code>did:pkh:stellar:testnet:CD6A…VCMK</code>) → HTTP 200 OK + <code>Payment-Receipt</code> · 1.50 XLM settled on Stellar Testnet while AI agent signer <code>GD6AJV…74G4</code> held <strong>0 XLM</strong> (Horizon 404 before &amp; after).</p>
+        <p class="sub">HTTP 402 (<code>WWW-Authenticate: Payment</code>) → <code>Authorization: Payment</code> (<code>did:pkh:stellar:testnet:CCXA…TPO6</code>) → HTTP 200 OK + <code>Payment-Receipt</code> · 1.50 XLM settled on Stellar Testnet while AI agent signer <code>GAI2BF…M23O</code> held <strong>0 XLM</strong> (Horizon 404 before &amp; after; Soroban TTL extended past Feb 2027).</p>
         <ul class="proofs">
-          <li><a href="https://stellar.expert/explorer/testnet/contract/CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK" target="_blank" rel="noopener">MPP Smart-Account Vault · CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK ↗</a></li>
-          <li><a href="https://stellar.expert/explorer/testnet/tx/080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6" target="_blank" rel="noopener">MPP Sponsored Charge Settlement · 1.5 XLM (0-XLM Agent) · 080e75b4…e84f6 ↗</a></li>
-          <li><a href="https://stellar.expert/explorer/testnet/tx/0398d0b05c367a55f6aa5d5e8ca65d70d524fdb7abeff36dc2c6cf541fae8ea6" target="_blank" rel="noopener">v2 Buyer Mandate Registration (`mpp-dual-protocol-signal`) · 0398d0b0…e8ea6 ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/contract/CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6" target="_blank" rel="noopener">MPP Smart-Account Vault · CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6 ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703" target="_blank" rel="noopener">MPP Sponsored Charge Settlement · 1.5 XLM (0-XLM Agent) · 4cc8037d…0d703 ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/4b66012f45d516f1585fa60bc12614ad29751a352125af7fe7d8b8c5b7c328a3" target="_blank" rel="noopener">v2 Buyer Mandate Registration (`mpp-dual-protocol-signal`) · 4b66012f…328a3 ↗</a></li>
         </ul>
       </article>
       <article id="mainnetReadinessCard" class="card span-full">
@@ -1675,9 +1676,17 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
     syncSimulationButton();
   }
+  function setActivePresetButton(activeButton) {
+    for (const chip of $('presetBar').querySelectorAll('button[data-preset]')) {
+      const isSelected = chip === activeButton;
+      if (isSelected) chip.dataset.active = 'true';
+      else chip.removeAttribute('data-active');
+      chip.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    }
+  }
   for (const id of Object.values(orderFields)) {
     $(id).addEventListener($(id).tagName === 'SELECT' ? 'change' : 'input', () => {
-      for (const chip of $('presetBar').querySelectorAll('button[data-preset]')) chip.removeAttribute('data-active');
+      setActivePresetButton(null);
       updateTamper();
     });
   }
@@ -1687,17 +1696,17 @@ window.addEventListener('online', loadLegacyIfOpen);
     const cockpit = await cockpitModule;
     const preset = cockpit?.ATTACK_PRESETS.find(item => item.id === button.dataset.preset);
     if (!preset) return;
-    for (const chip of $('presetBar').querySelectorAll('button[data-preset]')) {
-      chip.toggleAttribute('data-active', chip === button);
-    }
+    setActivePresetButton(button);
     for (const [field, id] of Object.entries(orderFields)) $(id).value = preset.order[field];
     await updateTamper();
   };
+  const scrollBehavior = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth';
   $('jumpTamperBtn').onclick = () => {
     $('tabCompare').click();
     const presetBtn = document.querySelector('[data-preset="prompt-injected-query"]');
     if (presetBtn) presetBtn.click();
-    $('tamperTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('tamperTitle').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+    $('tamperTitle').focus({ preventScroll: true });
   };
   $('simulateCustomOrder').onclick = async () => {
     if (!canSimulate || customBusy || !navigator.onLine) return;
@@ -1739,12 +1748,14 @@ window.addEventListener('online', loadLegacyIfOpen);
   $('copyProblemJson').onclick = () => copyWithFallback(problemDetailsJson, 'problemCopyFallback', 'problemJsonText', $('customCopyStatus'));
   $('jumpPilotBtn').onclick = () => {
     $('tabCompare').click();
-    $('pilotTrialCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('pilotTrialCard').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+    $('pilotTrialTitle').focus({ preventScroll: true });
   };
   window.addEventListener('offline', syncSimulationButton);
   window.addEventListener('online', syncSimulationButton);
   updateTamper();
 
+  const DEFAULT_PILOT_ISSUE_URL = 'https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml';
   const pilotStages = [...$('pilotStageList').children];
   const pilotFeedbackIds = ['interpretation', 'balanceEffect', 'firstBlocker', 'workflowFit'];
   let latestPilotResults = null;
@@ -1752,13 +1763,30 @@ window.addEventListener('online', loadLegacyIfOpen);
   let latestPilotOffline = false;
   let latestPilotJson = '';
 
+  function clearPilotExportState(message) {
+    latestPilotJson = '';
+    $('copyPilotJsonBtn').disabled = true;
+    $('pilotJsonText').value = '';
+    $('pilotCopyFallback').hidden = true;
+    $('pilotCopyStatus').textContent = '';
+    $('openPilotIssueBtn').href = DEFAULT_PILOT_ISSUE_URL;
+    if (message) $('pilotStatusOut').textContent = message;
+  }
+
   function readPilotFeedback() {
     return Object.fromEntries(pilotFeedbackIds.map(k => [k, $('pilotQ_' + k).value || null]));
   }
   async function refreshPilotExport() {
-    if (!latestPilotResults || !$('pilotConsentResearch').checked) {
-      latestPilotJson = '';
-      $('copyPilotJsonBtn').disabled = true;
+    if (!$('pilotConsentResearch').checked) {
+      clearPilotExportState(
+        latestPilotResults
+          ? 'Research consent withdrawn — exported Pilot JSON and pre-filled GitHub Issue link have been cleared.'
+          : 'Check research consent above and run the 3 checks to generate a verifiable pilot session JSON.',
+      );
+      return;
+    }
+    if (!latestPilotResults) {
+      clearPilotExportState();
       return;
     }
     const cockpit = await cockpitModule;
@@ -1774,24 +1802,46 @@ window.addEventListener('online', loadLegacyIfOpen);
       consentToQuote: $('pilotConsentQuote').checked,
     });
     latestPilotJson = JSON.stringify(report, null, 2);
+    if (!$('pilotCopyFallback').hidden) {
+      $('pilotJsonText').value = latestPilotJson;
+    }
     $('copyPilotJsonBtn').disabled = false;
     const compRow = report.steps[1]?.rows?.[0];
-    const ledgerLabel = compRow?.ledger ? 'Ledger #' + compRow.ledger : (latestPilotOffline ? 'Offline fixture' : 'Inconclusive');
+    const sourceLabel = latestPilotOffline
+      ? ('recorded fixture #' + (compRow?.ledger || '6282076'))
+      : (compRow?.ledger ? 'live Testnet Ledger #' + compRow.ledger : 'live Testnet inconclusive');
     const issueUrl = new URL('https://github.com/coby245/agentpay-guard/issues/new');
     issueUrl.searchParams.set('template', 'developer-pilot-feedback.yml');
-    issueUrl.searchParams.set('title', '[Pilot Session] ' + (report.eligibleAsExternalTraction ? 'Eligible External Trial · ' : 'Browser Trial · ') + ledgerLabel);
+    issueUrl.searchParams.set('title', '[Pilot Session] ' + (report.eligibleAsExternalTraction ? 'Eligible External Trial · ' : 'Browser Trial · ') + sourceLabel);
     issueUrl.searchParams.set('observed-scorecard', '```json\n' + latestPilotJson + '\n```');
     $('openPilotIssueBtn').href = issueUrl.toString();
-    $('pilotStatusOut').textContent = (report.technicalChecksPassed ? '✓ 3/3 pilot checks passed (' + ledgerLabel + '). ' : 'Pilot checks finished with diagnostics. ')
+    const allAnswered = report.feedback ? Object.values(report.feedback).every(v => v !== null) : false;
+    $('pilotStatusOut').textContent = (report.technicalChecksPassed ? '✓ 3/3 pilot checks passed (' + sourceLabel + '). ' : 'Pilot checks finished with diagnostics (' + sourceLabel + '). ')
       + (report.eligibleAsExternalTraction
-        ? 'Eligible as external developer pilot session — click Copy Pilot JSON or Submit via GitHub Issue.'
+        ? 'Eligible as external developer pilot session — click Copy Pilot JSON (for private DM) or Submit via GitHub Issue (public).'
         : confirmedExternal
-          ? (latestPilotOffline ? 'Reconnect to live Testnet and answer all 4 questions for external traction eligibility.' : 'Select all 4 feedback dropdowns above to mark report complete.')
+          ? (latestPilotOffline
+            ? 'Offline recorded fixture verified; reconnect to live Testnet and re-run for external traction eligibility.'
+            : !report.technicalChecksPassed
+              ? 'Live Testnet comparison did not complete on a single ledger; re-run checks before submitting.'
+              : !allAnswered
+                ? 'Select all 4 feedback dropdowns above to mark report complete.'
+                : 'Complete all checks and 4 answers for eligibility.')
           : 'Internal self-test mode (check "external human developer" if you are outside the project team).');
   }
   for (const id of ['pilotConsentResearch', 'pilotConfirmExternal', 'pilotConsentQuote', ...pilotFeedbackIds.map(k => 'pilotQ_' + k)]) {
     $(id).addEventListener('change', refreshPilotExport);
   }
+  $('openPilotIssueBtn').addEventListener('click', (event) => {
+    if (!$('pilotConsentResearch').checked) {
+      $('openPilotIssueBtn').href = DEFAULT_PILOT_ISSUE_URL;
+      if (latestPilotResults) {
+        event.preventDefault();
+        $('pilotStatusOut').textContent = 'Check research consent before exporting a Pilot JSON report to GitHub.';
+        $('pilotConsentResearch').focus();
+      }
+    }
+  });
   $('runBrowserPilotBtn').onclick = async () => {
     if (!$('pilotConsentResearch').checked) {
       $('pilotStatusOut').textContent = 'Check "Allow private research analysis of this report" first to begin the 60-second pilot.';
@@ -1800,10 +1850,8 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
     const btn = $('runBrowserPilotBtn');
     btn.disabled = true;
-    $('pilotCopyFallback').hidden = true;
-    $('pilotCopyStatus').textContent = '';
+    clearPilotExportState('Running 3 pilot checks…');
     pilotStages.forEach(s => setStage(s, 'running', 'Running…'));
-    $('pilotStatusOut').textContent = 'Running 3 pilot checks…';
     const started = performance.now();
     try {
       const [cockpit, compMod] = await Promise.all([cockpitModule, comparisonModule]);
@@ -1821,7 +1869,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       results.forEach((step, idx) => {
         const ok = step.exitCode === 0;
         const msg = idx === 1 && step.rows?.[0]?.ledger
-          ? (ok ? 'MATCH · #' + step.rows[0].ledger : step.status || 'Failed')
+          ? (ok ? (offline ? 'FIXTURE · #' : 'LIVE · #') + step.rows[0].ledger : step.status || 'Failed')
           : (ok ? 'PASS · ' + Math.round(step.elapsedMs) + 'ms' : (step.diagnostic || 'Failed'));
         setStage(pilotStages[idx], ok ? 'pass' : 'fail', msg);
       });
@@ -1833,7 +1881,10 @@ window.addEventListener('online', loadLegacyIfOpen);
       btn.disabled = false;
     }
   };
-  $('copyPilotJsonBtn').onclick = () => copyWithFallback(latestPilotJson, 'pilotCopyFallback', 'pilotJsonText', $('pilotCopyStatus'));
+  $('copyPilotJsonBtn').onclick = () => {
+    if (!$('pilotConsentResearch').checked || !latestPilotJson) return;
+    copyWithFallback(latestPilotJson, 'pilotCopyFallback', 'pilotJsonText', $('pilotCopyStatus'));
+  };
 
   $('probeMainnetBtn').onclick = async () => {
     if (!navigator.onLine) {
@@ -1847,7 +1898,13 @@ window.addEventListener('online', loadLegacyIfOpen);
       const cockpit = await cockpitModule;
       if (!cockpit?.probeBrowserMainnetProtocol30) throw new Error('Mainnet probe helper unavailable.');
       const probe = await cockpit.probeBrowserMainnetProtocol30(sdk);
-      $('mainnetProbeResult').textContent = '✓ Mainnet Protocol ' + probe.protocolVersion + ' Verified · Ledger #' + probe.latestLedger
+      if (!probe.ok || probe.protocolVersion !== 30) {
+        $('mainnetProbeResult').textContent = 'Mainnet Protocol mismatch · observed Protocol '
+          + (probe.protocolVersion ?? 'unknown') + ' (expected Protocol 30) at Ledger #' + probe.latestLedger
+          + ' via ' + new URL(probe.rpcUrl).host + '.';
+        return;
+      }
+      $('mainnetProbeResult').textContent = '✓ Mainnet Protocol 30 Verified · Ledger #' + probe.latestLedger
         + ' · ' + probe.sacEntriesVerified + '/2 Mainnet SAC Footprints Live (XLM + Circle USDC) via ' + new URL(probe.rpcUrl).host
         + ' · Vault micro-proof: awaiting disposable burner funding.';
     } catch (err) {
@@ -2206,11 +2263,44 @@ window.addEventListener('online', loadLegacyIfOpen);
 
   let varialOwnerAddress = '';
   let varialBusy = false;
+  let varialSession = null;
+
+  function syncVarialButtons() {
+    $('connectVarialBtn').disabled = varialBusy;
+    $('varialSignMandateBtn').disabled = varialBusy || !varialOwnerAddress || !navigator.onLine;
+  }
+  window.addEventListener('online', syncVarialButtons);
+  window.addEventListener('offline', () => {
+    syncVarialButtons();
+    if (varialOwnerAddress && !varialBusy) {
+      $('varialStatusOut').textContent = 'Offline · reconnect to Stellar Testnet to continue Varial Buyer Owner deployment.';
+    }
+  });
+
+  async function verifyVarialTestnetIdentity(bridge, expectedAddress = '') {
+    const [access, net] = await Promise.all([bridge.requestAccess(), bridge.getNetworkDetails()]);
+    if (access?.error) throw new Error(access.error.message || JSON.stringify(access.error));
+    if (!sdk?.StrKey?.isValidEd25519PublicKey(access?.address)) {
+      throw new Error('Varial did not return a valid Stellar G... public key.');
+    }
+    if (expectedAddress && access.address !== expectedAddress) {
+      varialOwnerAddress = '';
+      syncVarialButtons();
+      throw new Error('Active Varial account changed from ' + expectedAddress.slice(0, 6) + '… to ' + access.address.slice(0, 6) + '…; click Connect Varial Wallet again.');
+    }
+    if (!net || net.error || !net.networkPassphrase) {
+      throw new Error(net?.error?.message || 'Unable to verify Varial network passphrase. Unlock Varial on Stellar Testnet and retry.');
+    }
+    if (net.networkPassphrase !== network) {
+      return { address: access.address, onTestnet: false, networkPassphrase: net.networkPassphrase };
+    }
+    return { address: access.address, onTestnet: true, networkPassphrase: net.networkPassphrase };
+  }
+
   $('connectVarialBtn').onclick = async () => {
     if (varialBusy) return;
     varialBusy = true;
-    $('connectVarialBtn').disabled = true;
-    $('varialSignMandateBtn').disabled = true;
+    syncVarialButtons();
     $('varialStatusOut').textContent = 'Checking for Varial v7.0 / Freighter browser extension…';
     try {
       const cockpit = await cockpitModule;
@@ -2218,127 +2308,257 @@ window.addEventListener('online', loadLegacyIfOpen);
       const bridge = cockpit.createVarialBridge(window);
       const conn = await bridge.isConnected();
       if (!conn.isConnected) {
+        varialOwnerAddress = '';
         $('varialBadge').className = 'state';
-        $('varialBadge').textContent = 'Not Detected';
-        $('varialStatusOut').textContent = 'Varial / Freighter extension not detected in this browser. Install Varial (varialwallet.com) or run the 1-Click Auto-Pilot Sandbox right below.';
+        $('varialBadge').textContent = conn.fileProtocol ? 'Use Localhost / HTTPS' : 'Not Detected';
+        $('varialStatusOut').textContent = conn.fileProtocol
+          ? (conn.error?.message || 'Open via http://127.0.0.1:4021 or GitHub Pages HTTPS to connect a browser wallet extension, or use the 1-Click Sandbox below.')
+          : 'Varial / Freighter extension not detected in this browser. Install Varial (varialwallet.com) or run the 1-Click Auto-Pilot Sandbox right below.';
         return;
       }
-      const [access, net] = await Promise.all([bridge.requestAccess(), bridge.getNetworkDetails()]);
-      if (access.error) throw new Error(access.error.message || JSON.stringify(access.error));
-      if (!sdk?.StrKey?.isValidEd25519PublicKey(access.address)) {
-        throw new Error('Varial did not return a valid Stellar G... public key.');
-      }
-      if (net.networkPassphrase && net.networkPassphrase !== network) {
+      const verified = await verifyVarialTestnetIdentity(bridge);
+      if (!verified.onTestnet) {
         varialOwnerAddress = '';
         $('varialBadge').className = 'state bad';
         $('varialBadge').textContent = 'Switch to Testnet';
-        $('varialStatusOut').textContent = 'Connected ' + access.address.slice(0, 6) + '…' + access.address.slice(-6)
-          + ' on ' + (net.network || 'non-Testnet') + '. Switch Varial to TESTNET and click Connect again so sandbox tests never touch Mainnet XLM.';
+        $('varialStatusOut').textContent = 'Connected ' + verified.address.slice(0, 6) + '…' + verified.address.slice(-6)
+          + ' on Mainnet/custom passphrase. Switch Varial to TESTNET and click Connect again so sandbox tests never touch Mainnet XLM.';
         return;
       }
-      varialOwnerAddress = access.address;
+      if (varialSession && varialSession.owner !== verified.address) {
+        varialSession = null;
+        $('varialLog').replaceChildren();
+      }
+      varialOwnerAddress = verified.address;
       $('varialBadge').className = 'state good';
       $('varialBadge').textContent = 'Varial Connected · Testnet';
-      $('varialSignMandateBtn').disabled = !navigator.onLine;
-      $('varialStatusOut').textContent = '✓ Connected Buyer Owner ' + varialOwnerAddress + ' (Stellar Testnet). Click Deploy Vault & Sign Mandate via Varial to sign on-chain.';
+      $('varialStatusOut').textContent = navigator.onLine
+        ? '✓ Connected Buyer Owner ' + varialOwnerAddress + ' (Stellar Testnet). Click Deploy Vault & Sign Mandate via Varial to run full 5-step owner setup.'
+        : '✓ Connected Buyer Owner ' + varialOwnerAddress + ' (offline — reconnect to deploy on Stellar Testnet).';
     } catch (err) {
+      varialOwnerAddress = '';
       $('varialBadge').className = 'state bad';
       $('varialBadge').textContent = 'Connection Declined';
       $('varialStatusOut').textContent = 'Varial connection error · ' + (err.message || String(err));
     } finally {
       varialBusy = false;
-      $('connectVarialBtn').disabled = false;
+      syncVarialButtons();
     }
   };
+
+  async function signAndBroadcastViaVarial(bridge, stepKey, stepLabel, buildOpFn, onConfirmed = () => {}) {
+    const existingHash = varialSession.pendingHashes[stepKey];
+    if (existingHash) {
+      const prev = await server.getTransaction(existingHash);
+      if (prev.status === 'SUCCESS') {
+        onConfirmed(prev, existingHash);
+        delete varialSession.pendingHashes[stepKey];
+        varialSession.completed[stepKey] = existingHash;
+        return existingHash;
+      }
+      if (prev.status === 'NOT_FOUND' && varialSession.pendingMaxTime[stepKey] && Date.now() / 1000 < varialSession.pendingMaxTime[stepKey]) {
+        $('varialStatusOut').textContent = 'Awaiting confirmation for ' + stepLabel + ' (' + existingHash.slice(0, 10) + '…)…';
+        let polled = prev;
+        for (let i = 0; i < 18 && polled.status === 'NOT_FOUND'; i++) {
+          await sleep(2000);
+          polled = await server.getTransaction(existingHash);
+        }
+        if (polled.status === 'SUCCESS') {
+          onConfirmed(polled, existingHash);
+          delete varialSession.pendingHashes[stepKey];
+          varialSession.completed[stepKey] = existingHash;
+          return existingHash;
+        }
+      }
+      delete varialSession.pendingHashes[stepKey];
+      delete varialSession.pendingMaxTime[stepKey];
+    }
+
+    const idCheck = await verifyVarialTestnetIdentity(bridge, varialOwnerAddress);
+    if (!idCheck.onTestnet) {
+      varialOwnerAddress = '';
+      throw new Error('Varial switched away from Stellar Testnet; aborting before signing.');
+    }
+
+    $('varialStatusOut').textContent = 'Simulating ' + stepLabel + ' on Stellar Testnet…';
+    const rawTx = await build(varialOwnerAddress, buildOpFn());
+    const sim = checkSimulation(await server.simulateTransaction(rawTx));
+    const assembled = sdk.rpc.assembleTransaction(rawTx, sim).build();
+
+    $('varialStatusOut').textContent = 'Approve ' + stepLabel + ' in your Varial popup…';
+    const signed = await bridge.signTransaction(assembled.toXDR(), {
+      networkPassphrase: network,
+      address: varialOwnerAddress,
+    });
+    if (signed.error || !signed.signedTxXdr) {
+      throw new Error(signed.error?.message || (stepLabel + ' signing cancelled in Varial.'));
+    }
+    const parsed = sdk.TransactionBuilder.fromXDR(signed.signedTxXdr, network);
+    const txHash = hex(parsed.hash());
+    varialSession.pendingHashes[stepKey] = txHash;
+    varialSession.pendingMaxTime[stepKey] = Number(parsed.timeBounds?.maxTime || 0);
+
+    $('varialStatusOut').textContent = 'Broadcasting ' + stepLabel + ' (' + txHash.slice(0, 10) + '…)…';
+    let sent = await server.sendTransaction(parsed);
+    if (sent?.status === 'TRY_AGAIN_LATER') {
+      await sleep(2000);
+      sent = await server.sendTransaction(parsed);
+    }
+    if (sent?.status === 'ERROR') {
+      delete varialSession.pendingHashes[stepKey];
+      const errCode = sent.errorResult?.toXDR?.('base64') || 'RPC_REJECTED';
+      throw new Error(stepLabel + ' rejected by RPC (' + errCode + ') · tx ' + txHash.slice(0, 12) + '…');
+    }
+    let txRes = await server.getTransaction(txHash);
+    for (let i = 0; i < 24 && txRes.status === 'NOT_FOUND'; i++) {
+      await sleep(2000);
+      txRes = await server.getTransaction(txHash);
+    }
+    if (txRes.status === 'FAILED') {
+      delete varialSession.pendingHashes[stepKey];
+      throw new Error(stepLabel + ' FAILED on-chain · tx ' + txHash);
+    }
+    if (txRes.status !== 'SUCCESS') {
+      throw new Error(stepLabel + ' still pending (' + txRes.status + ', tx ' + txHash.slice(0, 12) + '…). Click again to resume lookup without redeploying.');
+    }
+    onConfirmed(txRes, txHash);
+    delete varialSession.pendingHashes[stepKey];
+    varialSession.completed[stepKey] = txHash;
+    return txHash;
+  }
 
   $('varialSignMandateBtn').onclick = async () => {
     if (varialBusy || !varialOwnerAddress || !navigator.onLine) return;
     varialBusy = true;
-    $('varialSignMandateBtn').disabled = true;
-    $('connectVarialBtn').disabled = true;
+    syncVarialButtons();
     const vLog = $('varialLog');
-    vLog.replaceChildren();
     try {
       const cockpit = await cockpitModule;
       const bridge = cockpit.createVarialBridge(window);
-      // Ensure Testnet account is funded via Friendbot if brand-new
+
+      if (!varialSession || varialSession.owner !== varialOwnerAddress || varialSession.completed.mandate) {
+        varialSession = {
+          owner: varialOwnerAddress,
+          salt: crypto.getRandomValues(new Uint8Array(32)),
+          zeroAgent: sdk.Keypair.random(),
+          vaultId: '',
+          expiry: 0,
+          v2Hash: '',
+          mandateNonce: randomNonce(),
+          pendingHashes: {},
+          pendingMaxTime: {},
+          completed: {},
+        };
+        vLog.replaceChildren();
+      }
+
+      // Only trigger Friendbot when account is genuinely absent on Testnet (never on transient RPC timeouts)
       try {
         await server.getAccount(varialOwnerAddress);
-      } catch {
-        $('varialStatusOut').textContent = 'Activating your Varial Testnet account via Friendbot…';
+      } catch (accErr) {
+        const msg = String(accErr?.message || accErr);
+        if (!/not found|404/i.test(msg)) {
+          throw new Error('Testnet Soroban RPC unreachable while reading owner account (' + msg + ').');
+        }
+        $('varialStatusOut').textContent = 'Activating your unfunded Varial Testnet account via Friendbot…';
         const fb = await fetch('https://friendbot.stellar.org/?addr=' + varialOwnerAddress, { signal: AbortSignal.timeout(25000) });
         if (!fb.ok) throw new Error('Friendbot HTTP ' + fb.status + ' for Varial Testnet account.');
       }
-      const zeroAgent = sdk.Keypair.random();
-      $('varialStatusOut').textContent = 'Approve Smart-Account Vault deployment in your Varial popup…';
-      const deployOp = sdk.Operation.createCustomContract({
-        address: sdk.Address.fromString(varialOwnerAddress),
-        wasmHash: hexBytes(evidence.wasm.sha256),
-        salt: crypto.getRandomValues(new Uint8Array(32)),
-        constructorArgs: [addr(varialOwnerAddress), addr(zeroAgent.publicKey()), addr(flagship.token),
-          i128(30000000n), i128(100000000n), val(true)],
-      });
-      const deployTx = await build(varialOwnerAddress, deployOp);
-      const deploySim = checkSimulation(await server.simulateTransaction(deployTx));
-      const assembledDeploy = sdk.rpc.assembleTransaction(deployTx, deploySim).build();
-      const signedDeploy = await bridge.signTransaction(assembledDeploy.toXDR(), {
-        networkPassphrase: network,
-        address: varialOwnerAddress,
-      });
-      if (signedDeploy.error || !signedDeploy.signedTxXdr) {
-        throw new Error(signedDeploy.error?.message || 'Transaction signing cancelled in Varial.');
-      }
-      const parsedDeploy = sdk.TransactionBuilder.fromXDR(signedDeploy.signedTxXdr, network);
-      const deployHash = hex(parsedDeploy.hash());
-      $('varialStatusOut').textContent = 'Broadcasting Varial-signed Vault deployment to Stellar Testnet…';
-      await server.sendTransaction(parsedDeploy);
-      let depRes = await server.getTransaction(deployHash);
-      for (let i = 0; i < 24 && depRes.status === 'NOT_FOUND'; i++) {
-        await sleep(2000);
-        depRes = await server.getTransaction(deployHash);
-      }
-      if (depRes.status !== 'SUCCESS') throw new Error('Vault deployment ended with ' + depRes.status);
-      const deployedVaultId = sdk.scValToNative(depRes.returnValue);
-      vLog.append(linkItem('Varial-owned Vault · ' + deployedVaultId, contractBase + deployedVaultId));
-      vLog.append(linkItem('Deploy transaction (signed by Varial)', txBase + deployHash));
 
-      const expiry = (await server.getLatestLedger()).sequence + 17280;
-      const v2Hash = await cockpit.computeCanonicalCommitmentV2({
-        ...evidence.mandate.descriptor,
-        merchant: flagship.merchant,
-        expiryLedger: String(expiry),
-      });
-      $('varialStatusOut').textContent = 'Approve v2 Buyer Mandate registration in your Varial popup…';
-      const vContract = new sdk.Contract(deployedVaultId);
-      const mandateTx = await build(varialOwnerAddress, vContract.call(
-        'register_mandate', addr(flagship.merchant), bytes(v2Hash), i128(50000000n), u32(expiry), u64(randomNonce()),
-      ));
-      const mandateSim = checkSimulation(await server.simulateTransaction(mandateTx));
-      const assembledMandate = sdk.rpc.assembleTransaction(mandateTx, mandateSim).build();
-      const signedMandate = await bridge.signTransaction(assembledMandate.toXDR(), {
-        networkPassphrase: network,
-        address: varialOwnerAddress,
-      });
-      if (signedMandate.error || !signedMandate.signedTxXdr) {
-        throw new Error(signedMandate.error?.message || 'Mandate signing cancelled in Varial.');
+      // Step 1/5: Deploy Smart-Account Vault
+      if (!varialSession.completed.deploy) {
+        const deployHash = await signAndBroadcastViaVarial(
+          bridge,
+          'deploy',
+          'Step 1/5 · Deploy Smart-Account Vault',
+          () => sdk.Operation.createCustomContract({
+            address: sdk.Address.fromString(varialOwnerAddress),
+            wasmHash: hexBytes(evidence.wasm.sha256),
+            salt: varialSession.salt,
+            constructorArgs: [addr(varialOwnerAddress), addr(varialSession.zeroAgent.publicKey()), addr(flagship.token),
+              i128(30000000n), i128(100000000n), val(true)],
+          }),
+          (depRes) => {
+            varialSession.vaultId = sdk.scValToNative(depRes.returnValue);
+          },
+        );
+        vLog.append(linkItem('1. Varial-owned Vault · ' + varialSession.vaultId, contractBase + varialSession.vaultId));
+        vLog.append(linkItem('   Deploy tx (Varial signed)', txBase + deployHash));
       }
-      const parsedMandate = sdk.TransactionBuilder.fromXDR(signedMandate.signedTxXdr, network);
-      const mandateHash = hex(parsedMandate.hash());
-      await server.sendTransaction(parsedMandate);
-      let manRes = await server.getTransaction(mandateHash);
-      for (let i = 0; i < 24 && manRes.status === 'NOT_FOUND'; i++) {
-        await sleep(2000);
-        manRes = await server.getTransaction(mandateHash);
+
+      const vContract = new sdk.Contract(varialSession.vaultId);
+
+      // Step 2/5: Allowlist Merchant (`add_merchant_with_cap`) — required before `register_mandate`!
+      if (!varialSession.completed.allowMerchant) {
+        const allowHash = await signAndBroadcastViaVarial(
+          bridge,
+          'allowMerchant',
+          'Step 2/5 · Allowlist Merchant (5 XLM sub-cap)',
+          () => vContract.call('add_merchant_with_cap', addr(flagship.merchant), i128(50000000n)),
+        );
+        vLog.append(linkItem('2. Merchant allowlisted (add_merchant_with_cap)', txBase + allowHash));
       }
-      if (manRes.status !== 'SUCCESS') throw new Error('Mandate registration ended with ' + manRes.status);
-      vLog.append(linkItem('Buyer Mandate transaction (signed by Varial)', txBase + mandateHash));
-      $('varialStatusOut').textContent = '✓ Confirmed on Stellar Testnet · Varial Buyer Owner deployed Vault ' + deployedVaultId.slice(0, 6) + '…' + deployedVaultId.slice(-6) + ' (0-XLM Agent: ' + zeroAgent.publicKey().slice(0, 6) + '…' + zeroAgent.publicKey().slice(-6) + ').';
+
+      // Step 3/5: Register 0-XLM Agent Ed25519 Smart-Account Signer (`set_agent_signer`)
+      if (!varialSession.completed.setSigner) {
+        const signerHash = await signAndBroadcastViaVarial(
+          bridge,
+          'setSigner',
+          'Step 3/5 · Register 0-XLM Agent Signer',
+          () => vContract.call('set_agent_signer', val(varialSession.zeroAgent.rawPublicKey())),
+        );
+        vLog.append(linkItem('3. 0-XLM Agent Ed25519 signer registered', txBase + signerHash));
+      }
+
+      // Step 4/5: Deposit 5 XLM spending capital into Vault (`deposit`)
+      if (!varialSession.completed.deposit) {
+        const depositHash = await signAndBroadcastViaVarial(
+          bridge,
+          'deposit',
+          'Step 4/5 · Deposit 5 XLM into Vault',
+          () => vContract.call('deposit', addr(varialOwnerAddress), i128(50000000n)),
+        );
+        vLog.append(linkItem('4. Deposited 5.0 XLM into Varial Vault', txBase + depositHash));
+      }
+
+      // Step 5/5: Register v2 Buyer Mandate (`register_mandate`)
+      if (!varialSession.completed.mandate) {
+        if (!varialSession.expiry) {
+          varialSession.expiry = (await server.getLatestLedger()).sequence + 17280;
+          varialSession.v2Hash = await cockpit.computeCanonicalCommitmentV2({
+            ...evidence.mandate.descriptor,
+            merchant: flagship.merchant,
+            expiryLedger: String(varialSession.expiry),
+          });
+        }
+        const mandateHash = await signAndBroadcastViaVarial(
+          bridge,
+          'mandate',
+          'Step 5/5 · Register v2 Buyer Mandate',
+          () => vContract.call(
+            'register_mandate',
+            addr(flagship.merchant),
+            bytes(varialSession.v2Hash),
+            i128(50000000n),
+            u32(varialSession.expiry),
+            u64(varialSession.mandateNonce),
+          ),
+        );
+        vLog.append(linkItem('5. v2 Buyer Mandate registered', txBase + mandateHash));
+      }
+
+      $('varialStatusOut').textContent = '✓ All 5/5 Varial Buyer Owner steps confirmed on Stellar Testnet · Vault '
+        + varialSession.vaultId.slice(0, 6) + '…' + varialSession.vaultId.slice(-6)
+        + ' funded (5 XLM), merchant allowlisted, 0-XLM Agent signer '
+        + varialSession.zeroAgent.publicKey().slice(0, 6) + '…' + varialSession.zeroAgent.publicKey().slice(-6)
+        + ' active, and v2 Mandate locked.';
     } catch (err) {
-      $('varialStatusOut').textContent = 'Varial flow stopped · ' + (err.message || String(err));
+      const doneSteps = varialSession ? Object.keys(varialSession.completed).length : 0;
+      const resumeHint = doneSteps > 0 ? ' (' + doneSteps + '/5 steps saved — click Deploy Vault & Sign Mandate again to resume without redeploying)' : '';
+      $('varialStatusOut').textContent = 'Varial flow paused · ' + (err.message || String(err)) + resumeHint;
     } finally {
       varialBusy = false;
-      $('connectVarialBtn').disabled = false;
-      $('varialSignMandateBtn').disabled = !varialOwnerAddress || !navigator.onLine;
+      syncVarialButtons();
     }
   };
 })();

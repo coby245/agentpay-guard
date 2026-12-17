@@ -1,4 +1,6 @@
-# Demo video script v2 — Stellar Hacks (≤3 min, English)
+# [Archived v2 Script] Demo video script v2 — Stellar Hacks (≤3 min, English)
+
+> **Archive note:** Historical v2 dashboard script preserved for build provenance. For the current **v6.6** walkthrough and video guide, see [`docs/demo-v6.md`](demo-v6.md).
 
 Centerpiece: a prompt-injected agent stopped by the Soroban contract.
 Record dashboard at http://localhost:4020, zoom 110–125%.

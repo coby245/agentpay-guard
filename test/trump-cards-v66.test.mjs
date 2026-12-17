@@ -236,7 +236,7 @@ test('Stellar Agent Skill (SKILL.md) and npx agentpay-guard CLI subcommands work
 
   const skillText = fs.readFileSync(new URL('../skills/agentpay-guard/SKILL.md', import.meta.url), 'utf8');
   assert.match(skillText, /^---\r?\nname:\s*agentpay-guard\r?\ndescription:\s*.+\r?\n---/);
-  assert.match(skillText, /"command":\s*"npx"[\s\S]*"agentpay-guard"[\s\S]*"mcp"/);
+  assert.match(skillText, /"command":\s*"node"[\s\S]*agentpay-guard\.mjs[\s\S]*"mcp"/);
   assert.match(skillText, /WWW-Authenticate: Payment/);
 
   const ver = spawnSync(process.execPath, [cliPath, '--version'], { encoding: 'utf8', timeout: 10_000 });

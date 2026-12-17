@@ -9,7 +9,9 @@ import { BlockList, isIP } from 'node:net';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Contract, Networks, TransactionBuilder, nativeToScVal, rpc as stellarRpc } from '@stellar/stellar-sdk';
-import { guardedFetch, readBody, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_BODY_BYTES } from '../sdk/guarded-fetch.mjs';
+import {
+  guardedFetch, readBody, toProblemDetails, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_BODY_BYTES,
+} from '../sdk/guarded-fetch.mjs';
 import {
   computePurchaseCommitment, normalizePurchaseDescriptor, canonicalizeQuery,
 } from '../sdk/purchase-commitment.mjs';
@@ -447,21 +449,26 @@ export function createCallTool({
       };
     }
     if (name === 'guarded_fetch') {
+      const attachProblem = (out) => (
+        out?.decision === 'reject' ? { ...out, problemDetails: toProblemDetails(out) } : out
+      );
       // Mandate binding is mandatory and checked before any fetch or
       // payment call.
       if (!args.mandateId || !/^[0-9a-fA-F]{64}$/.test(String(args.mandateId))) {
-        return {
-          decision: 'reject', amount: null, purpose: args.purpose ?? null,
+        return attachProblem({
+          decision: 'reject', code: 'MandateMismatch', status: 402,
+          amount: null, purpose: args.purpose ?? null,
           commitmentHash: null, mandateId: args.mandateId ?? null,
           reason: 'mandateId (64-hex buyer mandate id) is required; refusing unbound purchase',
-        };
+        });
       }
       if (!args.commitment || typeof args.commitment !== 'object') {
-        return {
-          decision: 'reject', amount: null, purpose: args.purpose ?? null,
+        return attachProblem({
+          decision: 'reject', code: 'MandateMismatch', status: 402,
+          amount: null, purpose: args.purpose ?? null,
           commitmentHash: null, mandateId: args.mandateId,
           reason: 'commitment descriptor is required; refusing unbound purchase',
-        };
+        });
       }
       const deployment = loadDeploymentImpl();
       const contractId = args.contractId || deployment?.contractId;
@@ -472,11 +479,12 @@ export function createCallTool({
       const mandate = await readMandateImpl(contractId, source, String(args.mandateId).toLowerCase());
       const binding = verifyMandateBinding({ url: args.url, commitment: args.commitment, mandate });
       if (!binding.ok) {
-        return {
-          decision: 'reject', amount: null, purpose: args.purpose ?? null,
+        return attachProblem({
+          decision: 'reject', code: 'MandateMismatch', status: 402,
+          amount: null, purpose: args.purpose ?? null,
           commitmentHash: binding.commitmentHash, mandateId: args.mandateId,
           reason: `mandate binding failed: ${binding.reasons.join('; ')}`,
-        };
+        });
       }
       const { commitmentHash } = binding;
       const timeoutMs = Number.isFinite(args.timeoutMs) && args.timeoutMs > 0
@@ -645,13 +653,14 @@ export function createCallTool({
       // The SDK's receipt recognizer also serves success responses and requires
       // a scalar identifier. Keep checkout evidence that contains only refund state.
       if (checkoutErrorReceipt && !r.receipt) {
-        return {
+        return attachProblem({
           ...r, commitmentHash, mandateId: args.mandateId,
+          code: 'PaymentOutcomeUncertain',
           receipt: checkoutErrorReceipt, paymentUncertain: true,
           reason: `${r.reason} Verify the receipt or refund before retrying.`,
-        };
+        });
       }
-      return { ...r, commitmentHash, mandateId: args.mandateId };
+      return attachProblem({ ...r, commitmentHash, mandateId: args.mandateId });
     }
     if (name === 'mandate_status') {
       const deployment = loadDeploymentImpl();

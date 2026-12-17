@@ -29,6 +29,7 @@ jobs:
           mkdir -p _site/live
           cp live/index.html live/compare.mjs live/chaos.mjs live/judge-cockpit.mjs live/stellar-sdk.min.js live/stellar-sdk.min.js.LICENSE.txt _site/live/
           cp _site/live/* _site/
+          if [ -d live/problems ]; then cp -r live/problems _site/problems; fi
       - uses: actions/setup-node@v4
         with:
           node-version: 24

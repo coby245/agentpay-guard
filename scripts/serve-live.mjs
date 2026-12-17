@@ -161,6 +161,39 @@ export function serveLive(port = 4021) {
       return sendJson(request, response, 200, judgeStatus);
     }
 
+    if (path === '/problems' || path === '/problems/') {
+      try {
+        const body = await readFile(new URL('../live/problems/index.html', import.meta.url));
+        response.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': body.length,
+          'Cache-Control': 'no-cache',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        return response.end(request.method === 'HEAD' ? undefined : body);
+      } catch {
+        response.writeHead(404).end();
+        return;
+      }
+    }
+
+    const problemMatch = /^\/problems\/([a-z0-9-]+)\/?$/.exec(path);
+    if (problemMatch) {
+      try {
+        const body = await readFile(new URL(`../live/problems/${problemMatch[1]}/index.html`, import.meta.url));
+        response.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': body.length,
+          'Cache-Control': 'no-cache',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        return response.end(request.method === 'HEAD' ? undefined : body);
+      } catch {
+        response.writeHead(404).end();
+        return;
+      }
+    }
+
     const asset = assets.get(path);
     if (!asset) {
       response.writeHead(404).end();

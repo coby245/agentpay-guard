@@ -1,39 +1,44 @@
 {
   "schema": "agentpay-guard/evidence-v66-mpp@1",
   "protocol": "MPP (draft-httpauth-payment / draft-stellar-charge-00)",
-  "recordedAt": "2026-12-17T08:46:38.112Z",
+  "recordedAt": "2026-12-17T12:39:30.257Z",
   "network": "stellar:testnet",
   "wasmSha256": "11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba",
-  "vaultContractId": "CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK",
+  "vaultContractId": "CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6",
   "tokenSac": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
   "amountStroops": "15000000",
-  "zeroBalanceAgentPublicKey": "GD6AJV5AJTEAO522YCUGNYKB7NG2EQZLF6BMY7JRV73E3J2RCVIK74G4",
+  "zeroBalanceAgentPublicKey": "GAI2BFLFDYT2O3KRD3DLEHGTL43N2V7WSQYADOUIPA5IW4TLLSAZM23O",
   "agentHorizonStatusBefore": 404,
   "agentHorizonStatusAfter": 404,
-  "merchantPublicKey": "GCQZ4QAUIORH3UAHPY7WWCPWP3QGTF2LOJ7HQJS2UTZCDLNOFH46YNW7",
-  "feeSponsorPublicKey": "GBCNXAAX4OLPV2FSCIOCCOLKOURBKEI6KIIQK2JRNEIRX5LKHBPWLUAQ",
-  "mandateId": "3fd31f551f50b88e13206bac31b36b9677c15cef45231f0ffe0a75fe4e2e79b5",
-  "commitmentHash": "3b3ec26d919d461bfbae792fe675a9f7178fd8d9f5642c15a4f3834f180e43d5",
-  "invoiceId": "515bdf17d6de7fd0b812ca99a2159cb3e1c0f9463500b57ffebe42ba49f516ce",
+  "merchantPublicKey": "GAUWBPKJVGD3SZHU2HDNCKK3BZAOYUOSPSP5CTT7XEHU2V44IISTWFGI",
+  "feeSponsorPublicKey": "GBMOEXRP7OM7PALOVWFSPWGSVIKHYCVNQ2G6FL4NIBRA3BAKFBHCVDQR",
+  "mandateId": "24ccd7107a03dd9c663d8b3a291e3c82a189830a187c1f4d8a85358229510db3",
+  "mandateExpiryLedger": 7297499,
+  "commitmentHash": "3e680eade375b9b703b66a3ccdd6a97c58f102e3a6b69d9de694d2d6407066cf",
+  "invoiceId": "754e0a6bbcd59b6da3441c80f9c2467261cf7a3c8411f5df78c99c5f71b65c80",
+  "settlementLedger": 6297502,
+  "settlementHorizonClosedAt": "2026-12-17T12:39:24Z",
   "tamperedQueryPreSignBlocked": true,
   "replayedInvoiceStatus": 402,
+  "replayedInvoiceReasonCode": "verification_failed",
+  "replayedCredentialFreshChallengeIssued": true,
   "mppReceipt": {
     "method": "stellar",
-    "reference": "080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6",
+    "reference": "4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703",
     "status": "success",
-    "timestamp": "2026-12-17T08:46:35.569Z"
+    "timestamp": "2026-12-17T12:39:25.168Z"
   },
   "transactions": {
-    "deployVault": "b0eb8edee756554cebe6a75e81e3bb35ce1ff26f17f073de59d4936ad107d5ef",
-    "allowMerchant": "aafbb1bf83e3282b4aab986d4a600d7dbb59af61de7d0394b8daa4bfc5d47834",
-    "registerAgentSigner": "c55bd91cf4898bf35f8e92f3794d47f8d2a5b3c39a9930b7cfb6b563d4e57d11",
-    "depositVault": "bddf74e36ab69c4819c4c58bf41aa57600896b9fddce117cb7af1999f1c77a12",
-    "registerMandate": "0398d0b05c367a55f6aa5d5e8ca65d70d524fdb7abeff36dc2c6cf541fae8ea6",
-    "registerInvoice": "f96522fbb2ac7f44be9563b19c780193a5dde1f985da6b220caa2165919e6906",
-    "mppSponsoredSettlement": "080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6"
+    "deployVault": "098a01a513efcaf8587bd8055de2b0bf55c059b40aac21e40ab27ced42176716",
+    "allowMerchant": "9f7b7903f47352a890a64d622ff4e1707972eb3601f4a170e41e98ac28e1e1c5",
+    "registerAgentSigner": "01e4c8753a32d86eb1574ebb0aa34d4bab97ebfd14410aa2548ca83ee6fa0c90",
+    "depositVault": "79f380599cfb457d91425677f504514af84e948a58ff2a116ea4cebd85f1d3de",
+    "registerMandate": "4b66012f45d516f1585fa60bc12614ad29751a352125af7fe7d8b8c5b7c328a3",
+    "registerInvoice": "4f920eaacae226917a1c98b95fb66426cb113d454b45b0d748b431e1f1e12569",
+    "mppSponsoredSettlement": "4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703"
   },
   "explorerUrls": {
-    "vault": "https://stellar.expert/explorer/testnet/contract/CD6ABNBB6RTFWEY5WUWADSOWC67RQVCJ2CK2655FNTY2THPOKRCQVCMK",
-    "mppSettlementTx": "https://stellar.expert/explorer/testnet/tx/080e75b4bc9deb57b2c197aed9db1067331d89524486c666225c73c31c8e84f6"
+    "vault": "https://stellar.expert/explorer/testnet/contract/CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6",
+    "mppSettlementTx": "https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703"
   }
 }

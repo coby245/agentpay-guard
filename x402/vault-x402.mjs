@@ -6,11 +6,37 @@ import { x402Facilitator } from '@x402/core/facilitator';
 import { createEd25519Signer, getNetworkPassphrase } from '@x402/stellar';
 import { ExactStellarScheme } from '@x402/stellar/exact/client';
 import { ExactStellarScheme as ExactStellarFacilitator } from '@x402/stellar/exact/facilitator';
+import {
+  canonicalizeQuery,
+  computePurchaseCommitment,
+  normalizePurchaseDescriptor,
+} from '../sdk/purchase-commitment.mjs';
 import { createVaultSmartSigner } from './vault-signer.mjs';
 
 const { Transaction, TransactionBuilder, Networks, xdr } = createRequire(import.meta.url)('@stellar/stellar-sdk');
 const TESTNET = 'stellar:testnet';
+const PUBNET = 'stellar:pubnet';
 const TESTNET_RPC = 'https://soroban-testnet.stellar.org';
+const PUBNET_RPC = 'https://mainnet.sorobanrpc.com';
+
+function resolveX402Network(networkOrPassphrase = TESTNET) {
+  if (
+    networkOrPassphrase === PUBNET
+    || networkOrPassphrase === 'pubnet'
+    || networkOrPassphrase === 'mainnet'
+    || networkOrPassphrase === Networks.PUBLIC
+  ) {
+    return { caip2: PUBNET, passphrase: Networks.PUBLIC, defaultRpc: PUBNET_RPC };
+  }
+  if (
+    networkOrPassphrase === TESTNET
+    || networkOrPassphrase === 'testnet'
+    || networkOrPassphrase === Networks.TESTNET
+  ) {
+    return { caip2: TESTNET, passphrase: Networks.TESTNET, defaultRpc: TESTNET_RPC };
+  }
+  throw new TypeError(`Unsupported Stellar network or passphrase "${networkOrPassphrase}"`);
+}
 
 export function normalizeSponsoredPayloadFee(paymentPayload, networkPassphrase) {
   // SDK v17 preserves CAP-71 address credentials and the simulated resource data.
@@ -29,12 +55,16 @@ export function normalizeSponsoredPayloadFee(paymentPayload, networkPassphrase) 
 }
 
 export function createVaultX402Client({
-  vaultContractId, agentSecret, invoiceId, rpcUrl = TESTNET_RPC,
+  vaultContractId, agentSecret, invoiceId, rpcUrl,
   networkPassphrase = Networks.TESTNET,
 }) {
-  const network = networkPassphrase === Networks.PUBLIC ? 'stellar:pubnet' : TESTNET;
+  const { caip2: network, defaultRpc } = resolveX402Network(networkPassphrase);
   if (getNetworkPassphrase(network) !== networkPassphrase) {
     throw new TypeError('Unsupported Stellar network passphrase');
+  }
+  const resolvedRpcUrl = rpcUrl ?? defaultRpc;
+  if (network === PUBNET && /testnet/i.test(resolvedRpcUrl)) {
+    throw new TypeError(`Refusing to pair ${PUBNET} client with Testnet RPC "${resolvedRpcUrl}"`);
   }
   const vaultSigner = createVaultSmartSigner({ vaultContractId, agentSecret, invoiceId, networkPassphrase });
   const signer = {
@@ -47,19 +77,21 @@ export function createVaultX402Client({
       return entry.constructor.fromXdr(signed.toXdr());
     },
   };
-  const client = new x402Client().register(network, new ExactStellarScheme(signer, { url: rpcUrl }));
-  return { signer, client, httpClient: new x402HTTPClient(client) };
+  const client = new x402Client().register(network, new ExactStellarScheme(signer, { url: resolvedRpcUrl }));
+  return { signer, client, httpClient: new x402HTTPClient(client), network, networkPassphrase };
 }
 
 export async function startLocalX402Facilitator({
   facilitatorSecret, host = '127.0.0.1', port = 0, maxTransactionFeeStroops = 50_000, rpcConfig,
+  network = TESTNET,
 }) {
   if (!Number.isSafeInteger(maxTransactionFeeStroops) || maxTransactionFeeStroops < 1) {
     throw new RangeError('Facilitator fee ceiling must be a positive safe integer');
   }
-  const signer = createEd25519Signer(facilitatorSecret, TESTNET);
+  const { caip2 } = resolveX402Network(network);
+  const signer = createEd25519Signer(facilitatorSecret, caip2);
   const facilitator = new x402Facilitator().register(
-    TESTNET, new ExactStellarFacilitator([signer], { rpcConfig, maxTransactionFeeStroops }),
+    caip2, new ExactStellarFacilitator([signer], { rpcConfig, maxTransactionFeeStroops }),
   );
   const app = express();
   app.use(express.json({ limit: '256kb' }));
@@ -70,12 +102,12 @@ export async function startLocalX402Facilitator({
       if (paymentPayload?.x402Version !== 2 ||
           typeof paymentPayload.payload?.transaction !== 'string' ||
           !paymentPayload.payload.transaction ||
-          paymentPayload.accepted?.network !== TESTNET || paymentPayload.accepted.scheme !== 'exact' ||
-          paymentRequirements?.network !== TESTNET || paymentRequirements.scheme !== 'exact' ||
+          paymentPayload.accepted?.network !== caip2 || paymentPayload.accepted.scheme !== 'exact' ||
+          paymentRequirements?.network !== caip2 || paymentRequirements.scheme !== 'exact' ||
           typeof paymentRequirements.amount !== 'string' ||
           typeof paymentRequirements.asset !== 'string' ||
           typeof paymentRequirements.payTo !== 'string') {
-        return res.status(400).json({ error: 'Invalid Stellar x402 request' });
+        return res.status(400).json({ error: `Invalid Stellar x402 request for ${caip2}` });
       }
       res.json(await facilitator[action](paymentPayload, paymentRequirements));
     });
@@ -100,6 +132,7 @@ export async function startLocalX402Facilitator({
   return {
     url: 'http://' + hostname + ':' + bound.port,
     address: signer.address,
+    network: caip2,
     close: () => new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve())),
   };
 }
@@ -136,14 +169,40 @@ async function readPaidBody(response, maxBodyBytes) {
   }
 }
 
+function assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash) {
+  const normalized = normalizePurchaseDescriptor(commitment);
+  const candidateHash = computePurchaseCommitment(normalized);
+  if (approvedCommitmentHash && candidateHash !== approvedCommitmentHash) {
+    throw new Error('Pre-sign MandateMismatch: candidate commitment differs from buyer-approved commitment');
+  }
+  const actualOrigin = `${target.protocol}//${target.host}`.toLowerCase();
+  const actualQuery = canonicalizeQuery(target.search);
+  if (actualOrigin !== normalized.origin || target.pathname !== normalized.path || actualQuery !== normalized.query) {
+    throw new Error(
+      `Pre-sign MandateMismatch: request URL (${actualOrigin}${target.pathname}${actualQuery ? `?${actualQuery}` : ''}) differs from buyer commitment`,
+    );
+  }
+  return normalized;
+}
+
 export async function payHttp402FromVault({
   url, vaultContractId, agentSecret, invoiceId, rpcUrl, fetchImpl = globalThis.fetch, maxAmountAtomic = null,
-  expectedPayTo = null, expectedAsset = null, expectedNetwork = TESTNET, maxBodyBytes = 1_048_576,
+  expectedPayTo = null, expectedAsset = null, expectedNetwork = TESTNET,
+  commitment = null, approvedCommitmentHash = null, maxBodyBytes = 1_048_576,
 }) {
   const target = new URL(url);
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
     throw new TypeError('Expected an HTTP(S) payment URL without embedded credentials');
   }
+  const normalizedCommitment = commitment
+    ? assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash)
+    : null;
+  const resolvedExpectedNetwork = expectedNetwork !== null
+    ? resolveX402Network(expectedNetwork).caip2
+    : (normalizedCommitment ? resolveX402Network(normalizedCommitment.network).caip2 : null);
+  const resolvedExpectedPayTo = expectedPayTo ?? normalizedCommitment?.merchant ?? null;
+  const resolvedExpectedAsset = expectedAsset ?? normalizedCommitment?.asset ?? null;
+
   const cap = maxAmountAtomic === null ? null : atomicAmount(maxAmountAtomic, 'maxAmountAtomic');
   if (!Number.isSafeInteger(maxBodyBytes) || maxBodyBytes < 0) {
     throw new RangeError('maxBodyBytes must be a non-negative safe integer');
@@ -153,15 +212,28 @@ export async function payHttp402FromVault({
   await unpaid.body?.cancel();
   if (unpaid.status !== 402) throw new Error('Expected HTTP 402, received HTTP ' + unpaid.status);
 
-  const { client, httpClient } = createVaultX402Client({ vaultContractId, agentSecret, invoiceId, rpcUrl });
-  const paymentRequired = httpClient.getPaymentRequiredResponse((name) => unpaid.headers.get(name));
-  if (expectedNetwork !== null && Array.isArray(paymentRequired.accepts) &&
-      !paymentRequired.accepts.some((offer) => offer?.network === expectedNetwork)) {
-    throw new Error(`Quote network does not match expected network ${expectedNetwork}`);
+  const probeHttp = new x402HTTPClient(new x402Client());
+  const paymentRequired = probeHttp.getPaymentRequiredResponse((name) => unpaid.headers.get(name));
+  const candidateAccepts = Array.isArray(paymentRequired.accepts) ? paymentRequired.accepts : [];
+  if (resolvedExpectedNetwork !== null && !candidateAccepts.some((offer) => offer?.network === resolvedExpectedNetwork)) {
+    throw new Error(`Quote network does not match expected network ${resolvedExpectedNetwork}`);
   }
-  const requirement = client.selectPaymentRequirements(paymentRequired.x402Version, paymentRequired.accepts);
+  const filteredAccepts = resolvedExpectedNetwork !== null
+    ? candidateAccepts.filter((offer) => offer?.network === resolvedExpectedNetwork)
+    : candidateAccepts;
+  const chosenNetwork = resolvedExpectedNetwork ?? filteredAccepts[0]?.network ?? TESTNET;
+  const { passphrase, defaultRpc } = resolveX402Network(chosenNetwork);
+
+  const { client, httpClient } = createVaultX402Client({
+    vaultContractId,
+    agentSecret,
+    invoiceId,
+    rpcUrl: rpcUrl ?? defaultRpc,
+    networkPassphrase: passphrase,
+  });
+  const requirement = client.selectPaymentRequirements(paymentRequired.x402Version, filteredAccepts);
   for (const [field, expected] of [
-    ['network', expectedNetwork], ['payTo', expectedPayTo], ['asset', expectedAsset],
+    ['network', resolvedExpectedNetwork], ['payTo', resolvedExpectedPayTo], ['asset', resolvedExpectedAsset],
   ]) {
     if (expected !== null && requirement[field] !== expected) {
       throw new Error(`Quote ${field} does not match expected ${field} ${expected}`);
@@ -171,10 +243,13 @@ export async function payHttp402FromVault({
   const amount = atomicAmount(requirement.amount, 'Quote amount');
   if (amount === 0n) throw new RangeError('Quote amount must be positive');
   if (cap !== null && amount > cap) throw new RangeError('Quote exceeds maxAmountAtomic');
+  if (normalizedCommitment && amount > BigInt(normalizedCommitment.amountBoundStroops)) {
+    throw new RangeError('Quote exceeds buyer commitment amountBoundStroops');
+  }
 
   // Restrict payload creation to the requirement checked above.
   const payload = await client.createPaymentPayload({ ...paymentRequired, accepts: [requirement] });
-  const headers = httpClient.encodePaymentSignatureHeader(normalizeSponsoredPayloadFee(payload, Networks.TESTNET));
+  const headers = httpClient.encodePaymentSignatureHeader(normalizeSponsoredPayloadFee(payload, passphrase));
   const paid = await fetchImpl(target.href, { ...request, headers });
   let settle = null;
   if (paid.headers.get('PAYMENT-RESPONSE')) {

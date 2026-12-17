@@ -18,7 +18,13 @@
 
 import { computePurchaseCommitment } from './purchase-commitment.mjs';
 import { deserializeMppChallenge, deserializeMppReceipt } from './mpp-wire.mjs';
-export { PROBLEM_BASE_URI, PROBLEM_CONTENT_TYPE, toProblemDetails } from './problem-details.mjs';
+export {
+  PROBLEM_BASE_URI,
+  PROBLEM_CATALOG,
+  PROBLEM_CONTENT_TYPE,
+  SOROBAN_CODE_BY_NAME,
+  toProblemDetails,
+} from './problem-details.mjs';
 export {
   canonicalizeJson,
   computeMppChallengeId,
@@ -94,7 +100,7 @@ function parseQuote(res, body) {
     // 2. MPP (`draft-httpauth-payment` / `@stellar/mpp` `draft-stellar-charge-00`):
     //    `WWW-Authenticate: Payment id="...", realm="...", method="stellar", intent="charge", request="..."`
     try {
-      const challenge = deserializeMppChallenge(wwwAuth);
+      const challenge = deserializeMppChallenge(wwwAuth, { preferredMethod: 'stellar' });
       if (challenge.method !== 'stellar' || challenge.intent !== 'charge') return null;
       req = challenge.request;
       if (!validAtomicInt(req?.amount)) return null;
@@ -104,13 +110,36 @@ function parseQuote(res, body) {
     } catch {
       return null;
     }
-  } else if (body && typeof body === 'object' && typeof body.currency === 'string' && typeof body.recipient === 'string') {
-    // 3. Direct MPP `challenge.request` object (e.g. `verifyFinalQuote(quote.raw)`).
-    if (!validAtomicInt(body.amount)) return null;
-    atomic = BigInt(body.amount);
+  } else if (
+    body
+    && typeof body === 'object'
+    && (
+      (Number(body.x402Version) >= 1 && Array.isArray(body.accepts))
+      || (typeof body.scheme === 'string' && typeof body.payTo === 'string' && typeof body.asset === 'string')
+    )
+  ) {
+    // 3. Direct x402 v2 PaymentRequired / PaymentRequirements object (e.g. `verifyFinalQuote(quote)`).
+    req = Array.isArray(body.accepts) ? (body.accepts[0] || body) : body;
+    const rawAtomic = req.amount ?? req.maxAmountRequired;
+    if (!validAtomicInt(rawAtomic)) return null;
+    atomic = BigInt(rawAtomic);
+    protocol = 'x402';
+  } else if (
+    body
+    && typeof body === 'object'
+    && (
+      (body.method === 'stellar' && body.intent === 'charge' && body.request && typeof body.request === 'object')
+      || (typeof body.currency === 'string' && typeof body.recipient === 'string')
+    )
+  ) {
+    // 4. Direct MPP challenge or `challenge.request` object (e.g. `verifyFinalQuote(quote)`).
+    req = body.request && typeof body.request === 'object' ? body.request : body;
+    if (!validAtomicInt(req.amount)) return null;
+    atomic = BigInt(req.amount);
     protocol = 'mpp';
+    if (body.method === 'stellar' && body.intent === 'charge') mppChallenge = body;
   } else {
-    // 4. 402-style JSON body (this repo's merchant).
+    // 5. 402-style JSON body (this repo's merchant).
     const decimal = body?.priceXLM ?? body?.invoice?.priceXLM ?? body?.amount;
     const rawAtomic = body?.amountStroops ?? body?.atomic ?? body?.maxAmountRequired;
     atomic = parseAtomicPrice(decimal);
@@ -129,20 +158,24 @@ function parseQuote(res, body) {
   };
 }
 
-function quoteBindingMismatch(quote, { expectedMerchant, expectedAsset, expectedNetwork, commitment }) {
+function quoteBindingIssue(quote, { expectedMerchant, expectedAsset, expectedNetwork, commitment }) {
   const merchant = expectedMerchant ?? commitment?.merchant;
   const asset = expectedAsset ?? commitment?.asset;
   const network = expectedNetwork ?? commitment?.network;
   if (merchant != null && quote.payTo != null && quote.payTo !== merchant) {
-    return 'Quote payTo destination differs from the committed merchant.';
+    return { code: 'QuotePayeeMismatch', message: 'Quote payTo destination differs from the committed merchant.' };
   }
   if (asset != null && quote.asset != null && quote.asset !== asset) {
-    return 'Quote asset differs from the committed asset.';
+    return { code: 'QuoteAssetMismatch', message: 'Quote asset differs from the committed asset.' };
   }
   if (network != null && quote.network != null && quote.network !== network) {
-    return 'Quote network differs from the committed network.';
+    return { code: 'QuoteNetworkMismatch', message: 'Quote network differs from the committed network.' };
   }
   return null;
+}
+
+function quoteBindingMismatch(quote, opts) {
+  return quoteBindingIssue(quote, opts)?.message ?? null;
 }
 
 function parseCandidateQuote(candidate) {
@@ -353,8 +386,13 @@ export async function guardedFetch(url, {
 } = {}) {
   const commitmentHash = commitment ? computePurchaseCommitment(commitment) : null;
   const maxAmountAtomic = parseAtomicPrice(maxAmount);
-  if (!url || maxAmountAtomic === null || !purpose || typeof pay !== 'function') {
+  if (!url || !purpose || typeof pay !== 'function') {
     throw new TypeError('guardedFetch(url, { maxAmount>0, purpose, pay }) required');
+  }
+  if (maxAmountAtomic === null) {
+    throw new TypeError(
+      'guardedFetch(url, { maxAmount>0, purpose, pay }) required: maxAmount must be a positive decimal token amount with at most 7 fractional digits (e.g. "0.01" or "3")',
+    );
   }
   const target = new URL(url);
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
@@ -428,7 +466,8 @@ export async function guardedFetch(url, {
   if (quoteTooLarge) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'quote-body-too-large' });
     return {
-      decision: 'reject', amount: null, purpose, commitmentHash, receipt: null, data: null, status: 402,
+      decision: 'reject', code: 'InvalidQuoteAmount', enforcementLayer: 'layer1_sdk_presign',
+      amount: null, purpose, commitmentHash, receipt: null, data: null, status: 402,
       reason: `402 quote body exceeds the ${maxBodyBytes}-byte limit. Payment was not attempted.`,
     };
   }
@@ -436,6 +475,8 @@ export async function guardedFetch(url, {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'quote-body-timeout' });
     return {
       decision: 'reject',
+      code: 'InvalidQuoteAmount',
+      enforcementLayer: 'layer1_sdk_presign',
       amount: null,
       purpose,
       commitmentHash,
@@ -449,23 +490,31 @@ export async function guardedFetch(url, {
   const quote = parseQuote(first, quoteBody);
   if (!quote) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'unparseable-402' });
-    return { decision: 'reject', amount: null, purpose, receipt: null, data: null, status: 402, reason: 'could not parse 402 quote; refusing to pay blind' };
+    return {
+      decision: 'reject', code: 'InvalidQuoteAmount', enforcementLayer: 'layer1_sdk_presign',
+      amount: null, purpose, commitmentHash, receipt: null, data: null, status: 402,
+      reason: 'could not parse 402 quote; refusing to pay blind',
+    };
   }
   const binding = { expectedMerchant, expectedAsset, expectedNetwork, commitment };
-  const mismatch = quoteBindingMismatch(quote, binding);
-  if (mismatch) {
+  const bindingIssue = quoteBindingIssue(quote, binding);
+  if (bindingIssue) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, reason: 'quote-binding-mismatch' });
     return {
-      decision: 'reject', amount: quote.amount, purpose, commitmentHash, receipt: null, data: null, status: 402,
-      reason: `${mismatch} Payment not attempted.`,
+      decision: 'reject', code: bindingIssue.code, enforcementLayer: 'layer1_sdk_presign',
+      amount: quote.amount, purpose, commitmentHash, receipt: null, data: null, status: 402,
+      reason: `${bindingIssue.message} Payment not attempted.`,
     };
   }
   if (commitment && quote.atomic > BigInt(commitment.amountBoundStroops)) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, reason: 'over-commitment' });
     return {
       decision: 'reject',
+      code: 'QuoteAmountExceeded',
+      enforcementLayer: 'layer1_sdk_presign',
       amount: quote.amount,
       purpose,
+      commitmentHash,
       receipt: null,
       data: null,
       status: 402,
@@ -476,8 +525,11 @@ export async function guardedFetch(url, {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, maxAmount, reason: 'over-budget' });
     return {
       decision: 'reject',
+      code: 'QuoteAmountExceeded',
+      enforcementLayer: 'layer1_sdk_presign',
       amount: quote.amount,
       purpose,
+      commitmentHash,
       receipt: null,
       data: null,
       status: 402,
@@ -537,8 +589,24 @@ export async function guardedFetch(url, {
   } catch (err) {
     const isTimeout = err?.code === 'ETIMEDOUT';
     const partialReceipt = hasReceipt(err?.receipt) ? err.receipt : hasReceipt(err?.settle) ? err.settle : null;
-    const paymentUncertain = isTimeout || Boolean(partialReceipt);
-    const reason = isTimeout ? `payment callback timed out (${err.message})` : `payment blocked: ${err?.message || err}`;
+    const paymentUncertain = isTimeout || Boolean(partialReceipt) || err?.paymentUncertain === true;
+    const errMsg = String(err?.message || err);
+    const errCode = paymentUncertain
+      ? 'PaymentOutcomeUncertain'
+      : typeof err?.code === 'string' && /^[A-Z][A-Za-z]+$/.test(err.code)
+        ? err.code
+        : /Error\(Contract,\s*#5\)|MerchantNotAllowed|#5\b/i.test(errMsg)
+          ? 'MerchantNotAllowed'
+          : /Error\(Contract,\s*#16\)|MandateMismatch|#16\b/i.test(errMsg)
+            ? 'MandateMismatch'
+            : /Error\(Contract,\s*#18\)|MandateExceeded|#18\b/i.test(errMsg)
+              ? 'MandateExceeded'
+              : /Error\(Contract,\s*#23\)|InvoiceAlreadyRefunded|#23\b/i.test(errMsg)
+                ? 'InvoiceAlreadyRefunded'
+                : /Error\(Contract,\s*#26\)|InvoiceCancelled|#26\b/i.test(errMsg)
+                  ? 'InvoiceCancelled'
+                  : 'PaymentRejected';
+    const reason = isTimeout ? `payment callback timed out (${err.message})` : `payment blocked: ${errMsg}`;
     log({
       type: 'guarded-fetch',
       url,
@@ -546,17 +614,23 @@ export async function guardedFetch(url, {
       decision: 'reject',
       amount: quote.amount,
       receipt: partialReceipt,
-      reason: isTimeout ? 'payment-timeout' : String(err?.message || err),
+      reason: isTimeout ? 'payment-timeout' : errMsg,
     });
     return {
       decision: 'reject',
+      code: errCode,
+      enforcementLayer: paymentUncertain
+        ? 'settlement_confirmation'
+        : ['MerchantNotAllowed', 'MandateMismatch', 'MandateExceeded', 'InvoiceAlreadyRefunded', 'InvoiceCancelled'].includes(errCode)
+          ? 'layer2_soroban_check_auth'
+          : 'layer1_sdk_presign',
       amount: quote.amount,
       purpose,
       commitmentHash,
       receipt: partialReceipt,
       ...(paymentUncertain ? { paymentUncertain: true } : {}),
       data: null,
-      status: 402,
+      status: paymentUncertain ? 504 : 402,
       reason: paymentUncertain
         ? `${reason}; outcome uncertain. Check any payment receipt and verify wallet or ledger state before retrying.`
         : reason,
@@ -607,6 +681,9 @@ export async function guardedFetch(url, {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt: null, reason: 'missing-receipt' });
     return {
       decision: 'reject',
+      code: 'PaymentOutcomeUncertain',
+      enforcementLayer: 'settlement_confirmation',
+      paymentUncertain: true,
       amount: quote.amount,
       purpose,
       commitmentHash,
@@ -624,6 +701,8 @@ export async function guardedFetch(url, {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'delivery-unknown' });
     return {
       decision: 'reject',
+      code: 'DeliveryVerificationFailed',
+      enforcementLayer: 'delivery_verification',
       amount: quote.amount,
       purpose,
       commitmentHash,
@@ -633,13 +712,26 @@ export async function guardedFetch(url, {
       reason: 'Delivery could not be confirmed. Check the payment receipt before retrying.',
     };
   }
+  let mppReceipt = null;
+  let mppReceiptMalformed = false;
+  const rawReceiptHeader = retry?.headers?.get?.('payment-receipt');
+  if (rawReceiptHeader) {
+    try {
+      mppReceipt = deserializeMppReceipt(rawReceiptHeader);
+    } catch {
+      mppReceiptMalformed = true;
+    }
+  }
   const {
     body: data, timedOut: deliveryTimedOut, parseError: deliveryParseError, tooLarge: deliveryTooLarge,
   } = await readBody(retry, effectiveBodyTimeout, maxBodyBytes);
   if (deliveryTooLarge) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'delivery-body-too-large' });
     return {
-      decision: 'reject', amount: quote.amount, purpose, commitmentHash, receipt, data: null, status: retry.status,
+      decision: 'reject', code: 'DeliveryVerificationFailed', enforcementLayer: 'delivery_verification',
+      amount: quote.amount, purpose, commitmentHash, receipt,
+      ...(mppReceipt ? { mppReceipt } : {}),
+      data: null, status: retry.status,
       reason: `Delivery body exceeds the ${maxBodyBytes}-byte limit. Check the payment receipt before retrying.`,
     };
   }
@@ -647,10 +739,13 @@ export async function guardedFetch(url, {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'delivery-body-timeout' });
     return {
       decision: 'reject',
+      code: 'DeliveryVerificationFailed',
+      enforcementLayer: 'delivery_verification',
       amount: quote.amount,
       purpose,
       commitmentHash,
       receipt,
+      ...(mppReceipt ? { mppReceipt } : {}),
       data: null,
       status: retry.status,
       reason: 'Timed out reading delivery response after payment. Check the payment receipt before retrying.',
@@ -660,21 +755,35 @@ export async function guardedFetch(url, {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'invalid-delivery-json' });
     return {
       decision: 'reject',
+      code: 'DeliveryVerificationFailed',
+      enforcementLayer: 'delivery_verification',
       amount: quote.amount,
       purpose,
       commitmentHash,
       receipt,
+      ...(mppReceipt ? { mppReceipt } : {}),
       data: null,
       status: retry.status,
       reason: 'Malformed or unreadable delivery JSON after payment. Check the payment receipt before retrying.',
     };
   }
-  const ok = retry.status === 200;
-  let mppReceipt = null;
-  const rawReceiptHeader = retry?.headers?.get?.('payment-receipt');
-  if (ok && rawReceiptHeader) {
-    try { mppReceipt = deserializeMppReceipt(rawReceiptHeader); } catch { mppReceipt = null; }
+  if (retry.status === 200 && quote.protocol === 'mpp' && mppReceiptMalformed) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: 'invalid-mpp-receipt-header' });
+    return {
+      decision: 'reject',
+      code: 'DeliveryVerificationFailed',
+      enforcementLayer: 'delivery_verification',
+      protocol: quote.protocol,
+      amount: quote.amount,
+      purpose,
+      commitmentHash,
+      receipt,
+      data: null,
+      status: 502,
+      reason: 'Malformed MPP Payment-Receipt header in HTTP 200 delivery response. Check the payment receipt before retrying.',
+    };
   }
+  const ok = retry.status === 200;
   const nextQuote = retry.status === 402 ? parseQuote(retry, data) : null;
   const changed = nextQuote && nextQuote.atomic !== quote.atomic;
   log({ type: 'guarded-fetch', url, purpose, protocol: quote.protocol, decision: ok ? 'allow' : 'reject', amount: quote.amount, receipt });
@@ -689,6 +798,8 @@ export async function guardedFetch(url, {
     data,
     status: retry.status,
     ...(ok ? {} : {
+      code: 'DeliveryVerificationFailed',
+      enforcementLayer: 'delivery_verification',
       reason: changed
         ? `Price changed from ${quote.amount} to ${nextQuote.amount}. Check the receipt before paying again.`
         : `Merchant returned HTTP ${retry.status} after payment. Check the receipt before retrying.`,
