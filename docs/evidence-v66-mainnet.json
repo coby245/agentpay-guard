@@ -1,0 +1,112 @@
+{
+  "schema": "agentpay-guard/evidence-v66-mainnet@1",
+  "network": "stellar:pubnet",
+  "networkPassphrase": "Public Global Stellar Network ; September 2015",
+  "rpcUrl": "https://mainnet.sorobanrpc.com",
+  "recordedAt": "2026-12-18T01:38:28.573Z",
+  "wasm": {
+    "sha256": "11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba",
+    "bytes": 28638
+  },
+  "vault": {
+    "contractId": "CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2",
+    "explorerUrl": "https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2",
+    "tokenSac": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+    "owner": "GCBN3SNWIVV3R73KDIQC4GS7DKDBLJC5WS5RONRL4V2QC54DLI734P2F",
+    "zeroBalanceAgent": "GD4FOSIW6UAKIAFONWVDS3LLA25HQEVICNZZGV6VNGM7WGQSQ3KKE3LJ",
+    "agentEd25519PubHex": "f8574916f500a400ae6daa396d6b06ba7812a813739357d56999fb1a1286d4a2",
+    "agentHorizonStatusBefore": 404,
+    "agentHorizonStatusAfter": 404,
+    "merchant": "GD4T3PG3CMC7F4FGLB5UILUE23LNKIDVMGDPVDXIXITUU4NYSS43VFTB",
+    "depositedXLM": 0.5,
+    "settledInvoiceAXLM": 0.1,
+    "refundedInvoiceAXLM": 0.1,
+    "withdrawnRecoveredXLM": 0.5,
+    "finalVaultBalanceStroops": "0",
+    "finalVaultBalanceXLM": 0,
+    "merchantHorizonStatusAfter": 404,
+    "ownerRemainingXLM": "17.6970582"
+  },
+  "mandate": {
+    "mandateId": "79f757b6f4828f45ca3afcee8a21a4d6a1dbdc3cfe76b6e1a99678c4ca791bc3",
+    "expiryLedger": 67053298,
+    "approvedHash": "00dc8e0d7265b4e48e51bd5e57f738694e7a6aed6ddba92d58800d08c3a112e8",
+    "descriptor": {
+      "version": 2,
+      "network": "stellar:pubnet",
+      "asset": "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+      "merchant": "GD4T3PG3CMC7F4FGLB5UILUE23LNKIDVMGDPVDXIXITUU4NYSS43VFTB",
+      "method": "GET",
+      "origin": "https://coby245.github.io",
+      "path": "/agentpay-guard/api/merchant/data",
+      "query": "",
+      "sku": "premium-market-signal",
+      "bodyHash": "",
+      "amountBoundStroops": "2000000",
+      "expiryLedger": "67053298"
+    }
+  },
+  "comparison": {
+    "amountStroops": 1000000,
+    "signed": false,
+    "submitted": false,
+    "cases": [
+      {
+        "name": "approved",
+        "hash": "00dc8e0d7265b4e48e51bd5e57f738694e7a6aed6ddba92d58800d08c3a112e8",
+        "ledger": 66053299,
+        "verdict": "ACCEPT"
+      },
+      {
+        "name": "query",
+        "hash": "761e422d39bd0a74db87dd6972d28c7d328b3281cfc7409a05bdb4c283fef7bd",
+        "ledger": 66053299,
+        "verdict": "MandateMismatch (#16)"
+      },
+      {
+        "name": "sku",
+        "hash": "b1256926f6b9bd729abd5f45c814c4ac8bbc1a9e74904d59dd0b7bc5717e6010",
+        "ledger": 66053299,
+        "verdict": "MandateMismatch (#16)"
+      }
+    ]
+  },
+  "invoices": {
+    "settledAndRefundedA": "ad124320e23e4385631c871dc602576114cf000ca8f907d93620416a4cec3985",
+    "cancelledB": "0a5ddd9c68c4c2fa4ccbcc476fb72f778c57a963e1d6e9195d275501f7232fcd",
+    "spendCancelledVerdict": "Error(Contract, #26) InvoiceCancelled",
+    "duplicateRefundVerdict": "Error(Contract, #23) InvoiceAlreadyRefunded"
+  },
+  "transactions": {
+    "uploadWasm": "9a957de5cc9165241e25956ad49d819f67c6c3003c49d09fe8bf77be3cc2fa7d",
+    "createMerchant": "32126b0296be2e40d6198e8b12412acb03f220defb5da16de8b722065dc3fd75",
+    "createVault": "f590641751bdf98e20fa6cfe20541f85b31b6c7cdf2640da35ce7a16789d3b26",
+    "allowMerchant": "d644011951f653c757253d5f1445e45b06453d253c01f65dace96876de7b7706",
+    "setAgentSigner": "340a179c147eaeec654c078b67e55bf725a428f9e3697b0c02126fd3a2465bd5",
+    "depositVault": "825a714d83cad21d8007f279f04bdad0a327b7fb3b9f441b33227191d1423745",
+    "registerMandate": "b1f4ca1165d591060b06303a86e2a48d9d2fc89ff37489ede16ab7e65ca6f8bd",
+    "registerInvoiceA": "ab8a5bed1630c0e58cf40817d9917090f534b2e661d7557c7cd38d103a7ad72d",
+    "registerInvoiceB": "a8171c1249d8275b916f5322cb383cc82d71104387b63f9f9aa120601ed87fbb",
+    "x402SmartAccountTransfer": "9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa",
+    "ownerCancelInvoice": "28c66a858962cbccbb1c65f79c09bdb2dc1afaa67a0d8b260b9034f866895004",
+    "merchantRefundInvoice": "f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0",
+    "ownerWithdrawCapital": "1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b",
+    "mergeMerchantAccount": "095c4b96250a1b4bfca9317387a89b77b049fb790b83a76c358ae88016c11efa"
+  },
+  "txs": {
+    "uploadWasm": "9a957de5cc9165241e25956ad49d819f67c6c3003c49d09fe8bf77be3cc2fa7d",
+    "createMerchant": "32126b0296be2e40d6198e8b12412acb03f220defb5da16de8b722065dc3fd75",
+    "createVault": "f590641751bdf98e20fa6cfe20541f85b31b6c7cdf2640da35ce7a16789d3b26",
+    "allowMerchant": "d644011951f653c757253d5f1445e45b06453d253c01f65dace96876de7b7706",
+    "setAgentSigner": "340a179c147eaeec654c078b67e55bf725a428f9e3697b0c02126fd3a2465bd5",
+    "depositVault": "825a714d83cad21d8007f279f04bdad0a327b7fb3b9f441b33227191d1423745",
+    "registerMandate": "b1f4ca1165d591060b06303a86e2a48d9d2fc89ff37489ede16ab7e65ca6f8bd",
+    "registerInvoiceA": "ab8a5bed1630c0e58cf40817d9917090f534b2e661d7557c7cd38d103a7ad72d",
+    "registerInvoiceB": "a8171c1249d8275b916f5322cb383cc82d71104387b63f9f9aa120601ed87fbb",
+    "x402SmartAccountTransfer": "9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa",
+    "ownerCancelInvoice": "28c66a858962cbccbb1c65f79c09bdb2dc1afaa67a0d8b260b9034f866895004",
+    "merchantRefundInvoice": "f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0",
+    "ownerWithdrawCapital": "1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b",
+    "mergeMerchantAccount": "095c4b96250a1b4bfca9317387a89b77b049fb790b83a76c358ae88016c11efa"
+  }
+}

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   APPROVED_COMMITMENT_HASH,
   ATTACK_PRESETS,
@@ -148,6 +149,21 @@ test('Mainnet readiness verifier matches local WASM and official Stellar Mainnet
 
   const offlineReport = await checkMainnetReadiness({ offline: true });
   assert.equal(offlineReport.ok, true);
-  assert.equal(offlineReport.mainnetEvidenceRecorded, false);
-  assert.equal(offlineReport.mainnetDeploymentStatus, 'awaiting_mainnet_run');
+  assert.equal(offlineReport.mainnetEvidenceRecorded, true);
+  assert.equal(offlineReport.mainnetDeploymentStatus, 'recorded_offline_unverified');
+
+  const tmpUnrecorded = fs.mkdtempSync(path.join(os.tmpdir(), 'apg-mainnet-unrec-'));
+  fs.mkdirSync(path.join(tmpUnrecorded, 'contracts'), { recursive: true });
+  fs.copyFileSync(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../contracts/allowance-guard.wasm'),
+    path.join(tmpUnrecorded, 'contracts/allowance-guard.wasm'),
+  );
+  try {
+    const emptyMainnetReport = await checkMainnetReadiness({ repoRoot: tmpUnrecorded, offline: true });
+    assert.equal(emptyMainnetReport.ok, true);
+    assert.equal(emptyMainnetReport.mainnetEvidenceRecorded, false);
+    assert.equal(emptyMainnetReport.mainnetDeploymentStatus, 'awaiting_mainnet_run');
+  } finally {
+    fs.rmSync(tmpUnrecorded, { recursive: true, force: true });
+  }
 });

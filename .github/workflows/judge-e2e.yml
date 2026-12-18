@@ -41,8 +41,9 @@ jobs:
             const e = JSON.parse(fs.readFileSync("judge-evidence.json", "utf8"));
             const ev = e.onChainEvidence || {};
             const pq = e.postQuantumOwner || {};
+            const mn = e.mainnetProof || {};
             const lines = [
-              "## Judge E2E Verification (Stellar Testnet)",
+              "## Judge E2E Verification (Stellar Testnet & Public Mainnet)",
               "",
               `- Commit: \`${process.env.GITHUB_SHA || "local"}\``,
               `- Version: \`${e.version || "6.6.0"}\``,
@@ -50,6 +51,7 @@ jobs:
               `- Cockpit Checks (19 Live Testnet + 12 Chaos): **${e.passedChecks}/${e.totalChecks}** (skipped: ${e.skippedChecks ?? 0})`,
               `- On-Chain Evidence: **${ev.passed ?? 0}/${ev.total ?? 17}** (${ev.status || "n/a"})`,
               `- Post-Quantum Owner (CAP-0087 ML-DSA-65): **${pq.passed ?? 0}/${pq.total ?? 1}** (${pq.status || "n/a"})`,
+              `- Stellar Public Mainnet Proof (Protocol 30): **${mn.passed ?? 0}/${mn.total ?? 18}** (${mn.status || "n/a"})`,
               `- Ledger: \`${e.ledger || "n/a"}\``,
               "",
             ];

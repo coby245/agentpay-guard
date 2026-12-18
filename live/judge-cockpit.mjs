@@ -733,6 +733,11 @@ export const MAINNET_PROBE_CONFIG = Object.freeze({
   rpcUrls: Object.freeze(['https://mainnet.sorobanrpc.com', 'https://rpc.lightsail.network']),
   nativeXlmSac: 'CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA',
   circleUsdcSac: 'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75',
+  vaultContractId: 'CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2',
+  x402SmartAccountTransferTx: '9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa',
+  zeroBalanceAgent: 'GD4FOSIW6UAKIAFONWVDS3LLA25HQEVICNZZGV6VNGM7WGQSQ3KKE3LJ',
+  txCount: 14,
+  ledgers: '66053289-66053312',
   wasmSha256: '11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba',
   wasmBytes: 28638,
 });
@@ -741,6 +746,7 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
   if (!sdk?.rpc?.Server || !sdk?.Contract) throw new TypeError('Stellar SDK unavailable');
   const xField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
   const xSwitch = (obj) => (typeof obj?.switch === 'function' ? obj.switch().name : obj?.type);
+  const bytesToHex = (arr) => Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
   const errors = [];
   let mismatchFallback = null;
   for (const url of rpcUrls) {
@@ -779,6 +785,29 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
       ) {
         throw new Error('Mainnet SAC ledger entries did not match expected Native XLM and Circle USDC SAC addresses');
       }
+      let vaultWasmSha256 = null;
+      let vaultLiveUntilLedgerSeq = null;
+      if (sdk.Address?.fromScAddress) {
+        const vaultKey = new sdk.Contract(MAINNET_PROBE_CONFIG.vaultContractId).getFootprint();
+        const vaultEntries = await server.getLedgerEntries(vaultKey);
+        const vEntry = vaultEntries?.entries?.[0];
+        if (!vEntry) {
+          throw new Error(`Mainnet Vault ${MAINNET_PROBE_CONFIG.vaultContractId} missing on ledger`);
+        }
+        const vData = xField(vEntry.val, 'contractData');
+        const vExec = xField(xField(xField(vData, 'val'), 'instance'), 'executable');
+        const vExecType = xSwitch(vExec);
+        if (vExecType !== 'contractExecutableWasm') {
+          throw new Error(`Expected direct contractExecutableWasm on Mainnet Vault (CAP-0085 external refs rejected), got ${vExecType}`);
+        }
+        const rawHash = xField(vExec, 'wasmHash');
+        const hashBytes = rawHash instanceof Uint8Array ? rawHash : (rawHash?.value instanceof Uint8Array ? rawHash.value : null);
+        vaultWasmSha256 = hashBytes ? bytesToHex(hashBytes) : null;
+        if (vaultWasmSha256 !== MAINNET_PROBE_CONFIG.wasmSha256) {
+          throw new Error(`Mainnet Vault WASM ${vaultWasmSha256} mismatches pinned ${MAINNET_PROBE_CONFIG.wasmSha256}`);
+        }
+        vaultLiveUntilLedgerSeq = vEntry.liveUntilLedgerSeq ?? null;
+      }
       const entriesLedger = Number.isSafeInteger(entries?.latestLedger) && entries.latestLedger > 0
         ? entries.latestLedger
         : latest.sequence;
@@ -791,6 +820,10 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
         sacEntriesVerified: list.length,
         nativeXlmSac: MAINNET_PROBE_CONFIG.nativeXlmSac,
         circleUsdcSac: MAINNET_PROBE_CONFIG.circleUsdcSac,
+        vaultContractId: MAINNET_PROBE_CONFIG.vaultContractId,
+        vaultWasmVerified: vaultWasmSha256 === MAINNET_PROBE_CONFIG.wasmSha256,
+        vaultLiveUntilLedgerSeq,
+        txCount: MAINNET_PROBE_CONFIG.txCount,
       };
       if (candidate.ok) return candidate;
       mismatchFallback ??= candidate;

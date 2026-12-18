@@ -586,12 +586,12 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <article id="mainnetReadinessCard" class="card span-full">
         <div class="module-head">
           <div>
-            <h3>Stellar Mainnet (Protocol 30) Live Readiness &amp; SAC Footprint Probe</h3>
-            <p class="sub" style="margin:0">Queries Stellar Public Mainnet RPC directly to verify Protocol 30 and on-chain Native XLM SAC + Official Circle USDC SAC ledger footprints. Mainnet Vault micro-proof status: awaiting disposable burner funding (0 Mainnet claims until on-chain run is recorded).</p>
+            <h3>Stellar Public Mainnet (Protocol 30) Live Vault &amp; SAC Footprint Verifier</h3>
+            <p class="sub" style="margin:0">Verifies live Stellar Public Mainnet Protocol 30, Official XLM/Circle USDC SAC footprints, and deployed Mainnet Smart-Account Vault <a href="https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2" target="_blank" rel="noopener"><code>CC3PEUCL…EBD2</code> ↗</a> (14 live Mainnet txs @ Ledgers 66,053,289–66,053,312 · <a href="https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa" target="_blank" rel="noopener">0-XLM Agent CAP-71 <code>x402</code> Spend ↗</a> · 100% capital recovered).</p>
           </div>
-          <button id="probeMainnetBtn" class="ghost" type="button">Verify Mainnet Protocol 30 &amp; SACs</button>
+          <button id="probeMainnetBtn" class="ghost" type="button">Verify Mainnet Vault &amp; SACs</button>
         </div>
-        <output id="mainnetProbeResult" aria-live="polite">Ready · Mainnet XLM SAC CAS3J7…XOWMA · Circle USDC SAC CCW67T…JMI75 · WASM 11843f09…712aba (28,638B)</output>
+        <output id="mainnetProbeResult" aria-live="polite">Ready · Mainnet Vault CC3PEUCL…EBD2 (WASM 11843f09…712aba, 28,638B) · XLM SAC CAS3J7…XOWMA · Circle USDC SAC CCW67T…JMI75 · 14/14 Mainnet Txs</output>
       </article>
     </div>
   </section>
@@ -1952,9 +1952,12 @@ window.addEventListener('online', loadLegacyIfOpen);
       const entriesNote = probe.entriesLedger && probe.entriesLedger !== probe.latestLedger
         ? ' (SAC entries @ Ledger #' + probe.entriesLedger + ')'
         : '';
+      const vaultNote = probe.vaultWasmVerified
+        ? ' · Live Mainnet Vault CC3PEUCL…EBD2 WASM 11843f09…712aba Verified (TTL #' + (probe.vaultLiveUntilLedgerSeq ?? 'live') + ', 14/14 Mainnet Txs).'
+        : '.';
       $('mainnetProbeResult').textContent = '✓ Mainnet Protocol 30 Verified · Ledger #' + probe.latestLedger + entriesNote
         + ' · ' + probe.sacEntriesVerified + '/2 Mainnet SAC Footprints Live (XLM + Circle USDC) via ' + new URL(probe.rpcUrl).host
-        + ' · Vault micro-proof: awaiting disposable burner funding.';
+        + vaultNote;
     } catch (err) {
       $('mainnetProbeResult').textContent = 'Mainnet RPC probe unavailable · ' + (err.message || String(err));
     } finally {

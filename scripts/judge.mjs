@@ -14,6 +14,7 @@ import { computeX402SigningDigest, decodeX402AuthProofScVal } from '../x402/vaul
 import { buildPilotReport, runTechnicalChecks } from './pilot-session.mjs';
 import { validateEvidenceStructure, verifyOnChain } from './verify-onchain-evidence.mjs';
 import { verifyPqEvidenceLiveOnChain, verifyPqEvidenceOffline } from './verify-pq-owner-testnet.mjs';
+import { checkMainnetReadiness } from './verify-mainnet-readiness.mjs';
 
 const VERSION = '6.6.0';
 const WASM_BYTES = 28_638;
@@ -172,13 +173,14 @@ async function runStage(total, run) {
 }
 
 async function runJudge(offline) {
-  const [evidence, wasm, pqEvidence, pqWasm] = await Promise.all([
+  const [evidence, wasm, pqEvidence, pqWasm, mainnetEvidence] = await Promise.all([
     readJson('../docs/evidence-v64-flagship.json'),
     readFile(new URL('../contracts/allowance-guard.wasm', import.meta.url)),
     readJson('../docs/evidence-v66-pq.json'),
     readFile(new URL('../contracts/pq-owner-account.wasm', import.meta.url)),
+    readJson('../docs/evidence-v66-mainnet.json'),
   ]);
-  const [commitments, signature, pilotFixture, pqOwnerFips204, chaos] = await Promise.all([
+  const [commitments, signature, pilotFixture, pqOwnerFips204, mainnetCommitment, chaos] = await Promise.all([
     check(() => verifyCommitments(evidence, wasm)),
     check(() => verifyRecordedSignature(evidence)),
     check(() => verifyPilotFixture(evidence)),
@@ -186,13 +188,26 @@ async function runJudge(offline) {
       expectedVaultWasmSha: WASM_SHA256,
       expectedPqWasmSha: sha256(pqWasm),
     })),
+    check(() => {
+      assert.equal(mainnetEvidence.schema, 'agentpay-guard/evidence-v66-mainnet@1');
+      assert.equal(mainnetEvidence.wasm?.sha256, WASM_SHA256);
+      assert.equal(mainnetEvidence.wasm?.bytes, WASM_BYTES);
+      assert.equal(computePurchaseCommitment(mainnetEvidence.mandate?.descriptor), mainnetEvidence.mandate?.approvedHash);
+      assert.equal(Object.keys(mainnetEvidence.transactions ?? {}).length, 14);
+      return {
+        ok: true,
+        vaultContractId: mainnetEvidence.vault?.contractId,
+        approvedHash: mainnetEvidence.mandate?.approvedHash,
+        txCount: Object.keys(mainnetEvidence.transactions).length,
+      };
+    }),
     runStage(12, async () => {
       const result = await runChaosSuite();
       assert.equal(result.totalCount, 12);
       return stage(result.scenarios.filter(({ pass }) => pass === true).length, 12, result);
     }),
   ]);
-  const local = { commitments, signature, pilotFixture, pqOwnerFips204 };
+  const local = { commitments, signature, pilotFixture, pqOwnerFips204, mainnetCommitment };
   const localOk = Object.values(local).every(({ ok }) => ok === true);
 
   const reason = offline ? 'Requires Stellar Testnet network access.' : 'Local WASM or evidence validation failed.';
@@ -202,8 +217,9 @@ async function runJudge(offline) {
   };
   let onChainEvidence = skipped(EVIDENCE_CHECKS, reason);
   let postQuantumOwner = skipped(1, reason);
+  let mainnetProof = skipped(18, offline ? 'Requires Stellar Public Mainnet network access.' : reason);
   let ledger = null;
-  if (!offline && commitments.ok && pqOwnerFips204.ok) {
+  if (!offline && commitments.ok && pqOwnerFips204.ok && mainnetCommitment.ok) {
     stages.comparison = await runStage(3, liveComparison);
     stages.capabilities = await runStage(5, liveCapabilities);
     stages.drills = await runStage(10, liveDrills);
@@ -220,6 +236,15 @@ async function runJudge(offline) {
       });
       return stage(livePq.liveVerified ? 1 : 0, 1, livePq);
     });
+    mainnetProof = await runStage(18, async () => {
+      const liveMainnet = await checkMainnetReadiness({ offline: false });
+      const verifiedCount = liveMainnet.verifiedMainnetProof?.verifiedChecksCount ?? 0;
+      return stage(
+        liveMainnet.ok && liveMainnet.mainnetDeploymentStatus === 'verified_on_mainnet' ? verifiedCount : 0,
+        18,
+        liveMainnet.verifiedMainnetProof ?? liveMainnet,
+      );
+    });
     const vaultChecks = Array.isArray(onChainEvidence.details)
       ? onChainEvidence.details.filter(({ name }) => name === 'get_state' || name === 'vault executable')
       : [];
@@ -235,14 +260,14 @@ async function runJudge(offline) {
     total + (group.status === 'skipped' ? group.total : 0), 0);
   const mode = offline ? 'offline' : 'online';
   const ok = localOk && (offline ? stages.chaos.status === 'pass'
-    : passedChecks === totalChecks && onChainEvidence.status === 'pass' && postQuantumOwner.status === 'pass');
+    : passedChecks === totalChecks && onChainEvidence.status === 'pass' && postQuantumOwner.status === 'pass' && mainnetProof.status === 'pass');
   const headline = offline
     ? `${passedChecks} / 12 Offline Chaos Checks Held · 19 Live Testnet Checks Skipped`
-    : `${passedChecks} / ${totalChecks} Cockpit Checks · ${onChainEvidence.passed} / ${EVIDENCE_CHECKS} Evidence · ${postQuantumOwner.passed} / 1 PQ Owner ${ok ? 'Verified' : 'FAIL'}${ledger ? ` · Ledger #${ledger}` : ''}`;
+    : `${passedChecks} / ${totalChecks} Cockpit Checks · ${onChainEvidence.passed} / ${EVIDENCE_CHECKS} Evidence · ${postQuantumOwner.passed} / 1 PQ Owner · ${mainnetProof.passed} / 18 Mainnet ${ok ? 'Verified' : 'FAIL'}${ledger ? ` · Ledger #${ledger}` : ''}`;
   return {
     version: VERSION, ok, mode, totalChecks, passedChecks, skippedChecks, ledger,
     timestampIso: new Date().toISOString(), headline, stages, local, onChainEvidence,
-    postQuantumOwner, pilotDisclosure: PILOT_DISCLOSURE, web: { command: WEB_COMMAND, url: WEB_URL },
+    postQuantumOwner, mainnetProof, pilotDisclosure: PILOT_DISCLOSURE, web: { command: WEB_COMMAND, url: WEB_URL },
   };
 }
 
@@ -274,6 +299,11 @@ function printHuman(report) {
   if (pq) {
     console.log(`  Post-Quantum Owner (CAP-87 ML-DSA-65) · ${pq.status === 'skipped' ? 'SKIPPED' : `${pq.passed} / ${pq.total}`}`);
     if (pq.status === 'fail') console.log(`    ${serialize(pq.details)}`);
+  }
+  const mn = report.mainnetProof;
+  if (mn) {
+    console.log(`  Stellar Public Mainnet Proof (Protocol 30) · ${mn.status === 'skipped' ? 'SKIPPED' : `${mn.passed} / ${mn.total}`}`);
+    if (mn.status === 'fail') console.log(`    ${serialize(mn.details)}`);
   }
   console.log(`\n${report.ok ? 'PASS' : 'FAIL'} · ${PILOT_DISCLOSURE}`);
   console.log(`Web Judge Cockpit · ${WEB_COMMAND} → ${WEB_URL}`);

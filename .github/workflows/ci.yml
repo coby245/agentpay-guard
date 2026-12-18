@@ -49,6 +49,7 @@ jobs:
             pins[file] = source.match(/const (?:EXPECTED_)?WASM_SHA256\s*=\s*['"]([a-f0-9]{64})['"]/)?.[1];
           }
           const pqEvidence = JSON.parse(readFileSync('docs/evidence-v66-pq.json', 'utf8'));
+          const mainnetEvidence = JSON.parse(readFileSync('docs/evidence-v66-mainnet.json', 'utf8'));
           const pqWasmSha = createHash('sha256')
             .update(readFileSync('contracts/pq-owner-account.wasm')).digest('hex');
           const mismatches = Object.entries(pins).filter(([, hash]) => hash !== expected);
@@ -57,6 +58,9 @@ jobs:
           }
           if (pqEvidence?.wasm?.allowanceGuard?.sha256 !== expected) {
             mismatches.push(['docs/evidence-v66-pq.json allowanceGuard', pqEvidence?.wasm?.allowanceGuard?.sha256]);
+          }
+          if (mainnetEvidence?.wasm?.sha256 !== expected) {
+            mismatches.push(['docs/evidence-v66-mainnet.json wasm', mainnetEvidence?.wasm?.sha256]);
           }
           if (mismatches.length) {
             console.error('WASM SHA-256 mismatch:', { expected, mismatches });
