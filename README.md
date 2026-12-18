@@ -5,6 +5,8 @@
 
 Give an AI agent permission to buy a specific API product while keeping payment funds in a Soroban Protocol 30 Smart-Account Vault. The buyer approves a SKU and canonical URL query within a budget. Across both **HTTP `x402 v2`** (`0.01 USDC`) and **Stellar `MPP`** (`WWW-Authenticate: Payment`, `1.50 XLM`), the recorded AI agent signing keys held **0 XLM and 0 USDC** (`Horizon 404` before and after) while the Vault paid on-chain.
 
+- **▶ Watch 2m30s Mainnet & Prompt-Injection Demo Video (1080p YouTube):** [https://youtu.be/-HMRNQEO0p8](https://youtu.be/-HMRNQEO0p8)
+
 ## Judge Quick-Start (60 Seconds · Zero Wallet Extension Required)
 
 1. **Fastest · Judge Cockpit (~60s).** Open the [Live Judge Cockpit (GitHub Pages)](https://coby245.github.io/agentpay-guard/) or open `AgentPay-Guard-v6.6.html` directly from disk ([download 1-file HTML](https://coby245.github.io/agentpay-guard/AgentPay-Guard-v6.6.html)); from a source checkout, run `npm run live` and open `http://127.0.0.1:4021/`. Click **▶ Run 31-Check Live Audit** (19 live Testnet RPC checks + 12 local Chaos models) once and use **Copy Scorecard** to save the result. In **HTTP 402 Quote & Mandate Tamper Ticket**, select **Query ?tier=pro** at **1.5 XLM**: watch the SHA-256 commitment change, click **Simulate Order on Stellar Testnet** to observe `MandateMismatch (#16)`, and click **Copy RFC 9457 JSON** to inspect the machine-readable `application/problem+json` diagnostic (`signedStroops: "0"`). Try **USDC Bait** to see Layer 1 stop an asset swap before signing, or click **60s Browser Pilot** to run the consent-gated 3-step developer trial in-browser. [Live Judge Cockpit](https://coby245.github.io/agentpay-guard/) · [Local Web App](http://127.0.0.1:4021/) · [Build the standalone file](#try-v66)
