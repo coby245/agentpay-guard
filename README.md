@@ -13,9 +13,9 @@ Zero-install browser audit terminal and 60-second developer pilot trial for **Ag
 2. Check **"Allow private research analysis of this report"** (and **"I am an external human developer"** if you are outside the project team), then click **▶ Run 3 Live Pilot Checks** directly against Stellar Testnet RPC.
 3. Select your four multiple-choice observations, then click **Copy Pilot JSON** (to send privately via Discord/DM) or **Submit via GitHub Issue ↗** (to post a public GitHub Issue with your `agentpay-guard/pilot-session@1` JSON pre-filled). *(You can also click **▶ Run 31-Check Live Audit** at the top for the full 31-check scorecard.)*
 
-## Public Stellar Mainnet & Testnet Deployments (TTL Extended Past Feb–Apr 2027)
+## Public Stellar Mainnet & Testnet Deployments (`liveUntilLedgerSeq ≥ 7.55M` Testnet / `≥ 68.12M` Mainnet)
 
-- **Stellar Public Mainnet Smart-Account Vault (Protocol 30, 14/14 Live Txs):** [`CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2) · [0-XLM Agent CAP-71 Spend ↗](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa)
+- **Stellar Public Mainnet Smart-Account Vault (Protocol 30, 14 Recorded Mainnet Txs @ Ledgers `66,053,289–66,053,312`):** [`CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2) · [0-XLM Agent CAP-71 Spend ↗](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa)
 - **Flagship XLM Smart-Account Vault (Testnet):** [`CAFAXY4KCV6KXLEMDQ2B7AY62SY4ZGW7ANBHS3NA42HFDYUXL4RI5ZC4`](https://stellar.expert/explorer/testnet/contract/CAFAXY4KCV6KXLEMDQ2B7AY62SY4ZGW7ANBHS3NA42HFDYUXL4RI5ZC4)
 - **Circle Testnet USDC (`x402 v2`) Smart-Account Vault:** [`CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5`](https://stellar.expert/explorer/testnet/contract/CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5)
 - **Stellar MPP (`WWW-Authenticate: Payment`) Smart-Account Vault:** [`CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6`](https://stellar.expert/explorer/testnet/contract/CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6)
