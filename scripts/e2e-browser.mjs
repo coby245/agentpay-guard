@@ -507,6 +507,25 @@ async function checkPreset(page) {
   }, 'tampered-query commitment and Soroban verdict');
 }
 
+async function checkOrderFix(page) {
+  const state = () => page.evaluate(() => ({
+    steps: document.querySelectorAll('#orderFixSteps tr').length,
+    runDisabled: document.getElementById('runOrderFix').disabled,
+    pickHidden: document.getElementById('orderPickField').hidden,
+    confirmHidden: document.getElementById('orderConfirmField').hidden,
+  }));
+  assert.equal((await state()).steps, 2, 'Wrong-item steps');
+  await page.click('#orderFixSwitch');
+  assert.ok(await exists(page, '[data-fix="switch-item"][aria-pressed="true"]'), 'Switch did not open');
+  assert.equal((await state()).steps, 4, 'Switch-item steps');
+  await page.click('[data-fix="cancel"]');
+  assert.deepEqual(await state(), { steps: 3, runDisabled: true, pickHidden: true, confirmHidden: false },
+    'Cancelling must wait for confirmation');
+  await page.click('#orderConfirm');
+  assert.equal((await state()).runDisabled, false, 'Confirmation did not enable the check');
+  await page.click('[data-fix="wrong-item"]');
+}
+
 async function checkOfflineCockpit(page) {
   await page.click('#runJudgeSuite');
   await poll(async () => {
@@ -581,6 +600,10 @@ async function checkViewport(browser, url, viewport, features) {
         await checkPreset(page);
         presetsVerified = true;
         await layout('tampered order');
+        if (await exists(page, '#orderFixCard')) {
+          await checkOrderFix(page);
+          await layout('order fix');
+        }
       }
       if (panel === 'safetyDrills' && (features.expectsChaos || await exists(page, '#runChaos'))) {
         await checkChaos(page);

@@ -19,7 +19,7 @@ The online Cockpit totals **31 checks** across Live Vault (1), same-price orders
 | Criterion | What to verify |
 | --- | --- |
 | **Working product (30)** | Compare three same-price orders, check cancellation and refund, run 12 application fault simulations, and follow the recorded HTTP 402 → 200 USDC settlement. [Local verifier instructions](#try-v66) · [v6.4 evidence](docs/evidence-v64-flagship.json) |
-| **Innovation (25)** | Query and SKU substitutions at the original price fail on-chain. A domain-bound invoice proof authorizes the vault payment, and the buyer or merchant can cancel a single unpaid invoice. [Security and resource audit](docs/SECURITY.md) · [Commitment specification](docs/purchase-commitment.md) |
+| **Innovation (25)** | The buyer's product approval is stored on-chain, so query and SKU substitutions at the original price fail. [How this differs from Beaver402, SpendGuard and AP2](#prior-art). A domain-bound invoice proof authorizes the vault payment, and the buyer or merchant can cancel a single unpaid invoice. [Security and resource audit](docs/SECURITY.md) · [Commitment specification](docs/purchase-commitment.md) |
 | **Market fit (25)** | The initial audience is developers integrating paid API calls into agent workflows. The MCP catalog and consent-based pilot give developers a way to evaluate integration. **0 external human developers have participated.** [MCP integration](mcp/README.md) · [Pilot protocol](docs/pilot.md) |
 | **Code quality (20)** | The workspace runs **47 Rust contract tests** (**39** on `AllowanceGuard` including a 180-step conservation invariant and 19-call privilege matrix, plus **8** on `PqOwnerAccount` including real non-mocked `Env::set_auths` CAP-0071-02 + CAP-0087 authorization and bidirectional `bind_vault` checks). The live verifiers check deployed code against the pinned 28,638-byte `AllowanceGuard` and 16,842-byte `PqOwnerAccount` WASM artifacts. [Security verification](docs/SECURITY.md#invariant-fuzzing-privilege-matrix-and-deployed-bytecode) · [Vault source](contracts/allowance-guard/src/lib.rs) · [PQ Owner source](contracts/pq-owner-account/src/lib.rs) |
 
@@ -70,6 +70,20 @@ APG_REQUIRE_BROWSER=1 node scripts/e2e-browser.mjs
 ```
 
 In PowerShell, set `$env:APG_REQUIRE_BROWSER = '1'` before running `node scripts/e2e-browser.mjs`.
+
+### Fix an order
+
+Under **Order Firewall & 402 Terminal**, **Fix an Order** shows what a buyer can do in three common situations. Each step is an independent unsigned simulation against the Testnet vault, so a later step does not see the effect of an earlier one. These checks are separate from the 31-check score.
+
+| Situation | What the vault allows |
+| --- | --- |
+| AI picked the wrong item | Refuses an order for another tier or product with `#16`, and a 25 XLM quote with `#18`. The approved order can still be paid. |
+| Switch to another item | The buyer cancels the unpaid order, withdraws the old approval and approves the new item. The new item is refused until then. |
+| Cancel an unpaid order | The buyer or the merchant can cancel it. A cancelled order cannot be paid or restored. |
+| Cancel a paid order | Refused with `#10`. The merchant can refund it. The buyer cannot force a refund, and a refund does not restore the spent budget. |
+| Cancelled by mistake | The merchant can issue a new order for the same item while the approval is active. |
+
+The vault enforces the budget and cannot judge whether a price is fair. [Preview code](live/compare.mjs)
 
 ### Check a request before invoicing
 
@@ -245,12 +259,21 @@ Soroban vault contract plus a human-in-the-loop policy layer:
 
 ## Prior art
 
-Spending limits for agents on Stellar are not new, and we don't claim they are:
+Spending limits and request-bound payments for agents on Stellar are not new, and we don't claim they are:
 
 - **OpenZeppelin Agent Wallet** (Stellar) provides spending-limit policies and
   token-scoped rules for AI agents at framework level ([docs](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)).
 - **SpendGuard** (Stellar Hacks, Apr 2026) built Soroban agent payments with
   daily/per-transaction caps, merchant whitelist, pause, USDC and x402 ([repo](https://github.com/deegalabs/stellar-402-spendguard)).
+- **Beaver402** (Stellar, Mainnet since October 2026) binds an x402 payment to
+  the exact HTTP request. Its smart account verifies a merchant-signed challenge
+  and the agent's signature, within owner-set merchants and limits
+  ([contract](https://github.com/emirykl/Beaver402/blob/f5159c2120b1e7511961a07f76e48fc36ad3e5ff/contracts/payment_policy/src/lib.rs)). It proves that agent
+  and merchant agreed on a request. The reviewed contract does not store an
+  owner-approved product. AgentPay Guard checks the buyer's stored approval and
+  refuses an invoice whose product hash differs, even at the same price. The
+  vault compares hashes, so the client must check the HTTP request itself.
+  The trade-off is that the buyer approves each product in advance.
 - **AP2 (Agent Payments Protocol)** standardizes signed Checkout/Payment
   Mandates off-chain ([spec](https://ap2-protocol.org/ap2/specification/));
   AgentPay Guard is a contract-enforced analogue, not an AP2

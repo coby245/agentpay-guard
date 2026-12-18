@@ -452,3 +452,83 @@ export async function runSecurityDrills(sdk) {
     ledger: Math.max(...drills.map((drill) => drill.ledger ?? 0)) || null, drills,
   };
 }
+
+const orderPicks = Object.freeze({
+  tier: Object.freeze({ amount: price, hash: cases[1].hash, code: 16, verdict: mismatch }),
+  product: Object.freeze({ amount: price, hash: cases[2].hash, code: 16, verdict: mismatch }),
+  price: Object.freeze({ amount: 250_000_000n, hash: cases[0].hash, code: 18, verdict: 'MandateExceeded (#18)' }),
+});
+
+/**
+ * Preview how the deployed vault answers an order problem. Every step is an
+ * independent unsigned simulation of current ledger state, so a later step
+ * does not see the effect of an earlier one.
+ */
+export async function previewOrderFix(sdk, situation, { pick = 'tier' } = {}) {
+  if (!Object.hasOwn(orderPicks, pick)) throw new TypeError('Unknown order pick');
+  const picked = orderPicks[pick];
+  const proofs = flagshipProofs;
+  const val = (value, type) => sdk.nativeToScVal(value, { type });
+  const address = (value) => val(value, 'address');
+  const bytes = (value) => val(hexBytes(value), 'bytes');
+  const register = (hash, amount) => [merchant, 'register_invoice',
+    (expiry) => invoiceArgs(sdk, merchant, amount, hash, expiry, mandateId)];
+  const spend = (id) => [proofs.agent, 'spend_invoice', () => [bytes(id), address(merchant), val(price, 'i128')]];
+  const cancel = (caller, id) => [caller, 'cancel_invoice', () => [address(caller), bytes(id)]];
+  const approved = ['approved-order', accept, null, register(cases[0].hash, price)];
+  const cancelled = ['cancelled-order', cancelledSpend, 26, spend(proofs.cancelledInvoiceId)];
+  const situations = {
+    'wrong-item': () => [approved, ['picked-order', picked.verdict, picked.code, register(picked.hash, picked.amount)]],
+    'switch-item': () => {
+      if (pick === 'price') throw new TypeError('Switching needs a different item');
+      return [
+        cancelled,
+        ['withdraw-approval', accept, null, [proofs.owner, 'revoke_mandate', () => [bytes(mandateId)]]],
+        ['new-item-unapproved', mismatch, 16, register(picked.hash, price)],
+        ['approve-new-item', accept, null, [proofs.owner, 'register_mandate', (expiry) => [
+          address(merchant), bytes(picked.hash), val(30_000_000n, 'i128'), val(expiry, 'u32'), val(18122026n, 'u64'),
+        ]]],
+      ];
+    },
+    'cancel-unpaid': () => [
+      cancelled,
+      ['cancel-twice', cancelledSpend, 26, cancel(proofs.owner, proofs.cancelledInvoiceId)],
+      ['stranger-cancel', 'UnauthorizedCancel (#27)', 27, cancel(proofs.merchant2, proofs.cancelledInvoiceId)],
+    ],
+    'cancel-paid': () => [
+      ['cancel-paid-order', 'InvoiceAlreadyUsed (#10)', 10, cancel(proofs.owner, proofs.keptInvoiceId)],
+      ['merchant-refund', accept, null, [merchant, 'refund_invoice', () => [bytes(proofs.keptInvoiceId)]]],
+    ],
+    'cancel-mistake': () => [cancelled, approved],
+  };
+  if (!Object.hasOwn(situations, situation)) throw new TypeError('Unknown order situation');
+  const plan = situations[situation]();
+
+  const server = new sdk.rpc.Server(rpcUrl, { timeout: timeoutMs });
+  const vault = new sdk.Contract(contractId);
+  const invoiceExpiry = withTimeout('getLatestLedger', async () => {
+    const { sequence } = await server.getLatestLedger();
+    if (!isLedger(sequence)) throw new Error('RPC did not return a valid latest ledger');
+    if (sequence >= mandateExpiry) throw new Error('The reference mandate has expired.');
+    return Math.min(sequence + 200, mandateExpiry);
+  });
+  const steps = await Promise.all(plan.map(async ([id, expected, code, [source, method, args]]) => {
+    try {
+      const operation = vault.call(method, ...args(await invoiceExpiry));
+      const result = await withTimeout('simulateTransaction', async (state) => {
+        // RPC simulation ignores the envelope sequence.
+        const tx = buildUnsignedTransaction(sdk, source, '0', operation);
+        return checkedSimulation(await simulateWithOverloadRetry(sdk, server, tx, () => state.expired));
+      });
+      if (code === null) simulationValue(sdk, result);
+      else requireRejection(sdk, result, code, expected);
+      return { id, expected, ok: true, verdict: expected, ledger: result.latestLedger };
+    } catch (error) {
+      return { id, expected, ok: false, verdict: inconclusive, ledger: null, detail: errorMessage(error) };
+    }
+  }));
+  return {
+    situation, ok: steps.every(({ ok }) => ok), steps,
+    ledger: Math.max(...steps.map((step) => step.ledger ?? 0)) || null,
+  };
+}

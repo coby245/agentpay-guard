@@ -151,6 +151,14 @@ input:focus,select:focus {border-color:#f0b90b;outline:none}
 .tamper-hash code {flex:1 1 260px;min-width:0;background:transparent;border:0;padding:0;color:#f0b90b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
 .tamper-table th,.tamper-table td {width:25%;padding:6px 6px}
 .tamper-table td {font:500 12px var(--mono)}
+.order-fix-options {display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 4px}
+.order-fix-options label {flex:0 1 320px;min-width:0}
+.order-fix-advice {margin:8px 0;max-width:80ch}
+#orderFixCard {margin-top:10px}
+#orderFixCard .check-opt {margin:8px 0}
+.order-fix-steps {margin-bottom:10px}
+@media(min-width:721px) {.order-fix-steps th:first-child {width:44%}}
+@media(max-width:720px) {#orderFixCard table th:first-child {max-width:none;width:100%}}
 
 .drills {grid-template-columns:repeat(5,minmax(0,1fr))}
 .chaos-lab {margin-top:12px}
@@ -398,6 +406,51 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         </table>
       </article>
     </div>
+
+    <article id="orderFixCard" class="card" aria-labelledby="orderFixTitle">
+      <div class="module-head">
+        <div>
+          <h2 id="orderFixTitle" tabindex="-1">Fix an Order</h2>
+          <p class="sub" style="margin:0">See what the buyer can do when an agent picks the wrong item, plans change, or an order needs cancelling.</p>
+        </div>
+      </div>
+      <div id="orderFixBar" class="preset-strip" role="group" aria-label="Order problem">
+        <button class="ghost" data-fix="wrong-item" data-active="true" aria-pressed="true" type="button">AI picked the wrong item</button>
+        <button class="ghost" data-fix="switch-item" aria-pressed="false" type="button">Switch to another item</button>
+        <button class="ghost" data-fix="cancel" aria-pressed="false" type="button">Cancel an order</button>
+      </div>
+      <div class="order-fix-options">
+        <label id="orderPickField" for="orderPick"><span id="orderPickLabel">What the AI picked</span>
+          <select id="orderPick">
+            <option value="tier">Pro tier, same price</option>
+            <option value="product">Different product, same price</option>
+            <option value="price">Right item, 25 XLM</option>
+          </select>
+        </label>
+        <label id="orderCancelField" for="orderCancelState" hidden>Order status
+          <select id="orderCancelState">
+            <option value="cancel-unpaid">Not paid yet</option>
+            <option value="cancel-paid">Already paid</option>
+            <option value="cancel-mistake">Cancelled by mistake</option>
+          </select>
+        </label>
+      </div>
+      <table id="orderFixDiff" class="tamper-table order-fix-diff" aria-label="Approved item and AI pick">
+        <thead><tr><th scope="col">Detail</th><th scope="col">You approved</th><th scope="col">AI picked</th><th scope="col">Check</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="orderFixAdvice" class="order-fix-advice"></p>
+      <label id="orderConfirmField" class="check-opt" for="orderConfirm" hidden><input id="orderConfirm" type="checkbox"><span>I checked the item and price: premium-market-signal, 1.5 XLM. I understand a cancelled order cannot be restored.</span></label>
+      <table class="tamper-table order-fix-steps" aria-label="Vault answers">
+        <thead><tr><th scope="col">Step</th><th scope="col">Who</th><th scope="col">Vault answer</th></tr></thead>
+        <tbody id="orderFixSteps"></tbody>
+      </table>
+      <div class="actions">
+        <button id="runOrderFix" type="button">Check on Testnet</button>
+        <button id="orderFixSwitch" class="ghost" type="button">Switch to this item</button>
+      </div>
+      <output id="orderFixResult" aria-live="polite"></output>
+    </article>
 
     <article id="pilotTrialCard" class="card pilot-card" aria-labelledby="pilotTrialTitle">
       <div class="module-head">
@@ -1775,6 +1828,138 @@ window.addEventListener('online', loadLegacyIfOpen);
   window.addEventListener('offline', syncSimulationButton);
   window.addEventListener('online', syncSimulationButton);
   updateTamper();
+
+  const ORDER_PICKS = {
+    tier: { item: 'premium-market-signal', option: 'tier=pro', price: '1.5 XLM' },
+    product: { item: 'premium-market-signal-pro', option: 'Standard', price: '1.5 XLM' },
+    price: { item: 'premium-market-signal', option: 'Standard', price: '25 XLM' },
+  };
+  const ORDER_APPROVED = { item: 'premium-market-signal', option: 'Standard', price: '1.5 XLM' };
+  const ORDER_FIX = {
+    'wrong-item': {
+      advice: 'The vault refuses the order the buyer did not approve. The approved order can still be paid. The vault checks the budget, but it cannot tell whether a price is fair.',
+      steps: [['Order the approved item', 'Merchant'], ['Order what the AI picked', 'Merchant']],
+    },
+    'switch-item': {
+      advice: 'Cancel the old order and withdraw its approval, which also stops other unpaid orders for that item. Then approve the new item, and the merchant can issue a new order. If the old order was paid, ask for a refund first.',
+      steps: [['Try to pay the cancelled old order', 'Agent'], ['Withdraw the old approval', 'Buyer'],
+        ['Order the new item before approval', 'Merchant'], ['Approve the new item, up to 3 XLM', 'Buyer']],
+    },
+    'cancel-unpaid': {
+      advice: 'The buyer or the merchant can cancel an unpaid order. Other orders and the approval stay active. This vault has no unpaid order, so the check uses one the buyer already cancelled.',
+      steps: [['Try to pay the cancelled order', 'Agent'], ['Cancel it again', 'Buyer'], ['Cancel someone else’s order', 'Stranger']],
+    },
+    'cancel-paid': {
+      advice: 'A paid order cannot be cancelled. The merchant has to send the refund, and the buyer cannot force it. A refund does not restore the spent budget.',
+      steps: [['Cancel the paid order', 'Buyer'], ['Refund 1.5 XLM to the vault', 'Merchant']],
+    },
+    'cancel-mistake': {
+      advice: 'The cancelled order stays cancelled. While the approval is active, the merchant can issue a new order for the same item without asking the buyer to approve again.',
+      steps: [['Try to pay the cancelled order', 'Agent'], ['Issue a new order for the same item', 'Merchant']],
+    },
+  };
+  let orderFixMode = 'wrong-item';
+  let orderFixRevision = 0;
+  const orderFixSituation = () => orderFixMode === 'cancel' ? $('orderCancelState').value : orderFixMode;
+  function tableRow(heading, cells) {
+    const row = document.createElement('tr');
+    const th = document.createElement('th');
+    th.scope = 'row';
+    th.textContent = heading;
+    row.append(th, ...cells.map(([label, text, tone]) => {
+      const cell = document.createElement('td');
+      cell.dataset.label = label;
+      const value = document.createElement('span');
+      if (tone !== undefined) value.className = ('state ' + tone).trim();
+      value.textContent = text;
+      cell.append(value);
+      return cell;
+    }));
+    return row;
+  }
+  function showOrderFixSteps(results) {
+    $('orderFixSteps').replaceChildren(...ORDER_FIX[orderFixSituation()].steps.map(([label, who], index) => {
+      const step = results?.[index];
+      const answer = !step ? 'Not checked yet' : !step.ok ? 'No clear answer'
+        : step.verdict === 'ACCEPT' ? 'Allowed' : 'Refused · ' + step.verdict;
+      return tableRow(label, [['Who', who], ['Vault answer', answer, !step ? '' : step.ok ? 'good' : 'bad']]);
+    }));
+  }
+  function syncOrderFixButton() {
+    const needsConfirmation = orderFixSituation() === 'cancel-unpaid' && !$('orderConfirm').checked;
+    $('runOrderFix').disabled = !navigator.onLine || !sdk || liveJobs.has('runOrderFix') || needsConfirmation;
+  }
+  function updateOrderFix() {
+    orderFixRevision++;
+    const switching = orderFixMode === 'switch-item';
+    const cancelling = orderFixMode === 'cancel';
+    const priceOption = $('orderPick').querySelector('option[value="price"]');
+    priceOption.hidden = priceOption.disabled = switching;
+    if (switching && $('orderPick').value === 'price') $('orderPick').value = 'tier';
+    const pick = ORDER_PICKS[$('orderPick').value];
+    for (const button of $('orderFixBar').querySelectorAll('button')) {
+      const active = button.dataset.fix === orderFixMode;
+      if (active) button.dataset.active = 'true';
+      else button.removeAttribute('data-active');
+      button.setAttribute('aria-pressed', String(active));
+    }
+    $('orderPickLabel').textContent = switching ? 'New item' : 'What the AI picked';
+    $('orderPickField').hidden = cancelling;
+    $('orderCancelField').hidden = !cancelling;
+    $('orderConfirm').checked = false;
+    $('orderConfirmField').hidden = orderFixSituation() !== 'cancel-unpaid';
+    $('orderFixDiff').hidden = orderFixMode !== 'wrong-item';
+    $('orderFixSwitch').hidden = orderFixMode !== 'wrong-item' || $('orderPick').value === 'price';
+    $('orderFixDiff').querySelector('tbody').replaceChildren(...[['Item', 'item'], ['Option', 'option'], ['Price', 'price']]
+      .map(([label, field]) => {
+        const same = ORDER_APPROVED[field] === pick[field];
+        return tableRow(label, [['You approved', ORDER_APPROVED[field]], ['AI picked', pick[field]],
+          ['Check', same ? 'Same' : 'Different', same ? 'good' : 'bad']]);
+      }));
+    $('orderFixAdvice').textContent = ORDER_FIX[orderFixSituation()].advice;
+    $('orderFixResult').textContent = 'Nothing is signed or sent. Each step is checked separately.';
+    showOrderFixSteps();
+    syncOrderFixButton();
+  }
+  $('orderFixBar').onclick = (event) => {
+    const button = event.target.closest('button[data-fix]');
+    if (!button) return;
+    orderFixMode = button.dataset.fix;
+    updateOrderFix();
+  };
+  $('orderPick').onchange = updateOrderFix;
+  $('orderCancelState').onchange = updateOrderFix;
+  $('orderConfirm').onchange = syncOrderFixButton;
+  $('orderFixSwitch').onclick = () => {
+    orderFixMode = 'switch-item';
+    updateOrderFix();
+    $('orderFixTitle').focus({ preventScroll: true });
+  };
+  $('runOrderFix').onclick = async () => {
+    const revision = ++orderFixRevision;
+    const situation = orderFixSituation();
+    liveJobs.set('runOrderFix', true);
+    syncOrderFixButton();
+    $('orderFixResult').textContent = 'Asking the Testnet vault…';
+    try {
+      const comparison = await comparisonModule;
+      if (!comparison?.previewOrderFix) throw new Error('Comparison module unavailable.');
+      const report = await comparison.previewOrderFix(sdk, situation, { pick: $('orderPick').value });
+      if (revision !== orderFixRevision) return;
+      showOrderFixSteps(report.steps);
+      $('orderFixResult').textContent = report.ok
+        ? 'The vault answered as expected · Ledger #' + report.ledger + ' · Nothing was signed or sent.'
+        : 'Could not confirm every step · ' + report.steps.find((step) => !step.ok).detail;
+    } catch (error) {
+      if (revision === orderFixRevision) $('orderFixResult').textContent = 'Check unavailable · ' + (error.message || String(error));
+    } finally {
+      liveJobs.delete('runOrderFix');
+      syncOrderFixButton();
+    }
+  };
+  window.addEventListener('offline', syncOrderFixButton);
+  window.addEventListener('online', syncOrderFixButton);
+  updateOrderFix();
 
   const DEFAULT_PILOT_ISSUE_URL = 'https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml';
   const pilotStages = [...$('pilotStageList').children];

@@ -17,7 +17,7 @@ Paste the project description below into DoraHacks.
 
 AgentPay Guard is a Stellar vault for developers building agents that buy API access or data. A spending cap can allow a 1.5 XLM payment even if the agent asks for the wrong product tier. In our demo, changing the query to `?tier=pro` changes the order while the price stays at 1.5 XLM.
 
-The buyer sets a budget and expiry and approves a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. The payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. At payment it requires a matching, unused invoice and an active mandate with enough budget.
+The buyer chooses the product before the agent spends. They set a budget and expiry and approve a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. The payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. At payment it requires a matching, unused invoice and an active mandate with enough budget.
 
 The vault holds the funds. In the recorded x402 and MPP Testnet payments, the agent signed with an unfunded key and a sponsor paid network fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid only once.
 
@@ -28,6 +28,9 @@ Open the demo. You can run it without a wallet or installation. [Live demo](http
 1. Click **Run 31-Check Live Audit**. It runs 19 live Testnet checks and 12 local fault simulations.
 2. In the **Tamper Ticket**, choose **Query ?tier=pro**. The price stays at 1.5 XLM.
 3. Click **Simulate Order on Stellar Testnet**. The unsigned contract simulation returns `MandateMismatch (#16)`.
+4. Scroll to **Fix an Order**. See how the vault answers when an agent picks the wrong item, the buyer switches to another item, or an order is cancelled before payment, after payment or by mistake.
+
+Each step in **Fix an Order** is a separate unsigned check against the Testnet vault. Switching items takes two buyer approvals: withdraw the old item and approve the new one. A paid order needs a refund from the merchant.
 
 To run it from source, use Node.js 24.8 or newer:
 
@@ -52,6 +55,18 @@ The judge command runs the 31 checks (19 on Testnet, 12 local models), then veri
 If StellarExpert is rate-limited, check the same Mainnet records on Horizon: [Payment](https://horizon.stellar.org/transactions/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa), [Refund](https://horizon.stellar.org/transactions/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0), [Withdrawal](https://horizon.stellar.org/transactions/1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b).
 
 ## How it compares
+
+Spending limits and request-bound payments already exist on Stellar. AgentPay Guard adds a buyer's approval of a specific product, stored on-chain before the agent spends. An invoice for another product at the same merchant and price is refused, even when it fits every cap. The vault compares hashes and cannot see the HTTP request, so the client must check that the request matches.
+
+**Beaver402** is the closest project we reviewed. Its smart account checks a merchant signature over the exact HTTP request and transfer. That proves the agent and merchant agreed on the request. Its owner approves merchants and limits, and the reviewed contract has no owner-approved product. [Beaver402 contract](https://github.com/emirykl/Beaver402/blob/f5159c2120b1e7511961a07f76e48fc36ad3e5ff/contracts/payment_policy/src/lib.rs)
+
+| | Beaver402 | AgentPay Guard |
+| --- | --- | --- |
+| Owner approves | Merchants and spending limits | Merchants, limits and a hash of each product request |
+| Contract checks the request against | The merchant's signed challenge | The buyer's stored mandate, through a merchant-registered invoice |
+| After approval | Owner can halt payments or revoke the agent | Owner can also cancel one unpaid invoice, and the merchant can refund a paid one on-chain |
+
+Our approach has a cost: the buyer must approve each product first, so it suits repeat purchases of known products more than open-ended browsing. Beaver402 also has passkey ownership and reports a merchant setup by an independent developer. We have neither.
 
 OpenZeppelin's Stellar smart-account framework includes a policy that caps transfers of a chosen token over a rolling window. [OpenZeppelin policies](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)
 

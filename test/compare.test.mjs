@@ -8,7 +8,7 @@ import * as sdk from '@stellar/stellar-sdk';
 import {
   cases, contractId, mandateId, merchant, runComparison, comparisonStatus,
   mandateExpiry, flagshipProofs, legacyV63Fixture, legacyV61Fixture, verifyFlagshipCapabilities,
-  runSecurityDrills, signBrowserVaultX402Entry,
+  runSecurityDrills, signBrowserVaultX402Entry, previewOrderFix,
 } from '../live/compare.mjs';
 import { computePurchaseCommitment, premiumSignalCommitment } from '../sdk/purchase-commitment.mjs';
 
@@ -652,4 +652,56 @@ test('the browser signer rejects invalid invoice IDs, expiry, vault credentials 
   ]) {
     await assert.rejects(signBrowserVaultX402Entry(sdk, { ...options, ...override }), expected);
   }
+});
+
+test('order fixes send the expected unsigned calls and require the exact vault answer', async () => {
+  const codes = {
+    'wrong-item/tier': [null, 16], 'wrong-item/product': [null, 16], 'wrong-item/price': [null, 18],
+    'switch-item/tier': [26, null, 16, null], 'switch-item/product': [26, null, 16, null],
+    'cancel-unpaid/tier': [26, 26, 27], 'cancel-paid/tier': [10, null], 'cancel-mistake/tier': [26, null],
+  };
+  const methods = {
+    'wrong-item': ['register_invoice', 'register_invoice'],
+    'switch-item': ['spend_invoice', 'revoke_mandate', 'register_invoice', 'register_mandate'],
+    'cancel-unpaid': ['spend_invoice', 'cancel_invoice', 'cancel_invoice'],
+    'cancel-paid': ['cancel_invoice', 'refund_invoice'],
+    'cancel-mistake': ['spend_invoice', 'register_invoice'],
+  };
+  for (const [key, expected] of Object.entries(codes)) {
+    const [situation, pick] = key.split('/');
+    const calls = [];
+    const answer = (wrong) => withRpc({
+      async simulateTransaction(tx) {
+        assert.equal(tx.signatures.length, 0);
+        const code = expected[calls.length];
+        calls.push({ method: String(xdrField(invokeOf(tx), 'functionName')), source: tx.source });
+        if (wrong) return { latestLedger: ledger, error: 'HostError: Error(Contract, #3)' };
+        return code === null ? accepted : { latestLedger: ledger, error: `HostError: Error(Contract, #${code})` };
+      },
+    });
+    const report = await previewOrderFix(answer(false), situation, { pick });
+    assert.equal(report.ok, true, key);
+    assert.equal(report.ledger, ledger);
+    assert.deepEqual(calls.map(({ method }) => method), methods[situation], key);
+    if (situation === 'switch-item') {
+      assert.deepEqual(calls.map(({ source }) => source),
+        [flagshipProofs.agent, flagshipProofs.owner, merchant, flagshipProofs.owner]);
+    }
+    calls.length = 0;
+    const paused = await previewOrderFix(answer(true), situation, { pick });
+    assert.equal(paused.ok, false);
+    assert.ok(paused.steps.every(({ ok, verdict }) => !ok && verdict === 'INCONCLUSIVE'), key);
+  }
+});
+
+test('order fixes reject unknown input and report an unreachable network', async () => {
+  await assert.rejects(previewOrderFix(sdk, 'unknown'), /Unknown order situation/);
+  await assert.rejects(previewOrderFix(sdk, 'wrong-item', { pick: 'toString' }), /Unknown order pick/);
+  await assert.rejects(previewOrderFix(sdk, 'switch-item', { pick: 'price' }), /different item/);
+  const report = await previewOrderFix(withRpc({
+    async getLatestLedger() { throw new Error('network unreachable'); },
+  }), 'cancel-paid');
+  assert.equal(report.ok, false);
+  assert.equal(report.ledger, null);
+  assert.ok(report.steps.every(({ detail }) => detail === 'network unreachable'));
 });
