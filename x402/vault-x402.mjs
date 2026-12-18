@@ -248,7 +248,19 @@ export async function payHttp402FromVault({
   }
 
   // Restrict payload creation to the requirement checked above.
-  const payload = await client.createPaymentPayload({ ...paymentRequired, accepts: [requirement] });
+  let payload;
+  try {
+    payload = await client.createPaymentPayload({ ...paymentRequired, accepts: [requirement] });
+  } catch (err) {
+    const { classifySorobanContractError } = await import('../sdk/problem-details.mjs');
+    const match = classifySorobanContractError(err);
+    if (match && err && typeof err === 'object') {
+      err.code ??= match.code;
+      err.sorobanErrorCode ??= match.sorobanErrorCode;
+      err.status ??= match.status;
+    }
+    throw err;
+  }
   const headers = httpClient.encodePaymentSignatureHeader(normalizeSponsoredPayloadFee(payload, passphrase));
   const paid = await fetchImpl(target.href, { ...request, headers });
   let settle = null;

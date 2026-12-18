@@ -31,6 +31,7 @@
     "pilot:session": "node scripts/pilot-session.mjs",
     "pilot:verify": "node scripts/verify-pilot-reports.mjs",
     "verify:mpp": "node scripts/verify-mpp-testnet.mjs",
+    "verify:pq": "node scripts/verify-pq-owner-testnet.mjs --verify",
     "mcp": "node mcp/server.mjs",
     "mainnet:init": "node scripts/mainnet-micro-proof.mjs --init",
     "mainnet:check": "node scripts/verify-mainnet-readiness.mjs",
@@ -41,6 +42,6 @@
     "@stellar/stellar-sdk": "^17.5.0"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=24.8.0"
   }
 }

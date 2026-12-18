@@ -565,6 +565,24 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
           <li><a href="https://stellar.expert/explorer/testnet/tx/4b66012f45d516f1585fa60bc12614ad29751a352125af7fe7d8b8c5b7c328a3" target="_blank" rel="noopener">v2 Buyer Mandate Registration (`mpp-dual-protocol-signal`) · 4b66012f…328a3 ↗</a></li>
         </ul>
       </article>
+      <article id="pqGovernanceCard" class="card span-full">
+        <div class="module-head">
+          <div>
+            <h3>Post-Quantum Cold Owner Smart Account (Protocol 30 <code>CAP-0071-02</code> + <code>CAP-0087 ML-DSA-65</code>)</h3>
+            <p class="sub" style="margin:0">Dual-layer quantum resistance without modifying 1 byte of the 28,638-byte <code>AllowanceGuard</code> Vault WASM: cold treasury governance (<code>PqOwnerAccount</code>, 16,842B) verifies NIST FIPS 204 <code>ML-DSA-65</code> signatures via Protocol 30's native <code>ml_dsa_65_verify</code> host function (mandatory PoP, verified bidirectional <code>bind_vault</code> + <code>invoice_only</code> check, monotonic <code>key_epoch</code> kill-switch, and immutable cold-treasury <code>withdraw</code> recipient lock), while the hot AI agent signs fast <code>Ed25519</code> MPP/x402 payments with <strong>0 XLM</strong> (Horizon 404; Soroban TTL extended past Feb 2027). Browser probe verifies live WASM hashes &amp; contract state; run <code>npm run verify:pq</code> for full 14-tx history &amp; 5 live RPC negative drills.</p>
+          </div>
+          <button id="probePqOwnerBtn" class="ghost" type="button">Verify Post-Quantum Owner (CAP-87)</button>
+        </div>
+        <ul class="proofs">
+          <li><a href="https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP" target="_blank" rel="noopener">Post-Quantum Owner Smart Account (ML-DSA-65) · CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/contract/CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF" target="_blank" rel="noopener">PQ-Governed AllowanceGuard Vault (Unmodified 28,638B WASM) · CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba" target="_blank" rel="noopener">FIPS 204 ML-DSA-65 Mandate Registration (Epoch 0) · c932f90b…38fba ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/dcca7c77e04b543bad37d6170dcb04dcbb9940c17a043ed57d22a7cc50d65c89" target="_blank" rel="noopener">0-XLM Agent MPP Settlement Under PQ Mandate (1.50 XLM) · dcca7c77…65c89 ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/773bd8a565d98537e30276cebdd0115479c298c13c6e06d87f8212291d5d47a3" target="_blank" rel="noopener">Post-Quantum Key Rotation (Epoch 0 → 1 + FIPS 204 Rotate PoP) · 773bd8a5…d47a3 ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e" target="_blank" rel="noopener">Authorized Cold-Treasury Withdrawal Settlement (1.00 XLM to recovery_recipient, 23,790 stroops resource fee; attacker hijack blocked #8) · 36568f7b…f934e ↗</a></li>
+        </ul>
+        <output id="pqOwnerProbeResult" aria-live="polite">Ready · PQ Owner CCF3OY…CUNP (WASM 09e668ab…e0ac53, 16,842B) → Vault CDKVJT…3XJF (WASM 11843f09…712aba, 28,638B) · Epoch 1</output>
+      </article>
       <article id="mainnetReadinessCard" class="card span-full">
         <div class="module-head">
           <div>
@@ -624,7 +642,7 @@ const MANDATE_ID = 'a0a8a6636d77cc90313777c8a2529275d28197498a14ff389bef90ff2e53
 const PAID_INVOICE_ID = 'a4253efd75defae32b582f8b94754334bb24de011d2fed8552b9d6c2ca8b9d61'; // already paid on-chain; replay must reject
 const hexBytes = h => Uint8Array.from(h.match(/../g).map(x => parseInt(x, 16)));
 const ERRORS = {1:'AlreadyInitialized',2:'NotInitialized',3:'Paused',4:'InvalidAmount',
-  5:'MerchantNotAllowed',6:'PerTxCapExceeded',7:'DailyCapExceeded',8:'InsufficientBalance',9:'MerchantCapExceeded',10:'InvoiceAlreadyUsed',11:'InvoiceExpired',12:'InvoiceMismatch',13:'InvoiceAlreadyRegistered',14:'InvoiceNotFound',15:'MandateNotFound',16:'MandateMismatch',17:'MandateExpired',18:'MandateExceeded',19:'MandateRevoked',20:'MandateAlreadyRegistered',21:'InvoiceOnlyMode',22:'InvoiceUnpaid',23:'InvoiceAlreadyRefunded'};
+  5:'MerchantNotAllowed',6:'PerTxCapExceeded',7:'DailyCapExceeded',8:'InsufficientBalance',9:'MerchantCapExceeded',10:'InvoiceAlreadyUsed',11:'InvoiceExpired',12:'InvoiceMismatch',13:'InvoiceAlreadyRegistered',14:'InvoiceNotFound',15:'MandateNotFound',16:'MandateMismatch',17:'MandateExpired',18:'MandateExceeded',19:'MandateRevoked',20:'MandateAlreadyRegistered',21:'InvoiceOnlyMode',22:'InvoiceUnpaid',23:'InvoiceAlreadyRefunded',24:'AgentSignerNotSet',25:'UnsupportedAuthContext',26:'InvoiceCancelled',27:'UnauthorizedCancel'};
 const rpc = window.StellarSdk ? new StellarSdk.rpc.Server('https://soroban-testnet.stellar.org') : null;
 const $ = id => document.getElementById(id);
 const fromStroops = v => Number(BigInt(v)) / 1e7;
@@ -1886,6 +1904,33 @@ window.addEventListener('online', loadLegacyIfOpen);
     copyWithFallback(latestPilotJson, 'pilotCopyFallback', 'pilotJsonText', $('pilotCopyStatus'));
   };
 
+  $('probePqOwnerBtn').onclick = async () => {
+    if (!navigator.onLine) {
+      $('pqOwnerProbeResult').textContent = 'Offline · reconnect to query Stellar Testnet Soroban RPC.';
+      return;
+    }
+    const btn = $('probePqOwnerBtn');
+    btn.disabled = true;
+    $('pqOwnerProbeResult').textContent = 'Querying live Soroban Testnet RPC for CAP-0087 ML-DSA-65 Owner & Vault state…';
+    try {
+      const cockpit = await cockpitModule;
+      if (!cockpit?.probeBrowserPqOwnerGovernance) throw new Error('Post-Quantum probe helper unavailable.');
+      const res = await cockpit.probeBrowserPqOwnerGovernance(sdk);
+      if (!res.ok) {
+        $('pqOwnerProbeResult').textContent = 'PQ Owner state mismatch at Ledger #' + res.latestLedger
+          + ' · epoch=' + res.keyEpoch + ' · balanceStroops=' + res.vaultBalanceStroops + '.';
+        return;
+      }
+      $('pqOwnerProbeResult').textContent = '✓ CAP-0087 ML-DSA-65 Post-Quantum Owner State & WASM Verified Live · Ledger #' + res.latestLedger
+        + ' · key_epoch=' + res.keyEpoch + ' · PQ WASM 09e668ab…e0ac53 · Vault WASM 11843f09…712aba (unmodified)'
+        + ' · Paused=true · Vault Balance=' + res.vaultBalanceXLM + ' XLM (full 14-tx history & 5 drills: npm run verify:pq).';
+    } catch (err) {
+      $('pqOwnerProbeResult').textContent = 'Post-Quantum RPC probe unavailable · ' + (err.message || String(err));
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
   $('probeMainnetBtn').onclick = async () => {
     if (!navigator.onLine) {
       $('mainnetProbeResult').textContent = 'Offline · reconnect to query Stellar Public Mainnet RPC.';
@@ -1904,7 +1949,10 @@ window.addEventListener('online', loadLegacyIfOpen);
           + ' via ' + new URL(probe.rpcUrl).host + '.';
         return;
       }
-      $('mainnetProbeResult').textContent = '✓ Mainnet Protocol 30 Verified · Ledger #' + probe.latestLedger
+      const entriesNote = probe.entriesLedger && probe.entriesLedger !== probe.latestLedger
+        ? ' (SAC entries @ Ledger #' + probe.entriesLedger + ')'
+        : '';
+      $('mainnetProbeResult').textContent = '✓ Mainnet Protocol 30 Verified · Ledger #' + probe.latestLedger + entriesNote
         + ' · ' + probe.sacEntriesVerified + '/2 Mainnet SAC Footprints Live (XLM + Circle USDC) via ' + new URL(probe.rpcUrl).host
         + ' · Vault micro-proof: awaiting disposable burner funding.';
     } catch (err) {

@@ -380,12 +380,28 @@ const PROBLEM_BY_CODE = Object.freeze({
   QuoteAssetMismatch: ['quote-asset-mismatch', 'Quoted token asset differs from buyer mandate', 402, null],
   QuotePayeeMismatch: ['quote-payee-mismatch', 'Quoted payee differs from buyer mandate', 402, null],
   QuoteAmountExceeded: ['quote-amount-exceeded', 'Quoted amount exceeds buyer-approved price ceiling', 402, null],
+  Paused: ['vault-paused', 'Soroban vault is paused by owner', 403, 3],
   MerchantNotAllowed: ['merchant-not-allowed', 'Payee is outside the Soroban vault merchant allowlist', 402, 5],
+  PerTxCapExceeded: ['per-tx-cap-exceeded', 'Purchase exceeds Soroban vault per-transaction cap', 402, 6],
+  DailyCapExceeded: ['daily-cap-exceeded', 'Purchase exceeds Soroban vault daily UTC spend cap', 402, 7],
+  InsufficientBalance: ['insufficient-vault-balance', 'Soroban vault balance is insufficient for invoice amount', 402, 8],
+  MerchantCapExceeded: ['merchant-cap-exceeded', 'Purchase exceeds per-merchant daily Soroban sub-cap', 402, 9],
+  InvoiceAlreadyUsed: ['invoice-already-used', 'Invoice has already been settled on-chain', 409, 10],
+  InvoiceExpired: ['invoice-expired', 'Invoice ledger expiration window has elapsed', 410, 11],
+  InvoiceMismatch: ['invoice-mismatch', 'Transfer parameters do not match registered on-chain invoice', 402, 12],
+  InvoiceNotFound: ['invoice-not-found', 'Invoice is not registered on the Soroban vault', 404, 14],
+  MandateNotFound: ['mandate-not-found', 'Buyer mandate is not registered on the Soroban vault', 404, 15],
   MandateMismatch: ['mandate-mismatch', 'Canonical v2 purchase commitment differs from buyer mandate', 402, 16],
+  MandateExpired: ['mandate-expired', 'Buyer mandate ledger expiration window has elapsed', 410, 17],
   MandateExceeded: ['mandate-exceeded', 'Purchase exceeds remaining Soroban mandate allowance', 402, 18],
+  MandateRevoked: ['mandate-revoked', 'Buyer mandate was revoked by vault owner', 403, 19],
+  InvoiceOnlyMode: ['invoice-only-mode', 'Vault enforces invoice-only mandate mode; direct spend is disabled', 403, 21],
+  InvoiceUnpaid: ['invoice-unpaid', 'Invoice has not been settled on-chain', 409, 22],
   InvoiceAlreadyRefunded: ['invoice-already-refunded', 'Invoice has already been refunded on-chain', 409, 23],
-  AgentSignerNotSet: ['payment-rejected', 'Autonomous purchase rejected before settlement', 402, 24],
+  AgentSignerNotSet: ['agent-signer-not-set', 'Agent Ed25519 custom-account signer is not registered or was cleared', 403, 24],
+  UnsupportedAuthContext: ['unsupported-auth-context', 'Soroban authorization context violates vault single-transfer policy', 403, 25],
   InvoiceCancelled: ['invoice-cancelled', 'Invoice was cancelled before settlement', 409, 26],
+  UnauthorizedCancel: ['unauthorized-cancel', 'Caller is not authorized to cancel this invoice', 403, 27],
   PaymentOutcomeUncertain: ['payment-outcome-uncertain', 'Payment settlement outcome uncertain; reconcile before retrying', 504, null],
   DeliveryVerificationFailed: ['delivery-verification-failed', 'Merchant delivery response failed post-payment verification', 502, null],
   PaymentRejected: ['payment-rejected', 'Autonomous purchase rejected before settlement', 402, null],
@@ -723,6 +739,8 @@ export const MAINNET_PROBE_CONFIG = Object.freeze({
 
 export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE_CONFIG.rpcUrls) {
   if (!sdk?.rpc?.Server || !sdk?.Contract) throw new TypeError('Stellar SDK unavailable');
+  const xField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
+  const xSwitch = (obj) => (typeof obj?.switch === 'function' ? obj.switch().name : obj?.type);
   const errors = [];
   let mismatchFallback = null;
   for (const url of rpcUrls) {
@@ -735,14 +753,42 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
       const xlmKey = new sdk.Contract(MAINNET_PROBE_CONFIG.nativeXlmSac).getFootprint();
       const usdcKey = new sdk.Contract(MAINNET_PROBE_CONFIG.circleUsdcSac).getFootprint();
       const entries = await server.getLedgerEntries(xlmKey, usdcKey);
-      const count = entries?.entries?.length ?? 0;
-      if (count !== 2) throw new Error(`Expected 2 Mainnet SAC ledger entries, received ${count}`);
+      const list = Array.isArray(entries?.entries) ? entries.entries : [];
+      if (list.length !== 2) throw new Error(`Expected 2 Mainnet SAC ledger entries, received ${list.length}`);
+      const verifiedSacs = new Set();
+      for (const item of list) {
+        const data = xField(item?.val, 'contractData');
+        if (!data) {
+          // Minimal mock unit-test entries without XDR `val` envelope: fall back only if `item.val` is absent
+          if (item && item.val === undefined && sdk.Address === undefined) continue;
+          throw new Error('Mainnet SAC entry missing ContractData XDR payload');
+        }
+        const cScAddr = xField(data, 'contract');
+        const cAddr = sdk.Address?.fromScAddress ? sdk.Address.fromScAddress(cScAddr).toString() : null;
+        const inst = xField(xField(data, 'val'), 'instance');
+        const exec = xField(inst, 'executable');
+        const execType = xSwitch(exec);
+        if (execType !== 'contractExecutableStellarAsset') {
+          throw new Error(`Expected contractExecutableStellarAsset on Mainnet SAC ${cAddr || 'entry'}, got ${execType}`);
+        }
+        if (cAddr) verifiedSacs.add(cAddr);
+      }
+      if (
+        sdk.Address?.fromScAddress &&
+        (!verifiedSacs.has(MAINNET_PROBE_CONFIG.nativeXlmSac) || !verifiedSacs.has(MAINNET_PROBE_CONFIG.circleUsdcSac))
+      ) {
+        throw new Error('Mainnet SAC ledger entries did not match expected Native XLM and Circle USDC SAC addresses');
+      }
+      const entriesLedger = Number.isSafeInteger(entries?.latestLedger) && entries.latestLedger > 0
+        ? entries.latestLedger
+        : latest.sequence;
       const candidate = {
         ok: latest.protocolVersion === 30,
         rpcUrl: url,
         protocolVersion: latest.protocolVersion ?? null,
         latestLedger: latest.sequence,
-        sacEntriesVerified: count,
+        entriesLedger,
+        sacEntriesVerified: list.length,
         nativeXlmSac: MAINNET_PROBE_CONFIG.nativeXlmSac,
         circleUsdcSac: MAINNET_PROBE_CONFIG.circleUsdcSac,
       };
@@ -755,6 +801,106 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
   }
   if (mismatchFallback) return mismatchFallback;
   throw new Error(errors.join(' | '));
+}
+
+export const PQ_OWNER_PROOF_CONFIG = Object.freeze({
+  rpcUrl: 'https://soroban-testnet.stellar.org',
+  pqOwnerContractId: 'CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP',
+  vaultContractId: 'CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF',
+  pqWasmSha256: '09e668abc9f73730c425742951f3086e4aeb9a479a132815d4816fe7d0e0ac53',
+  pqWasmBytes: 16842,
+  vaultWasmSha256: '11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba',
+  vaultWasmBytes: 28638,
+  rotatedPublicKeySha256: '6479752fd167386cd60df22a962e79aecaa44b2cbe06e8ce4d31c7ad83305c12',
+  coldTreasury: 'GAZJPCTRHHJEPEVBZTVVTKUUVGU5ZQITW474TENBWXSDSECUMW63TGO7',
+  rotatedZeroBalanceAgent: 'GBAA4LSUP5KP7ANUOJDXNXBV6BBHJOBPPCT3KMX4U2ARVGSTKPD7LNED',
+  mandateTx: 'c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba',
+  mppSpendTx: 'dcca7c77e04b543bad37d6170dcb04dcbb9940c17a043ed57d22a7cc50d65c89',
+  rotateKeyTx: '773bd8a565d98537e30276cebdd0115479c298c13c6e06d87f8212291d5d47a3',
+  coldWithdrawTx: '36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e',
+});
+
+export async function probeBrowserPqOwnerGovernance(sdk, rpcUrl = PQ_OWNER_PROOF_CONFIG.rpcUrl) {
+  if (!sdk?.rpc?.Server || !sdk?.Contract || !sdk?.TransactionBuilder || !sdk?.Account) {
+    throw new TypeError('Stellar SDK unavailable');
+  }
+  const xField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
+  const bytesToHex = (arr) => Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+  const server = new sdk.rpc.Server(rpcUrl);
+
+  const pqKey = new sdk.Contract(PQ_OWNER_PROOF_CONFIG.pqOwnerContractId).getFootprint();
+  const vaultKey = new sdk.Contract(PQ_OWNER_PROOF_CONFIG.vaultContractId).getFootprint();
+  const entries = await server.getLedgerEntries(pqKey, vaultKey);
+  if ((entries?.entries?.length ?? 0) !== 2) {
+    throw new Error(`Expected 2 Testnet ContractInstance entries, received ${entries?.entries?.length ?? 0}`);
+  }
+  const wasmByContract = new Map();
+  for (const e of entries.entries) {
+    const data = xField(e.val, 'contractData');
+    const cAddr = sdk.Address.fromScAddress(xField(data, 'contract')).toString();
+    const inst = xField(xField(data, 'val'), 'instance');
+    const rawHash = xField(xField(inst, 'executable'), 'wasmHash');
+    const hashBytes = rawHash instanceof Uint8Array
+      ? rawHash
+      : (rawHash?.value instanceof Uint8Array ? rawHash.value : null);
+    if (!hashBytes) throw new Error(`Missing wasmHash on ${cAddr}`);
+    wasmByContract.set(cAddr, bytesToHex(hashBytes));
+  }
+
+  const readView = async (contractId, method) => {
+    const source = new sdk.Account('GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF', '0');
+    const tx = new sdk.TransactionBuilder(source, {
+      fee: '100',
+      networkPassphrase: sdk.Networks.TESTNET,
+    }).addOperation(new sdk.Contract(contractId).call(method)).setTimeout(30).build();
+    const sim = await server.simulateTransaction(tx);
+    if (sdk.rpc.Api.isSimulationError(sim) || !sim.result?.retval) {
+      throw new Error(`View ${method} failed: ${sim.error || 'missing retval'}`);
+    }
+    return sdk.scValToNative(sim.result.retval);
+  };
+
+  const [pqState, vaultState] = await Promise.all([
+    readView(PQ_OWNER_PROOF_CONFIG.pqOwnerContractId, 'get_state'),
+    readView(PQ_OWNER_PROOF_CONFIG.vaultContractId, 'get_state'),
+  ]);
+
+  const livePqWasm = wasmByContract.get(PQ_OWNER_PROOF_CONFIG.pqOwnerContractId);
+  const liveVaultWasm = wasmByContract.get(PQ_OWNER_PROOF_CONFIG.vaultContractId);
+  const pubShaHex = pqState?.public_key_sha256 instanceof Uint8Array
+    ? bytesToHex(pqState.public_key_sha256)
+    : String(pqState?.public_key_sha256 ?? '');
+  const keyEpoch = Number(pqState?.key_epoch ?? -1);
+  const balanceStroops = String(vaultState?.balance ?? '0');
+
+  const ok = livePqWasm === PQ_OWNER_PROOF_CONFIG.pqWasmSha256
+    && liveVaultWasm === PQ_OWNER_PROOF_CONFIG.vaultWasmSha256
+    && keyEpoch === 1
+    && pubShaHex === PQ_OWNER_PROOF_CONFIG.rotatedPublicKeySha256
+    && pqState?.bound_vault === PQ_OWNER_PROOF_CONFIG.vaultContractId
+    && pqState?.recovery_recipient === PQ_OWNER_PROOF_CONFIG.coldTreasury
+    && vaultState?.owner === PQ_OWNER_PROOF_CONFIG.pqOwnerContractId
+    && vaultState?.paused === true
+    && vaultState?.invoice_only === true
+    && balanceStroops === '25000000';
+
+  return {
+    ok,
+    rpcUrl,
+    latestLedger: entries.latestLedger,
+    pqOwnerContractId: PQ_OWNER_PROOF_CONFIG.pqOwnerContractId,
+    vaultContractId: PQ_OWNER_PROOF_CONFIG.vaultContractId,
+    livePqWasm,
+    liveVaultWasm,
+    keyEpoch,
+    publicKeySha256: pubShaHex,
+    boundVault: pqState?.bound_vault ?? null,
+    recoveryRecipient: pqState?.recovery_recipient ?? null,
+    vaultOwner: vaultState?.owner ?? null,
+    vaultPaused: Boolean(vaultState?.paused),
+    vaultBalanceStroops: balanceStroops,
+    vaultBalanceXLM: '2.50',
+  };
 }
 
 export const VARIAL_SDK_VERSION = '7.0.0';

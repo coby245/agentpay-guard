@@ -10,13 +10,33 @@ export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 export const PROBLEM_BASE_URI = 'https://coby245.github.io/agentpay-guard/problems/';
 
 export const SOROBAN_CODE_BY_NAME = Object.freeze({
+  Paused: 3,
   MerchantNotAllowed: 5,
+  PerTxCapExceeded: 6,
+  DailyCapExceeded: 7,
+  InsufficientBalance: 8,
+  MerchantCapExceeded: 9,
+  InvoiceAlreadyUsed: 10,
+  InvoiceExpired: 11,
+  InvoiceMismatch: 12,
+  InvoiceNotFound: 14,
+  MandateNotFound: 15,
   MandateMismatch: 16,
+  MandateExpired: 17,
   MandateExceeded: 18,
+  MandateRevoked: 19,
+  InvoiceOnlyMode: 21,
+  InvoiceUnpaid: 22,
   InvoiceAlreadyRefunded: 23,
   AgentSignerNotSet: 24,
+  UnsupportedAuthContext: 25,
   InvoiceCancelled: 26,
+  UnauthorizedCancel: 27,
 });
+
+export const SOROBAN_NAME_BY_CODE = Object.freeze(
+  Object.fromEntries(Object.entries(SOROBAN_CODE_BY_NAME).map(([name, num]) => [num, name])),
+);
 
 export const PROBLEM_CATALOG = Object.freeze({
   InvalidQuoteAmount: {
@@ -44,30 +64,115 @@ export const PROBLEM_CATALOG = Object.freeze({
     title: 'Quoted amount exceeds buyer-approved price ceiling',
     status: 402,
   },
+  Paused: {
+    slug: 'vault-paused',
+    title: 'Soroban vault is paused by owner',
+    status: 403,
+  },
   MerchantNotAllowed: {
     slug: 'merchant-not-allowed',
     title: 'Payee is outside the Soroban vault merchant allowlist',
     status: 402,
+  },
+  PerTxCapExceeded: {
+    slug: 'per-tx-cap-exceeded',
+    title: 'Purchase exceeds Soroban vault per-transaction cap',
+    status: 402,
+  },
+  DailyCapExceeded: {
+    slug: 'daily-cap-exceeded',
+    title: 'Purchase exceeds Soroban vault daily UTC spend cap',
+    status: 402,
+  },
+  InsufficientBalance: {
+    slug: 'insufficient-vault-balance',
+    title: 'Soroban vault balance is insufficient for invoice amount',
+    status: 402,
+  },
+  MerchantCapExceeded: {
+    slug: 'merchant-cap-exceeded',
+    title: 'Purchase exceeds per-merchant daily Soroban sub-cap',
+    status: 402,
+  },
+  InvoiceAlreadyUsed: {
+    slug: 'invoice-already-used',
+    title: 'Invoice has already been settled on-chain',
+    status: 409,
+  },
+  InvoiceExpired: {
+    slug: 'invoice-expired',
+    title: 'Invoice ledger expiration window has elapsed',
+    status: 410,
+  },
+  InvoiceMismatch: {
+    slug: 'invoice-mismatch',
+    title: 'Transfer parameters do not match registered on-chain invoice',
+    status: 402,
+  },
+  InvoiceNotFound: {
+    slug: 'invoice-not-found',
+    title: 'Invoice is not registered on the Soroban vault',
+    status: 404,
+  },
+  MandateNotFound: {
+    slug: 'mandate-not-found',
+    title: 'Buyer mandate is not registered on the Soroban vault',
+    status: 404,
   },
   MandateMismatch: {
     slug: 'mandate-mismatch',
     title: 'Canonical v2 purchase commitment differs from buyer mandate',
     status: 402,
   },
+  MandateExpired: {
+    slug: 'mandate-expired',
+    title: 'Buyer mandate ledger expiration window has elapsed',
+    status: 410,
+  },
   MandateExceeded: {
     slug: 'mandate-exceeded',
     title: 'Purchase exceeds remaining Soroban mandate allowance',
     status: 402,
+  },
+  MandateRevoked: {
+    slug: 'mandate-revoked',
+    title: 'Buyer mandate was revoked by vault owner',
+    status: 403,
+  },
+  InvoiceOnlyMode: {
+    slug: 'invoice-only-mode',
+    title: 'Vault enforces invoice-only mandate mode; direct spend is disabled',
+    status: 403,
+  },
+  InvoiceUnpaid: {
+    slug: 'invoice-unpaid',
+    title: 'Invoice has not been settled on-chain',
+    status: 409,
   },
   InvoiceAlreadyRefunded: {
     slug: 'invoice-already-refunded',
     title: 'Invoice has already been refunded on-chain',
     status: 409,
   },
+  AgentSignerNotSet: {
+    slug: 'agent-signer-not-set',
+    title: 'Agent Ed25519 custom-account signer is not registered or was cleared',
+    status: 403,
+  },
+  UnsupportedAuthContext: {
+    slug: 'unsupported-auth-context',
+    title: 'Soroban authorization context violates vault single-transfer policy',
+    status: 403,
+  },
   InvoiceCancelled: {
     slug: 'invoice-cancelled',
     title: 'Invoice was cancelled before settlement',
     status: 409,
+  },
+  UnauthorizedCancel: {
+    slug: 'unauthorized-cancel',
+    title: 'Caller is not authorized to cancel this invoice',
+    status: 403,
   },
   PaymentOutcomeUncertain: {
     slug: 'payment-outcome-uncertain',
@@ -85,6 +190,25 @@ export const PROBLEM_CATALOG = Object.freeze({
     status: 402,
   },
 });
+
+export function classifySorobanContractError(input) {
+  const text = String(input?.message ?? input ?? '');
+  if (!text) return null;
+  const numMatch = text.match(/Error\(\s*Contract\s*,\s*#(\d+)\s*\)/i) ?? text.match(/(?:^|[\s(])#(\d+)\b/);
+  if (numMatch) {
+    const num = Number(numMatch[1]);
+    const name = SOROBAN_NAME_BY_CODE[num];
+    if (name) {
+      return { code: name, sorobanErrorCode: num, status: PROBLEM_CATALOG[name]?.status ?? 402 };
+    }
+  }
+  for (const [name, num] of Object.entries(SOROBAN_CODE_BY_NAME)) {
+    if (new RegExp(`\\b${name}\\b`, 'i').test(text)) {
+      return { code: name, sorobanErrorCode: num, status: PROBLEM_CATALOG[name]?.status ?? 402 };
+    }
+  }
+  return null;
+}
 
 function safeHttpStatus(candidate, fallback) {
   return Number.isInteger(candidate) && candidate >= 400 && candidate <= 599 ? candidate : fallback;
@@ -119,11 +243,11 @@ function inferCodeFromGuardedFetch(result) {
   }
   if (result?.receipt) return 'DeliveryVerificationFailed';
   const reason = String(result?.reason ?? '');
-  if (/InvoiceAlreadyRefunded|Error\(Contract,\s*#23\)|#23\b/i.test(reason)) return 'InvoiceAlreadyRefunded';
-  if (/InvoiceCancelled|Error\(Contract,\s*#26\)|#26\b/i.test(reason)) return 'InvoiceCancelled';
-  if (/MerchantNotAllowed|Error\(Contract,\s*#5\)|#5\b|outside.*allowlist/i.test(reason)) return 'MerchantNotAllowed';
-  if (/MandateExceeded|Error\(Contract,\s*#18\)|#18\b|mandate allowance/i.test(reason)) return 'MandateExceeded';
-  if (/MandateMismatch|Error\(Contract,\s*#16\)|#16\b|commitment|mandate binding failed/i.test(reason)) return 'MandateMismatch';
+  const sorobanMatch = classifySorobanContractError(reason);
+  if (sorobanMatch) return sorobanMatch.code;
+  if (/outside.*allowlist/i.test(reason)) return 'MerchantNotAllowed';
+  if (/mandate allowance/i.test(reason)) return 'MandateExceeded';
+  if (/commitment|mandate binding failed/i.test(reason)) return 'MandateMismatch';
   if (/asset differs/i.test(reason)) return 'QuoteAssetMismatch';
   if (/network differs/i.test(reason)) return 'QuoteNetworkMismatch';
   if (/payTo destination differs|payee differs/i.test(reason)) return 'QuotePayeeMismatch';
@@ -137,6 +261,8 @@ function inferCodeFromGuardedFetch(result) {
 /**
  * Format an order evaluation or guardedFetch rejection as RFC 9457 Problem Details.
  * Returns `null` when the order/result is allowed (`decision === 'allow'` or both layers pass).
+ * Note (RFC 9457 §3.1.2): HTTP endpoints serializing a Problem Details response MUST use the
+ * returned `problem.status` for both the HTTP response status code and the JSON `status` member.
  */
 export function toProblemDetails(input, options = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {

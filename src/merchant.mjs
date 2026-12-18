@@ -545,6 +545,7 @@ export async function inspectReceipt({
   lookup,
   productFile,
   refundDeps,
+  readOnly = false,
 } = {}) {
   const cleanHash = txHash ? String(txHash).trim().toLowerCase() : null;
   if (cleanHash && !/^[a-f0-9]{64}$/.test(cleanHash)) {
@@ -592,9 +593,9 @@ export async function inspectReceipt({
 
   const effectiveTxHash = cleanHash || invoice.redeemedTxHash || invoice.payment?.txHash || null;
 
-  // Case 1: payment not yet redeemed -> attempt redemption now using the receipt.
+  // Case 1: payment not yet redeemed -> attempt redemption now using the receipt (unless strictly read-only).
   // Even an order earlier marked `expired_unsubmitted` can recover if Horizon later indexes the tx.
-  if (!invoice.redeemedTxHash && effectiveTxHash && invoice.payment?.terminalFailure !== 'verification_failed') {
+  if (!readOnly && !invoice.redeemedTxHash && effectiveTxHash && invoice.payment?.terminalFailure !== 'verification_failed') {
     const r = await redeemInvoice(invoice.id, effectiveTxHash, payer, {
       merchant,
       contractId: invoice.payment?.vault?.contractId ?? contractId,
@@ -651,8 +652,8 @@ export async function inspectReceipt({
     };
   }
 
-  // Case 3: unavailable / refund flow -> refresh if still pending.
-  if (invoice.refund?.status === 'pending' && merchant) {
+  // Case 3: unavailable / refund flow -> refresh if still pending (unless strictly read-only).
+  if (!readOnly && invoice.refund?.status === 'pending' && merchant) {
     await processRefund(invoice.id, merchant, refundDeps);
   }
   const latest = getInvoice(invoice.id) || invoice;

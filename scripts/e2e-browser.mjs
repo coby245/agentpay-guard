@@ -9,6 +9,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { serveLive } from './serve-live.mjs';
 import { writeStandalone } from './standalone.mjs';
+import { createApp } from '../src/server.mjs';
+import * as StellarSdk from '@stellar/stellar-sdk';
 
 const require = createRequire(import.meta.url);
 const rpcOrigin = 'https://soroban-testnet.stellar.org/';
@@ -640,6 +642,39 @@ async function checkStandalone(browser, directory, features) {
   return { ...report, cockpitVerified, chaosScenarios, layouts };
 }
 
+async function checkPublicServer(browser, directory) {
+  const prevDataDir = process.env.APG_DATA_DIR;
+  process.env.APG_DATA_DIR = join(directory, 'public-store');
+  const ownerKp = StellarSdk.Keypair.random();
+  const agentKp = StellarSdk.Keypair.random();
+  const merchantKp = StellarSdk.Keypair.random();
+  const { server: pubServer } = await createApp({
+    wallets: { ownerPublic: ownerKp.publicKey(), agent: agentKp, merchant: merchantKp, port: 0 },
+    deployment: null,
+  });
+  try {
+    pubServer.listen(0, '127.0.0.1');
+    await once(pubServer, 'listening');
+    const pubUrl = 'http://127.0.0.1:' + pubServer.address().port + '/';
+    await checkStatic(pubUrl);
+    const statusRes = await fetch(new URL('/api/judge/status', pubUrl), { signal: AbortSignal.timeout(5_000) });
+    assert.equal(statusRes.status, 200, 'Expected /api/judge/status HTTP 200 on public server');
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.ok, true);
+    if (!browser?.driver) return { ok: true, mode: 'static' };
+    const report = await checkPage(browser, pubUrl, viewports[1], async (page) => {
+      assert.ok(await page.evaluate(() => Boolean(window.StellarSdk)), 'Public server failed to load StellarSdk');
+      await checkPreset(page);
+    });
+    return report;
+  } finally {
+    pubServer.closeAllConnections?.();
+    await new Promise((resolve) => pubServer.close(resolve));
+    if (prevDataDir === undefined) delete process.env.APG_DATA_DIR;
+    else process.env.APG_DATA_DIR = prevDataDir;
+  }
+}
+
 async function main() {
   const directory = await mkdtemp(join(tmpdir(), 'apg-browser-'));
   const server = serveLive(0);
@@ -660,11 +695,12 @@ async function main() {
     for (const viewport of viewports) results.push(await checkViewport(browser, url, viewport, features));
     const offline = await checkOffline(browser, url, features);
     const standalone = await checkStandalone(browser, directory, features);
+    const publicServer = await checkPublicServer(browser, directory);
     return {
-      ok: [...results, offline, standalone].every(({ ok }) => ok), mode: 'headless',
+      ok: [...results, offline, standalone, publicServer].every(({ ok }) => ok), mode: 'headless',
       rpcMode: 'mocked_jsonrpc_fixture',
       driver: browser.driver, engine: browser.engine, browserVersion: browser.version,
-      http, coreIds, viewports: results, offline, standalone,
+      http, coreIds, viewports: results, offline, standalone, publicServer,
     };
   } finally {
     try {

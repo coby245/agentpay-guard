@@ -28,6 +28,7 @@ const SCRIPT_MAP = Object.freeze({
   live: '../scripts/serve-live.mjs',
   pilot: '../scripts/pilot-session.mjs',
   'pilot:verify': '../scripts/verify-pilot-reports.mjs',
+  'pq:verify': '../scripts/verify-pq-owner-testnet.mjs',
   'mainnet:check': '../scripts/verify-mainnet-readiness.mjs',
   'mainnet:init': '../scripts/mainnet-micro-proof.mjs',
 });
@@ -46,6 +47,7 @@ function printHelp() {
     '  live                      Start local Smart-Account Vault Terminal on http://127.0.0.1:4021',
     '  pilot [--self-test]       Run interactive or self-test developer pilot session',
     '  pilot:verify <dir|file>   Validate collected pilot-session@1 JSON reports (defaults to docs/pilot-results)',
+    '  pq:verify                 Verify Protocol 30 CAP-0087 ML-DSA-65 Post-Quantum Owner offline & live on Testnet',
     '  mainnet:check [--offline] Verify Stellar Mainnet Protocol 30 RPC & XLM/USDC SAC footprints',
     '  mainnet:init              Create/inspect disposable .env.mainnet burner keys in current directory',
     '',
@@ -82,7 +84,11 @@ async function runCli(argv = process.argv.slice(2)) {
     return 1;
   }
   const scriptPath = fileURLToPath(new URL(relTarget, import.meta.url));
-  const childArgs = sub === 'mainnet:init' ? ['--init', ...rest] : rest;
+  const childArgs = sub === 'mainnet:init'
+    ? ['--init', ...rest]
+    : sub === 'pq:verify'
+      ? ['--verify', ...rest]
+      : rest;
 
   return await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [scriptPath, ...childArgs], { stdio: 'inherit' });

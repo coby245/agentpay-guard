@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: '>=24.8.0'
           cache: npm
           cache-dependency-path: |
             package-lock.json
@@ -21,12 +21,15 @@ jobs:
       - name: Install (x402)
         working-directory: x402
         run: npm ci
-      - name: Verify committed WASM SHA-256 matches the v6.4 pins
+      - name: Verify committed Vault & PQ-Owner WASM SHA-256 pins
         run: |
           node --input-type=module <<'NODE'
           import { createHash } from 'node:crypto';
           import { readFileSync } from 'node:fs';
           import { flagshipProofs } from './live/compare.mjs';
+          import { assertNodeFips204ContextSupport } from './sdk/pq-owner.mjs';
+
+          assertNodeFips204ContextSupport({ force: true });
 
           const expected = '11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba';
           const evidencePath = 'docs/evidence-v64-flagship.json';
@@ -45,12 +48,21 @@ jobs:
             const source = readFileSync(file, 'utf8');
             pins[file] = source.match(/const (?:EXPECTED_)?WASM_SHA256\s*=\s*['"]([a-f0-9]{64})['"]/)?.[1];
           }
+          const pqEvidence = JSON.parse(readFileSync('docs/evidence-v66-pq.json', 'utf8'));
+          const pqWasmSha = createHash('sha256')
+            .update(readFileSync('contracts/pq-owner-account.wasm')).digest('hex');
           const mismatches = Object.entries(pins).filter(([, hash]) => hash !== expected);
+          if (pqWasmSha !== pqEvidence?.wasm?.pqOwnerAccount?.sha256) {
+            mismatches.push(['contracts/pq-owner-account.wasm', pqWasmSha]);
+          }
+          if (pqEvidence?.wasm?.allowanceGuard?.sha256 !== expected) {
+            mismatches.push(['docs/evidence-v66-pq.json allowanceGuard', pqEvidence?.wasm?.allowanceGuard?.sha256]);
+          }
           if (mismatches.length) {
             console.error('WASM SHA-256 mismatch:', { expected, mismatches });
             process.exitCode = 1;
           } else {
-            console.log('WASM SHA-256 verified:', expected);
+            console.log('WASM SHA-256 verified:', { allowanceGuard: expected, pqOwnerAccount: pqWasmSha });
           }
           NODE
       - name: Run 12-scenario payment chaos simulator

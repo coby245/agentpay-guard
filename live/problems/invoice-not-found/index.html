@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InvoiceNotFound (invoice-not-found) | AgentPay Guard RFC 9457 Registry</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0e11;--panel:#161a1e;--surface:#1e2329;--ink:#eaecef;--muted:#848e9c;--line:#2b3139;--accent:#f0b90b;--mono:"JetBrains Mono",ui-monospace,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 var(--sans);padding:24px 16px}
+main{max-width:860px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:20px 24px}
+h1{font-size:18px;margin:0 0 6px}h2{font-size:14px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+code,pre{font-family:var(--mono);font-size:12.5px}code{background:var(--surface);border:1px solid var(--line);padding:1px 6px;border-radius:3px}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:12px;overflow-x:auto}
+a{color:var(--accent);text-decoration:none;font-weight:600}a:hover{text-decoration:underline}
+table{width:100%;border-collapse:collapse;margin-top:8px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);font-size:13px}
+th{color:var(--muted);font-weight:600}.pill{display:inline-block;padding:2px 8px;border-radius:3px;background:var(--surface);border:1px solid var(--line);font:600 12px var(--mono)}
+</style>
+</head>
+<body>
+<main>
+<h1><code>InvoiceNotFound</code> · Invoice is not registered on the Soroban vault</h1>
+<p><span class="pill">HTTP 404</span> <span class="pill">Soroban ContractError #14</span> <span class="pill">application/problem+json</span></p>
+<p><a href="../">← All RFC 9457 Problem Types</a> · <a href="../../">Smart-Account Vault Terminal</a></p>
+<h2>Type URI</h2>
+<p><code>https://coby245.github.io/agentpay-guard/problems/invoice-not-found</code></p>
+<h2>Agent &amp; Developer Remediation</h2>
+<p>Inspect `detail` and `enforcementLayer` before re-attempting the purchase.</p>
+<h2>Example Payload</h2>
+<pre>{
+  &quot;type&quot;: &quot;https://coby245.github.io/agentpay-guard/problems/invoice-not-found&quot;,
+  &quot;title&quot;: &quot;Invoice is not registered on the Soroban vault&quot;,
+  &quot;status&quot;: 404,
+  &quot;detail&quot;: &quot;Inspect `detail` and `enforcementLayer` before re-attempting the purchase.&quot;,
+  &quot;code&quot;: &quot;InvoiceNotFound&quot;,
+  &quot;sorobanErrorCode&quot;: 14,
+  &quot;signedStroops&quot;: &quot;0&quot;
+}</pre>
+</main>
+</body>
+</html>

@@ -16,13 +16,24 @@
 // gate inside `pay`. It exists so agent code has exactly one place
 // where budget + purpose are declared.
 
-import { computePurchaseCommitment } from './purchase-commitment.mjs';
+import {
+  canonicalizeQuery,
+  computePurchaseCommitment,
+  normalizePurchaseDescriptor,
+} from './purchase-commitment.mjs';
 import { deserializeMppChallenge, deserializeMppReceipt } from './mpp-wire.mjs';
+import {
+  PROBLEM_CATALOG,
+  SOROBAN_CODE_BY_NAME,
+  classifySorobanContractError,
+} from './problem-details.mjs';
 export {
   PROBLEM_BASE_URI,
   PROBLEM_CATALOG,
   PROBLEM_CONTENT_TYPE,
   SOROBAN_CODE_BY_NAME,
+  SOROBAN_NAME_BY_CODE,
+  classifySorobanContractError,
   toProblemDetails,
 } from './problem-details.mjs';
 export {
@@ -100,7 +111,10 @@ function parseQuote(res, body) {
     // 2. MPP (`draft-httpauth-payment` / `@stellar/mpp` `draft-stellar-charge-00`):
     //    `WWW-Authenticate: Payment id="...", realm="...", method="stellar", intent="charge", request="..."`
     try {
-      const challenge = deserializeMppChallenge(wwwAuth, { preferredMethod: 'stellar' });
+      const challenge = deserializeMppChallenge(wwwAuth, {
+        preferredMethod: 'stellar',
+        preferredIntent: 'charge',
+      });
       if (challenge.method !== 'stellar' || challenge.intent !== 'charge') return null;
       req = challenge.request;
       if (!validAtomicInt(req?.amount)) return null;
@@ -373,6 +387,7 @@ export async function guardedFetch(url, {
   purpose,
   pay,
   commitment,
+  enforceCommitmentUrl = false,
   expectedMerchant,
   expectedAsset,
   expectedNetwork,
@@ -384,7 +399,8 @@ export async function guardedFetch(url, {
   fetchImpl = globalThis.fetch,
   audit,
 } = {}) {
-  const commitmentHash = commitment ? computePurchaseCommitment(commitment) : null;
+  const normalizedCommitment = commitment ? normalizePurchaseDescriptor(commitment) : null;
+  const commitmentHash = normalizedCommitment ? computePurchaseCommitment(normalizedCommitment) : null;
   const maxAmountAtomic = parseAtomicPrice(maxAmount);
   if (!url || !purpose || typeof pay !== 'function') {
     throw new TypeError('guardedFetch(url, { maxAmount>0, purpose, pay }) required');
@@ -405,6 +421,30 @@ export async function guardedFetch(url, {
   const effectiveBodyTimeout = bodyTimeoutMs ?? timeoutMs;
   const effectivePayTimeout = payTimeoutMs ?? timeoutMs;
   const log = (e) => { try { audit?.(e); } catch {} };
+
+  if (enforceCommitmentUrl && normalizedCommitment) {
+    const actualOrigin = `${target.protocol}//${target.host}`.toLowerCase();
+    const actualQuery = canonicalizeQuery(target.search);
+    if (
+      actualOrigin !== normalizedCommitment.origin
+      || target.pathname !== normalizedCommitment.path
+      || actualQuery !== normalizedCommitment.query
+    ) {
+      log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'commitment-url-mismatch' });
+      return {
+        decision: 'reject',
+        code: 'MandateMismatch',
+        enforcementLayer: 'layer1_sdk_presign',
+        amount: null,
+        purpose,
+        commitmentHash,
+        receipt: null,
+        data: null,
+        status: 402,
+        reason: `Pre-sign MandateMismatch: request URL (${actualOrigin}${target.pathname}${actualQuery ? `?${actualQuery}` : ''}) differs from buyer commitment.`,
+      };
+    }
+  }
 
   let first;
   try {
@@ -591,21 +631,17 @@ export async function guardedFetch(url, {
     const partialReceipt = hasReceipt(err?.receipt) ? err.receipt : hasReceipt(err?.settle) ? err.settle : null;
     const paymentUncertain = isTimeout || Boolean(partialReceipt) || err?.paymentUncertain === true;
     const errMsg = String(err?.message || err);
+    const sorobanMatch = classifySorobanContractError(errMsg);
     const errCode = paymentUncertain
       ? 'PaymentOutcomeUncertain'
-      : typeof err?.code === 'string' && /^[A-Z][A-Za-z]+$/.test(err.code)
+      : typeof err?.code === 'string' && Object.hasOwn(PROBLEM_CATALOG, err.code)
         ? err.code
-        : /Error\(Contract,\s*#5\)|MerchantNotAllowed|#5\b/i.test(errMsg)
-          ? 'MerchantNotAllowed'
-          : /Error\(Contract,\s*#16\)|MandateMismatch|#16\b/i.test(errMsg)
-            ? 'MandateMismatch'
-            : /Error\(Contract,\s*#18\)|MandateExceeded|#18\b/i.test(errMsg)
-              ? 'MandateExceeded'
-              : /Error\(Contract,\s*#23\)|InvoiceAlreadyRefunded|#23\b/i.test(errMsg)
-                ? 'InvoiceAlreadyRefunded'
-                : /Error\(Contract,\s*#26\)|InvoiceCancelled|#26\b/i.test(errMsg)
-                  ? 'InvoiceCancelled'
-                  : 'PaymentRejected';
+        : sorobanMatch
+          ? sorobanMatch.code
+          : 'PaymentRejected';
+    const sorobanErrorCode = Number.isInteger(err?.sorobanErrorCode)
+      ? err.sorobanErrorCode
+      : (sorobanMatch?.sorobanErrorCode ?? SOROBAN_CODE_BY_NAME[errCode] ?? null);
     const reason = isTimeout ? `payment callback timed out (${err.message})` : `payment blocked: ${errMsg}`;
     log({
       type: 'guarded-fetch',
@@ -619,9 +655,10 @@ export async function guardedFetch(url, {
     return {
       decision: 'reject',
       code: errCode,
+      ...(sorobanErrorCode !== null ? { sorobanErrorCode } : {}),
       enforcementLayer: paymentUncertain
         ? 'settlement_confirmation'
-        : ['MerchantNotAllowed', 'MandateMismatch', 'MandateExceeded', 'InvoiceAlreadyRefunded', 'InvoiceCancelled'].includes(errCode)
+        : Object.hasOwn(SOROBAN_CODE_BY_NAME, errCode)
           ? 'layer2_soroban_check_auth'
           : 'layer1_sdk_presign',
       amount: quote.amount,

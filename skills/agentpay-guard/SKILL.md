@@ -9,7 +9,7 @@ Use this skill whenever an autonomous AI agent or application needs to purchase 
 
 ## Core Security Invariants
 
-1. **Zero-Balance Agent Key (`0 XLM / 0 USDC`):** All spending capital stays inside a Soroban Protocol 30 Smart-Account Vault (`CustomAccountInterface::__check_auth`). The agent holds only a revocable Ed25519 signing seed (`set_agent_signer`) with zero token balance.
+1. **Zero-Balance Agent Key (`0 XLM / 0 USDC`) & Optional Post-Quantum Cold Owner (`CAP-0071-02` + `CAP-0087 ML-DSA-65`):** All spending capital stays inside a Soroban Protocol 30 Smart-Account Vault (`CustomAccountInterface::__check_auth`). The agent holds only a revocable Ed25519 signing seed (`set_agent_signer`) with zero token balance, while the Vault `owner: Address` can be either a classic `G...` wallet (Varial v7.0) or a `PqOwnerAccount` (`contracts/pq-owner-account`, NIST FIPS 204 `ML-DSA-65` verified via `env.crypto().ml_dsa_65_verify` on **Node.js >= 24.8.0** / OpenSSL 3.5+, recorded Testnet proof: `docs/evidence-v66-pq.json`, verifiable via `node ./bin/agentpay-guard.mjs pq:verify`).
 2. **Canonical v2 Purchase Commitment (`MandateMismatch #16`):** Spending caps alone do not stop prompt-injected parameter tampering at the same price. Always bind `version=2` (`network`, `asset`, `merchant`, `method`, `origin`, `path`, sorted canonical `query`, `sku`, `bodyHash`, `amountBoundStroops`, `expiryLedger`) on-chain via `register_mandate`.
 3. **Dual-Protocol HTTP 402 Coverage (`x402 v2` + `MPP`):**
    - **`x402 v2`:** Parses `PAYMENT-REQUIRED` headers (`amount` in atomic stroops) and settles sponsored SEP-41 / SAC transfers via `PAYMENT-SIGNATURE` (recorded Circle USDC Testnet proof: `docs/evidence-v64-flagship.json`).
@@ -103,7 +103,8 @@ if (result.decision === 'reject') {
 
 ## Verification CLI Commands (from repository root)
 
-- `node ./bin/agentpay-guard.mjs judge --json` — Run all 31 live Stellar Testnet + Chaos checks.
+- `node ./bin/agentpay-guard.mjs judge --json` — Run all 31 Cockpit checks (19 live Stellar Testnet + 12 Chaos), 17 on-chain evidence checks, and Post-Quantum Owner verification (requires Node.js >= 24.8.0).
+- `node ./bin/agentpay-guard.mjs pq:verify` — Verify the 4 recorded FIPS 204 ML-DSA-65 vectors, 14 live Testnet transactions, and 5 live RPC Red-Team rejection drills.
 - `node ./bin/agentpay-guard.mjs check "?" "premium-market-signal-pro"` — Test pre-invoice SKU tamper detection (`EXIT 1`).
 - `node ./bin/agentpay-guard.mjs problem prompt-injected-query` — Inspect RFC 9457 output for `?tier=pro` (`MandateMismatch #16`).
 - `node ./bin/agentpay-guard.mjs pilot --self-test --offline` — Emit a verifiable `agentpay-guard/pilot-session@1` JSON report.

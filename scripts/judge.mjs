@@ -13,6 +13,7 @@ import { computePurchaseCommitment, verifyPurchaseCommitment } from '../sdk/purc
 import { computeX402SigningDigest, decodeX402AuthProofScVal } from '../x402/vault-signer.mjs';
 import { buildPilotReport, runTechnicalChecks } from './pilot-session.mjs';
 import { validateEvidenceStructure, verifyOnChain } from './verify-onchain-evidence.mjs';
+import { verifyPqEvidenceLiveOnChain, verifyPqEvidenceOffline } from './verify-pq-owner-testnet.mjs';
 
 const VERSION = '6.6.0';
 const WASM_BYTES = 28_638;
@@ -24,8 +25,9 @@ const WEB_URL = 'http://127.0.0.1:4021';
 const PILOT_DISCLOSURE = '0 external human developers have participated in the pilot';
 const USAGE = `Usage: node scripts/judge.mjs [--offline] [--json]
 
-Default: verify 31 checks, including 19 live Testnet checks, plus 17 on-chain evidence checks.
---offline  Verify local commitments, the recorded x402 signature, the pilot fixture and 12 Chaos scenarios.
+Default: verify 31 Cockpit checks (19 live Testnet + 12 offline Chaos), 17 on-chain evidence checks,
+         plus CAP-0087 ML-DSA-65 Post-Quantum Owner offline (4 FIPS 204 vectors) & live Testnet checks (14 txs + 5 RPC drills).
+--offline  Verify local commitments, recorded x402 Ed25519 + PQ ML-DSA-65 signatures, pilot fixture and 12 Chaos scenarios.
 --json     Write a single JSON scorecard. With npm, use npm run --silent judge -- --json.
 Web Judge Cockpit: ${WEB_COMMAND}, then open ${WEB_URL}
 `;
@@ -170,20 +172,27 @@ async function runStage(total, run) {
 }
 
 async function runJudge(offline) {
-  const [evidence, wasm] = await Promise.all([
-    readJson('../docs/evidence-v64-flagship.json'), readFile(new URL('../contracts/allowance-guard.wasm', import.meta.url)),
+  const [evidence, wasm, pqEvidence, pqWasm] = await Promise.all([
+    readJson('../docs/evidence-v64-flagship.json'),
+    readFile(new URL('../contracts/allowance-guard.wasm', import.meta.url)),
+    readJson('../docs/evidence-v66-pq.json'),
+    readFile(new URL('../contracts/pq-owner-account.wasm', import.meta.url)),
   ]);
-  const [commitments, signature, pilotFixture, chaos] = await Promise.all([
+  const [commitments, signature, pilotFixture, pqOwnerFips204, chaos] = await Promise.all([
     check(() => verifyCommitments(evidence, wasm)),
     check(() => verifyRecordedSignature(evidence)),
     check(() => verifyPilotFixture(evidence)),
+    check(() => verifyPqEvidenceOffline(pqEvidence, {
+      expectedVaultWasmSha: WASM_SHA256,
+      expectedPqWasmSha: sha256(pqWasm),
+    })),
     runStage(12, async () => {
       const result = await runChaosSuite();
       assert.equal(result.totalCount, 12);
       return stage(result.scenarios.filter(({ pass }) => pass === true).length, 12, result);
     }),
   ]);
-  const local = { commitments, signature, pilotFixture };
+  const local = { commitments, signature, pilotFixture, pqOwnerFips204 };
   const localOk = Object.values(local).every(({ ok }) => ok === true);
 
   const reason = offline ? 'Requires Stellar Testnet network access.' : 'Local WASM or evidence validation failed.';
@@ -192,8 +201,9 @@ async function runJudge(offline) {
     drills: skipped(10, reason), chaos,
   };
   let onChainEvidence = skipped(EVIDENCE_CHECKS, reason);
+  let postQuantumOwner = skipped(1, reason);
   let ledger = null;
-  if (!offline && commitments.ok) {
+  if (!offline && commitments.ok && pqOwnerFips204.ok) {
     stages.comparison = await runStage(3, liveComparison);
     stages.capabilities = await runStage(5, liveCapabilities);
     stages.drills = await runStage(10, liveDrills);
@@ -201,6 +211,14 @@ async function runJudge(offline) {
       const checks = await verifyOnChain(evidence, wasm);
       assert.equal(checks.length, EVIDENCE_CHECKS);
       return stage(checks.filter(({ ok, skipped }) => ok === true && !skipped).length, EVIDENCE_CHECKS, checks);
+    });
+    postQuantumOwner = await runStage(1, async () => {
+      const livePq = await verifyPqEvidenceLiveOnChain(pqEvidence, {
+        expectedVaultWasmSha: WASM_SHA256,
+        expectedPqWasmSha: sha256(pqWasm),
+        expectedPqWasmBytes: pqWasm.length,
+      });
+      return stage(livePq.liveVerified ? 1 : 0, 1, livePq);
     });
     const vaultChecks = Array.isArray(onChainEvidence.details)
       ? onChainEvidence.details.filter(({ name }) => name === 'get_state' || name === 'vault executable')
@@ -216,15 +234,15 @@ async function runJudge(offline) {
   const skippedChecks = Object.values(stages).reduce((total, group) =>
     total + (group.status === 'skipped' ? group.total : 0), 0);
   const mode = offline ? 'offline' : 'online';
+  const ok = localOk && (offline ? stages.chaos.status === 'pass'
+    : passedChecks === totalChecks && onChainEvidence.status === 'pass' && postQuantumOwner.status === 'pass');
   const headline = offline
     ? `${passedChecks} / 12 Offline Chaos Checks Held · 19 Live Testnet Checks Skipped`
-    : `${passedChecks} / ${totalChecks} Verified${ledger ? ` · Ledger #${ledger}` : ''}`;
-  const ok = localOk && (offline ? stages.chaos.status === 'pass'
-    : passedChecks === totalChecks && onChainEvidence.status === 'pass');
+    : `${passedChecks} / ${totalChecks} Cockpit Checks · ${onChainEvidence.passed} / ${EVIDENCE_CHECKS} Evidence · ${postQuantumOwner.passed} / 1 PQ Owner ${ok ? 'Verified' : 'FAIL'}${ledger ? ` · Ledger #${ledger}` : ''}`;
   return {
     version: VERSION, ok, mode, totalChecks, passedChecks, skippedChecks, ledger,
     timestampIso: new Date().toISOString(), headline, stages, local, onChainEvidence,
-    pilotDisclosure: PILOT_DISCLOSURE, web: { command: WEB_COMMAND, url: WEB_URL },
+    postQuantumOwner, pilotDisclosure: PILOT_DISCLOSURE, web: { command: WEB_COMMAND, url: WEB_URL },
   };
 }
 
@@ -251,6 +269,11 @@ function printHuman(report) {
   if (audit.status === 'fail') {
     const failed = Array.isArray(audit.details) ? audit.details.filter(({ ok, skipped }) => !ok || skipped) : audit.details;
     console.log(`    ${serialize(failed)}`);
+  }
+  const pq = report.postQuantumOwner;
+  if (pq) {
+    console.log(`  Post-Quantum Owner (CAP-87 ML-DSA-65) · ${pq.status === 'skipped' ? 'SKIPPED' : `${pq.passed} / ${pq.total}`}`);
+    if (pq.status === 'fail') console.log(`    ${serialize(pq.details)}`);
   }
   console.log(`\n${report.ok ? 'PASS' : 'FAIL'} · ${PILOT_DISCLOSURE}`);
   console.log(`Web Judge Cockpit · ${WEB_COMMAND} → ${WEB_URL}`);

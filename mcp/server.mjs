@@ -101,6 +101,27 @@ function requestPublicWebhook(endpoint, { method, headers, body, signal }) {
   });
 }
 
+const SUPPORTED_MCP_PROTOCOL_VERSIONS = Object.freeze([
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+]);
+
+class UnknownToolError extends Error {
+  constructor(toolName) {
+    super(`unknown tool: ${toolName}`);
+    this.code = -32602;
+  }
+}
+
+class InvalidToolParamsError extends TypeError {
+  constructor(message) {
+    super(message);
+    this.code = -32602;
+  }
+}
+
 export const TOOLS = [
   {
     name: 'guarded_fetch',
@@ -118,8 +139,11 @@ export const TOOLS = [
         mandateId: { type: 'string', description: 'hex buyer-mandate id registered on the vault (required)' },
         commitment: { type: 'object', description: 'canonical purchase commitment descriptor (see docs/purchase-commitment.md); its hash must equal the mandate purpose_hash' },
         contractId: { type: 'string', description: 'vault contract id; defaults to deployment.json' },
+        timeoutMs: { type: 'number', description: 'optional per-request timeout in milliseconds' },
+        quotedAmount: DECIMAL_AMOUNT,
       },
       required: ['url', 'maxAmount', 'purpose', 'mandateId', 'commitment'],
+      additionalProperties: false,
     },
   },
   {
@@ -136,12 +160,13 @@ export const TOOLS = [
         quotedAmount: DECIMAL_AMOUNT,
       },
       required: ['url', 'maxAmount', 'mandateId', 'commitment'],
+      additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
   },
   {
     name: 'verify_receipt',
-    description: 'Reconcile an existing receipt without a new payment. A local lookup may recover delivery or advance an existing refund.',
+    description: 'Read-only inspection of an existing local receipt and on-chain refund/cancel flags (`x-apg-readonly: 1`) without making a payment or mutating delivery/refund state.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -151,6 +176,7 @@ export const TOOLS = [
         contractId: { type: 'string', description: 'Vault contract id for a 64-hex invoice id; defaults to deployment.json' },
       },
       anyOf: [{ required: ['invoiceId'] }, { required: ['txHash'] }],
+      additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
   },
@@ -160,10 +186,12 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        mandateId: { type: 'string', description: 'hex mandate id; defaults to deployment.json demoMandate' },
+        mandateId: { type: 'string', pattern: '^[0-9a-fA-F]{64}$', description: '64-hex mandate id; defaults to deployment.json demoMandate' },
         contractId: { type: 'string', description: 'vault contract id; defaults to deployment.json' },
       },
+      additionalProperties: false,
     },
+    annotations: { readOnlyHint: true },
   },
   {
     name: 'catalog_list',
@@ -172,6 +200,24 @@ export const TOOLS = [
     annotations: { readOnlyHint: true },
   },
 ];
+
+const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
+
+function assertStrictToolInput(name, args) {
+  const tool = TOOL_BY_NAME.get(name);
+  if (!tool) throw new UnknownToolError(name);
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    throw new InvalidToolParamsError(`Tool "${name}" arguments must be a JSON object`);
+  }
+  const allowedProps = tool.inputSchema?.properties ?? {};
+  if (tool.inputSchema?.additionalProperties === false) {
+    for (const key of Object.keys(args)) {
+      if (!Object.hasOwn(allowedProps, key)) {
+        throw new InvalidToolParamsError(`Unexpected property "${key}" for tool "${name}"`);
+      }
+    }
+  }
+}
 
 /**
  * Verify a guarded_fetch request against the on-chain buyer mandate.
@@ -279,7 +325,7 @@ async function readLocalReceipt(fetchResponse, endpoint, ids) {
   const signal = AbortSignal.timeout(5_000);
   const res = await fetchResponse(endpoint, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'x-apg-readonly': '1' },
     body: JSON.stringify(ids),
     redirect: 'error',
     signal,
@@ -339,6 +385,7 @@ export function createCallTool({
 } = {}) {
   const fetchResponse = fetchImpl ?? globalThis.fetch;
   return async function callTool(name, args = {}) {
+    assertStrictToolInput(name, args);
     if (name === 'catalog_list') {
       return {
         services: listCatalogServices(),
@@ -663,10 +710,17 @@ export function createCallTool({
       return attachProblem({ ...r, commitmentHash, mandateId: args.mandateId });
     }
     if (name === 'mandate_status') {
+      if (args.mandateId !== undefined && (typeof args.mandateId !== 'string' || !HEX_ID.test(args.mandateId))) {
+        throw new TypeError('mandateId must be a 64-hex buyer mandate id');
+      }
       const deployment = loadDeploymentImpl();
       const contractId = args.contractId || deployment?.contractId;
-      const mandateId = args.mandateId || deployment?.demoMandate?.mandateId;
-      if (!contractId || !mandateId) throw new Error('no contractId/mandateId (deployment.json missing?)');
+      const rawMandateId = args.mandateId || deployment?.demoMandate?.mandateId;
+      if (!contractId || !rawMandateId) throw new Error('no contractId/mandateId (deployment.json missing?)');
+      if (typeof rawMandateId !== 'string' || !HEX_ID.test(rawMandateId)) {
+        throw new TypeError('mandateId must be a 64-hex buyer mandate id');
+      }
+      const mandateId = rawMandateId.toLowerCase();
       const source = deployment?.agent;
       if (!source) throw new Error('deployment.json has no agent address for simulation source');
       const [mandate, vault] = await Promise.all([
@@ -675,55 +729,125 @@ export function createCallTool({
       ]);
       return { contractId, mandate, vault };
     }
-    throw new Error(`unknown tool: ${name}`);
+    throw new UnknownToolError(name);
   };
 }
 
 const callTool = createCallTool();
 
+export function negotiateMcpProtocolVersion(requested) {
+  if (requested === undefined) return '2024-11-05';
+  if (typeof requested !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(requested)) {
+    throw new InvalidToolParamsError('initialize params.protocolVersion must be a YYYY-MM-DD date string');
+  }
+  if (SUPPORTED_MCP_PROTOCOL_VERSIONS.includes(requested)) {
+    return requested;
+  }
+  return SUPPORTED_MCP_PROTOCOL_VERSIONS[0];
+}
+
+function isValidJsonRpcId(id) {
+  return id === null || typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
+}
+
 function main() {
-  const rl = readline.createInterface({ input: process.stdin });
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   const send = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
-  rl.on('line', async (line) => {
-    if (!line.trim()) return;
-    let msg;
-    try { msg = JSON.parse(line); } catch { return; }
-    const { id, method, params } = msg;
-    try {
-      if (method === 'initialize') {
-        send({
-          jsonrpc: '2.0', id,
-          result: {
-            protocolVersion: params?.protocolVersion || '2024-11-05',
-            capabilities: { tools: {} },
-            serverInfo: SERVER_INFO,
-          },
-        });
-      } else if (method === 'notifications/initialized' || method?.startsWith('notifications/')) {
-        // no response
-      } else if (method === 'tools/list') {
-        send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
-      } else if (method === 'tools/call') {
-        try {
-          const result = await callTool(params?.name, params?.arguments || {});
+  let queue = Promise.resolve();
+  rl.on('line', (line) => {
+    queue = queue.then(async () => {
+      if (!line.trim()) return;
+      let msg;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } });
+        return;
+      }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string' || !msg.method) {
+        const errId = msg && typeof msg === 'object' && !Array.isArray(msg) && isValidJsonRpcId(msg.id) ? msg.id : null;
+        send({ jsonrpc: '2.0', id: errId, error: { code: -32600, message: 'Invalid Request' } });
+        return;
+      }
+      const hasId = Object.hasOwn(msg, 'id');
+      if (hasId && !isValidJsonRpcId(msg.id)) {
+        send({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request id' } });
+        return;
+      }
+      const { id, method, params } = msg;
+      if (params !== undefined && (params === null || typeof params !== 'object' || Array.isArray(params))) {
+        if (hasId) send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: expected object' } });
+        return;
+      }
+      try {
+        if (method === 'initialize') {
+          const negotiated = negotiateMcpProtocolVersion(params?.protocolVersion);
+          if (hasId) {
+            send({
+              jsonrpc: '2.0',
+              id,
+              result: {
+                protocolVersion: negotiated,
+                capabilities: { tools: {} },
+                serverInfo: SERVER_INFO,
+              },
+            });
+          }
+        } else if (method === 'notifications/initialized' || method.startsWith('notifications/')) {
+          // Notification: no response
+        } else if (method === 'tools/list') {
+          if (hasId) send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });
+        } else if (method === 'tools/call') {
+          if (typeof params?.name !== 'string' || !params.name) {
+            if (hasId) send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: tools/call requires string name' } });
+            return;
+          }
+          const rawArgs = params.arguments === undefined ? {} : params.arguments;
+          try {
+            assertStrictToolInput(params.name, rawArgs);
+          } catch (schemaErr) {
+            if (hasId) {
+              send({
+                jsonrpc: '2.0',
+                id,
+                error: { code: schemaErr.code || -32602, message: String(schemaErr?.message || schemaErr) },
+              });
+            }
+            return;
+          }
+          try {
+            const result = await callTool(params.name, rawArgs);
+            if (hasId) {
+              send({
+                jsonrpc: '2.0',
+                id,
+                result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], isError: false },
+              });
+            }
+          } catch (e) {
+            if (hasId) {
+              send({
+                jsonrpc: '2.0',
+                id,
+                result: { content: [{ type: 'text', text: String(e?.message || e) }], isError: true },
+              });
+            }
+          }
+        } else if (method === 'ping') {
+          if (hasId) send({ jsonrpc: '2.0', id, result: {} });
+        } else if (hasId) {
+          send({ jsonrpc: '2.0', id, error: { code: -32601, message: `method not found: ${method}` } });
+        }
+      } catch (e) {
+        if (hasId) {
           send({
-            jsonrpc: '2.0', id,
-            result: { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], isError: false },
-          });
-        } catch (e) {
-          send({
-            jsonrpc: '2.0', id,
-            result: { content: [{ type: 'text', text: String(e?.message || e) }], isError: true },
+            jsonrpc: '2.0',
+            id,
+            error: { code: e?.code || -32603, message: String(e?.message || e) },
           });
         }
-      } else if (method === 'ping') {
-        send({ jsonrpc: '2.0', id, result: {} });
-      } else if (id != null) {
-        send({ jsonrpc: '2.0', id, error: { code: -32601, message: `method not found: ${method}` } });
       }
-    } catch (e) {
-      if (id != null) send({ jsonrpc: '2.0', id, error: { code: -32603, message: String(e?.message || e) } });
-    }
+    });
   });
 }
 

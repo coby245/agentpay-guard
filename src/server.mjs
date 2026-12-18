@@ -33,6 +33,24 @@ import { assertFinalQuote } from '../sdk/guarded-fetch.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX = path.join(__dirname, '..', 'public', 'index.html');
+const LIVE_DIR = path.join(__dirname, '..', 'live');
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const COCKPIT_STATIC_ASSETS = new Map([
+  ['/index.html', ['index.html', 'text/html; charset=utf-8']],
+  ['/compare.mjs', ['compare.mjs', 'text/javascript; charset=utf-8']],
+  ['/chaos.mjs', ['chaos.mjs', 'text/javascript; charset=utf-8']],
+  ['/judge-cockpit.mjs', ['judge-cockpit.mjs', 'text/javascript; charset=utf-8']],
+  ['/stellar-sdk.min.js', ['stellar-sdk.min.js', 'text/javascript; charset=utf-8']],
+  ['/stellar-sdk.min.js.LICENSE.txt', ['stellar-sdk.min.js.LICENSE.txt', 'text/plain; charset=utf-8']],
+]);
+const JUDGE_STATUS_PAYLOAD = Object.freeze({
+  ok: true,
+  version: '6.6.0',
+  mode: 'local-public-server',
+  mcpTools: ['catalog_list', 'mandate_status', 'check_purchase', 'guarded_fetch', 'verify_receipt'],
+  flagshipVault: 'CAFAXY4KCV6KXLEMDQ2B7AY62SY4ZGW7ANBHS3NA42HFDYUXL4RI5ZC4',
+  usdcVault: 'CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5',
+});
 
 function send(res, status, body, type = 'application/json') {
   const payload = type === 'application/json' ? JSON.stringify(body, null, 2) : body;
@@ -126,12 +144,56 @@ export async function createApp({ wallets, deployment = loadDeployment() } = {})
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
-      if (req.method === 'GET' && url.pathname === '/') {
+      if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html')) {
         // The dashboard embeds the write-API token: serve it (and the
         // token) only to requests that truly arrived over loopback.
         if (!isLocalRequest(req)) return send(res, 403, { error: 'local requests only' });
         const html = fs.readFileSync(INDEX, 'utf8').replaceAll('__APG_TOKEN__', API_TOKEN);
-        return send(res, 200, html, 'text/html; charset=utf-8');
+        return send(res, 200, req.method === 'HEAD' ? '' : html, 'text/html; charset=utf-8');
+      }
+      if ((req.method === 'GET' || req.method === 'HEAD') && COCKPIT_STATIC_ASSETS.has(url.pathname)) {
+        if (!isLocalRequest(req)) return send(res, 403, { error: 'local requests only' });
+        const [assetFile, contentType] = COCKPIT_STATIC_ASSETS.get(url.pathname);
+        const pubPath = path.join(PUBLIC_DIR, assetFile);
+        const livePath = path.join(LIVE_DIR, assetFile);
+        const resolved = fs.existsSync(pubPath) ? pubPath : livePath;
+        if (fs.existsSync(resolved)) {
+          const buf = fs.readFileSync(resolved);
+          res.writeHead(200, {
+            'Content-Type': contentType,
+            'Content-Length': buf.length,
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+          });
+          return res.end(req.method === 'HEAD' ? undefined : buf);
+        }
+      }
+      if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/problems' || url.pathname === '/problems/')) {
+        const probIdx = fs.existsSync(path.join(PUBLIC_DIR, 'problems', 'index.html'))
+          ? path.join(PUBLIC_DIR, 'problems', 'index.html')
+          : path.join(LIVE_DIR, 'problems', 'index.html');
+        if (fs.existsSync(probIdx)) {
+          const buf = fs.readFileSync(probIdx);
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+          return res.end(req.method === 'HEAD' ? undefined : buf);
+        }
+      }
+      const probMatch = (req.method === 'GET' || req.method === 'HEAD')
+        ? /^\/problems\/([a-z0-9-]+)(?:\/|\.html)?$/.exec(url.pathname)
+        : null;
+      if (probMatch) {
+        const slugFile = fs.existsSync(path.join(PUBLIC_DIR, 'problems', probMatch[1], 'index.html'))
+          ? path.join(PUBLIC_DIR, 'problems', probMatch[1], 'index.html')
+          : path.join(LIVE_DIR, 'problems', probMatch[1], 'index.html');
+        if (fs.existsSync(slugFile)) {
+          const buf = fs.readFileSync(slugFile);
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+          return res.end(req.method === 'HEAD' ? undefined : buf);
+        }
+      }
+      if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname === '/api/judge/status') {
+        if (!isLocalRequest(req)) return send(res, 403, { error: 'local requests only' });
+        return send(res, 200, JUDGE_STATUS_PAYLOAD);
       }
       // Read APIs expose addresses/audit/pending approvals: local only.
       // (GET /api/merchant/data stays reachable for the pay-per-call flow,
@@ -140,16 +202,42 @@ export async function createApp({ wallets, deployment = loadDeployment() } = {})
           && url.pathname !== '/api/merchant/data' && !isLocalRequest(req)) {
         return send(res, 403, { error: 'local requests only' });
       }
-      // All write endpoints: local-only + token + JSON (CSRF guard).
+      // All write endpoints (except stateless read-only `/api/judge/preview` and `x-apg-readonly: 1` receipt probes):
+      // local-only + token + JSON (CSRF guard).
+      const isReadOnlyReceiptProbe = url.pathname === '/api/merchant/receipt' && req.headers['x-apg-readonly'] === '1';
+      const isJudgePreview = url.pathname === '/api/judge/preview';
       if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
         if (!isLocalRequest(req)) return send(res, 403, { error: 'local requests only' });
-        if (req.headers['x-apg-token'] !== API_TOKEN) {
+        if (!isJudgePreview && !isReadOnlyReceiptProbe && req.headers['x-apg-token'] !== API_TOKEN) {
           return send(res, 401, { error: 'missing or invalid x-apg-token (open the dashboard at / first)' });
         }
         const mediaType = String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
         if (mediaType !== 'application/json') {
           return send(res, 415, { error: 'Content-Type must be application/json' });
         }
+      }
+      if (req.method === 'POST' && isJudgePreview) {
+        const payload = await readBody(req);
+        const cockpit = await import(pathToFileURL(path.join(LIVE_DIR, 'judge-cockpit.mjs')).href);
+        if (payload.action === 'mcp-walkthrough') {
+          const scenarioId = payload.scenarioId || 'happy-path';
+          const steps = cockpit.runMcpWalkthrough(scenarioId);
+          const commitment = steps.find(({ tool }) => tool === 'check_purchase')?.request?.params?.arguments?.commitment;
+          const commitmentHash = computePurchaseCommitment(commitment);
+          return send(res, 200, { ok: true, action: payload.action, scenarioId, steps, commitmentHash, verifiedByNodeBackend: true });
+        }
+        if (payload.action === 'evaluate-order') {
+          const evaluation = await cockpit.evaluateCandidateOrder(payload.order || {});
+          return send(res, 200, {
+            ok: true,
+            action: payload.action,
+            evaluation,
+            problemDetails: cockpit.formatOrderProblemDetails(evaluation),
+            nodeHash: evaluation.hash,
+            verifiedByNodeBackend: true,
+          });
+        }
+        return send(res, 400, { ok: false, error: 'Invalid preview action' });
       }
 
       if (req.method === 'GET' && url.pathname === '/api/state') {
@@ -627,14 +715,16 @@ export async function createApp({ wallets, deployment = loadDeployment() } = {})
       }
       if (req.method === 'POST' && url.pathname === '/api/merchant/receipt') {
         const body = await readBody(req);
+        const readOnly = req.headers['x-apg-readonly'] === '1' || body.readOnly === true;
         const r = await inspectReceipt({
           invoiceId: body.invoiceId || null,
           txHash: body.txHash || null,
           payer: agent.publicKey(),
           merchant,
           contractId,
+          readOnly,
         });
-        if (r.status === 200 && r.body?.data && r.body?.invoiceId) {
+        if (!readOnly && r.status === 200 && r.body?.data && r.body?.invoiceId) {
           const deliveredId = r.body.invoiceId;
           res.once('finish', () => {
             if (!res.destroyed && res.writableEnded) markDeliveryTransmitted(deliveredId, 'recovered_via_receipt');

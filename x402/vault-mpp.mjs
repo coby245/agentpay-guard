@@ -32,6 +32,7 @@ import {
   computePurchaseCommitment,
   normalizePurchaseDescriptor,
 } from '../sdk/purchase-commitment.mjs';
+import { classifySorobanContractError } from '../sdk/problem-details.mjs';
 import { PROBLEM_CONTENT_TYPE } from '../sdk/problem-details.mjs';
 import { createVaultSmartSigner } from './vault-signer.mjs';
 
@@ -289,10 +290,22 @@ export async function createVaultMppCredential({
   else builder.setTimeout(timeoutSeconds);
 
   const unsignedTx = builder.build();
-  const [prepared, latest] = await Promise.all([
-    server.prepareTransaction(unsignedTx),
-    server.getLatestLedger(),
-  ]);
+  let prepared;
+  let latest;
+  try {
+    [prepared, latest] = await Promise.all([
+      server.prepareTransaction(unsignedTx),
+      server.getLatestLedger(),
+    ]);
+  } catch (err) {
+    const match = classifySorobanContractError(err);
+    if (match && err && typeof err === 'object') {
+      err.code ??= match.code;
+      err.sorobanErrorCode ??= match.sorobanErrorCode;
+      err.status ??= match.status;
+    }
+    throw err;
+  }
   const remainingSec = expiresSec !== null ? Math.max(5, expiresSec - Math.floor(Date.now() / 1000)) : timeoutSeconds;
   const approxLedgers = Math.min(60, Math.max(6, Math.ceil(remainingSec / 5) + 4));
   const validUntilLedger = latest.sequence + approxLedgers;
@@ -378,7 +391,10 @@ export async function payMppFromVault({
   const wwwAuth = unpaid.headers.get('www-authenticate');
   if (!wwwAuth) throw new Error('HTTP 402 response missing WWW-Authenticate Payment challenge');
 
-  const challenge = deserializeMppChallenge(wwwAuth, { preferredMethod: 'stellar' });
+  const challenge = deserializeMppChallenge(wwwAuth, {
+    preferredMethod: 'stellar',
+    preferredIntent: 'charge',
+  });
   if (challenge.method !== 'stellar' || challenge.intent !== 'charge') {
     throw new Error(`Unsupported MPP method/intent: ${challenge.method}/${challenge.intent}`);
   }
@@ -810,6 +826,18 @@ export async function startLocalMppChargeServer({
           slot.state === 'ambiguous' && slot.txHash ? { paymentUncertain: true, txHash: slot.txHash } : {},
         );
       }
+      const sorobanErr = classifySorobanContractError(err);
+      const reasonCode = sorobanErr?.code === 'InvoiceAlreadyUsed'
+        ? 'invoice_already_used'
+        : sorobanErr?.code === 'MerchantCapExceeded'
+          ? 'merchant_cap_exceeded'
+          : sorobanErr?.code === 'Paused'
+            ? 'vault_paused'
+            : sorobanErr?.code === 'AgentSignerNotSet'
+              ? 'agent_signer_not_set'
+              : sorobanErr?.code === 'InvoiceCancelled'
+                ? 'invoice_cancelled'
+                : 'verification_failed';
       return sendProblem(
         res,
         402,
@@ -818,7 +846,8 @@ export async function startLocalMppChargeServer({
         'MPP Smart-Account Verification Failed',
         err.message || String(err),
         {
-          reasonCode: /InvoiceAlreadyUsed|#9\b/i.test(String(err.message)) ? 'invoice_already_used' : 'verification_failed',
+          reasonCode,
+          ...(sorobanErr ? { sorobanErrorCode: sorobanErr.sorobanErrorCode, sorobanErrorName: sorobanErr.code } : {}),
           ...(slot.state === 'ambiguous' && slot.txHash ? { paymentUncertain: true, txHash: slot.txHash } : {}),
         },
       );

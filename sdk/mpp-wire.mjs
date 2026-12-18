@@ -20,9 +20,40 @@ export function fromBase64Url(encoded, { rejectPadding = false } = {}) {
   return Buffer.from(encoded, 'base64url').toString('utf8');
 }
 
+function daysInGregorianMonth(year, month) {
+  if (month === 2) {
+    const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+    return isLeap ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
 function assertValidRfc3339(ts, label) {
-  if (typeof ts !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(ts)) {
+  if (typeof ts !== 'string') {
     throw new TypeError(`${label} must be an RFC 3339 / ISO-8601 timestamp string`);
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-](\d{2}):(\d{2}))$/i.exec(ts);
+  if (!m) {
+    throw new TypeError(`${label} must be an RFC 3339 / ISO-8601 timestamp string`);
+  }
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
+  if (month < 1 || month > 12 || day < 1 || day > daysInGregorianMonth(year, month)) {
+    throw new TypeError(`${label} contains an invalid calendar date`);
+  }
+  if (hour > 23 || minute > 59 || second > 59) {
+    throw new TypeError(`${label} contains an out-of-range RFC 3339 time-of-day`);
+  }
+  if (m[8] !== undefined) {
+    const offHour = Number(m[8]);
+    const offMin = Number(m[9]);
+    if (offHour > 23 || offMin > 59) {
+      throw new TypeError(`${label} contains an out-of-range RFC 3339 timezone offset`);
+    }
   }
   const ms = Date.parse(ts);
   if (!Number.isFinite(ms)) {
@@ -103,6 +134,9 @@ export function createMppStellarChargeChallenge({
   if (typeof recipient !== 'string' || !recipient) throw new TypeError('MPP recipient required');
   let isoExpires;
   if (expires !== undefined && expires !== null) {
+    if (typeof expires === 'string') {
+      assertValidRfc3339(expires, 'MPP challenge expires');
+    }
     const parsedMs = expires instanceof Date ? expires.getTime() : Date.parse(String(expires));
     if (!Number.isFinite(parsedMs)) throw new TypeError('MPP challenge expires must be a valid timestamp');
     isoExpires = new Date(parsedMs).toISOString();
@@ -252,13 +286,22 @@ function parseSingleChallengeParams(paramsStr) {
   };
 }
 
-export function deserializeMppChallenge(headerValue, { preferredMethod = null } = {}) {
+export function deserializeMppChallenge(
+  headerValue,
+  { preferredMethod = null, preferredIntent = null } = {},
+) {
   const segments = extractAllPaymentChallenges(headerValue);
   if (segments.length === 0) throw new Error('Missing Payment scheme in WWW-Authenticate header');
   const parsedList = segments.map(parseSingleChallengeParams);
+  if (preferredMethod && preferredIntent) {
+    const exactMatch = parsedList.find(
+      (c) => c.method === preferredMethod && c.intent === preferredIntent,
+    );
+    if (exactMatch) return exactMatch;
+  }
   if (preferredMethod) {
-    const match = parsedList.find((c) => c.method === preferredMethod);
-    if (match) return match;
+    const methodMatch = parsedList.find((c) => c.method === preferredMethod);
+    if (methodMatch) return methodMatch;
   }
   return parsedList[0];
 }

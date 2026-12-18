@@ -10,6 +10,8 @@ on:
 concurrency:
   group: judge-e2e
   cancel-in-progress: false
+permissions:
+  contents: read
 jobs:
   judge:
     runs-on: ubuntu-latest
@@ -18,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: '24.8.0'
           cache: npm
       - name: Install (root + x402)
         run: npm run setup:all
@@ -38,14 +40,16 @@ jobs:
             }
             const e = JSON.parse(fs.readFileSync("judge-evidence.json", "utf8"));
             const ev = e.onChainEvidence || {};
+            const pq = e.postQuantumOwner || {};
             const lines = [
               "## Judge E2E Verification (Stellar Testnet)",
               "",
               `- Commit: \`${process.env.GITHUB_SHA || "local"}\``,
               `- Version: \`${e.version || "6.6.0"}\``,
               `- Status: **${e.ok ? "PASS" : "FAIL"}**`,
-              `- Cockpit Checks: **${e.passedChecks}/${e.totalChecks}** (skipped: ${e.skippedChecks ?? 0})`,
+              `- Cockpit Checks (19 Live Testnet + 12 Chaos): **${e.passedChecks}/${e.totalChecks}** (skipped: ${e.skippedChecks ?? 0})`,
               `- On-Chain Evidence: **${ev.passed ?? 0}/${ev.total ?? 17}** (${ev.status || "n/a"})`,
+              `- Post-Quantum Owner (CAP-0087 ML-DSA-65): **${pq.passed ?? 0}/${pq.total ?? 1}** (${pq.status || "n/a"})`,
               `- Ledger: \`${e.ledger || "n/a"}\``,
               "",
             ];

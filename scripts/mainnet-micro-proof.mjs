@@ -15,8 +15,10 @@
 // 5. Public evidence output (`docs/evidence-v66-mainnet.json`) is mechanically scanned to reject
 //    any Stellar secret key (`S[A-Z2-7]{55}`) before writing, and matches `verify-mainnet-readiness.mjs`.
 
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as sdk from '@stellar/stellar-sdk';
@@ -59,8 +61,14 @@ const INVOICE_STROOPS = 1_000_000n;       // 0.1 XLM invoice A (settled + refund
 const PER_TX_CAP_STROOPS = 10_000_000n;   // 1.0 XLM
 const DAILY_CAP_STROOPS = 20_000_000n;    // 2.0 XLM
 const MERCHANT_SUBCAP_STROOPS = 10_000_000n;
-const MAX_STEP_FEE_STROOPS = 5_000_000n;  // 0.5 XLM hard per-tx fee ceiling (1.5 XLM for WASM upload)
-const MAX_UPLOAD_FEE_STROOPS = 15_000_000n;
+const MERCHANT_START_XLM = '2.5000000';   // 2.5 XLM (1.5 XLM spendable above 1.0 XLM reserve; 100% merged back at step 10)
+const MERCHANT_MIN_SPENDABLE_STROOPS = 10_000_000n; // >= 1.0 XLM spendable headroom for 3 Soroban ops + 1 merge
+const OWNER_FRESH_SPENDABLE_NO_UPLOAD_STROOPS = 40_000_000n; // 4.0 XLM spendable (~5.0 XLM total on 2-entry burner)
+const OWNER_RESUME_SPENDABLE_STROOPS = 12_500_000n;          // 1.25 XLM spendable on resume
+const FALLBACK_UPLOAD_RENT_STROOPS = 360_000_000n;           // ~36.0 XLM fallback estimate for 28,638B ContractCode upload
+const MAX_STEP_FEE_STROOPS = 5_000_000n;  // 0.5 XLM hard per-tx fee ceiling for normal Soroban invocations
+const MAX_UPLOAD_FEE_STROOPS = 400_000_000n; // 40.0 XLM ceiling solely for one-time 28,638B Mainnet ContractCode upload (~35.45 XLM)
+const MAX_U64 = 0xffff_ffff_ffff_ffffn;
 const SECRET_RE = /S[A-Z2-7]{55}/;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -101,6 +109,66 @@ export function validateUtf8MemoText(memoText) {
     throw new Error(`Memo "${memoText}" is ${byteLen} UTF-8 bytes; Stellar Memo.text allows at most 28 bytes (refusing to truncate exchange memo).`);
   }
   return memoText;
+}
+
+export function validateMemoId(memoIdStr) {
+  if (typeof memoIdStr !== 'string' || !/^\d+$/.test(memoIdStr)) {
+    throw new Error('`--memo-id` requires an unsigned 64-bit integer string (digits 0-9 only)');
+  }
+  const n = BigInt(memoIdStr);
+  if (n < 0n || n > MAX_U64) {
+    throw new Error(`Memo ID "${memoIdStr}" exceeds Stellar uint64 Memo.id range [0, 2^64-1]`);
+  }
+  return n.toString();
+}
+
+export function computeAccountSpendableStroops(accountStatus, baseReserveStroops = DEFAULT_BASE_RESERVE_STROOPS) {
+  if (!accountStatus?.exists) return 0n;
+  const subentries = Number(accountStatus.subentryCount ?? 0);
+  const sponsoring = Number(accountStatus.numSponsoring ?? 0);
+  const sponsored = Number(accountStatus.numSponsored ?? 0);
+  const reserveEntries = BigInt(Math.max(2, 2 + subentries + sponsoring - sponsored));
+  const minReserveStroops = reserveEntries * BigInt(baseReserveStroops);
+  const liabilities = BigInt(accountStatus.sellingLiabilitiesStroops ?? 0n);
+  const rawBalance = parseXlmToStroops(accountStatus.xlmBalance ?? '0');
+  const spendable = rawBalance - minReserveStroops - liabilities;
+  return spendable > 0n ? spendable : 0n;
+}
+
+export async function inspectMainnetWasmUploadRequirement(server, wasmBytes) {
+  const wasmKey = sdk.xdr.LedgerKey.contractCode(
+    new sdk.xdr.LedgerKeyContractCode({ hash: Buffer.from(EXPECTED_WASM_SHA256, 'hex') }),
+  );
+  const existing = await server.getLedgerEntries(wasmKey);
+  if ((existing?.entries?.length ?? 0) > 0) {
+    return {
+      wasmPresentOnMainnet: true,
+      estimatedUploadFeeStroops: 0n,
+      estimatedUploadFeeXLM: '0.0000000',
+    };
+  }
+  let estimatedUploadFeeStroops = FALLBACK_UPLOAD_RENT_STROOPS;
+  if (wasmBytes && typeof server.simulateTransaction === 'function') {
+    try {
+      const dummy = new sdk.Account('GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF', '0');
+      const tx = new sdk.TransactionBuilder(dummy, {
+        fee: '100000',
+        networkPassphrase: sdk.Networks.PUBLIC,
+      })
+        .addOperation(sdk.Operation.uploadContractWasm({ wasm: wasmBytes }))
+        .setTimeout(60)
+        .build();
+      const sim = await server.simulateTransaction(tx);
+      if (!sdk.rpc.Api.isSimulationError(sim) && sim?.minResourceFee) {
+        estimatedUploadFeeStroops = BigInt(sim.minResourceFee) + 100_000n;
+      }
+    } catch { /* retain conservative fallback estimate */ }
+  }
+  return {
+    wasmPresentOnMainnet: false,
+    estimatedUploadFeeStroops,
+    estimatedUploadFeeXLM: formatStroopsToXlm(estimatedUploadFeeStroops),
+  };
 }
 
 export function assertMainnetConfirmed(env = process.env) {
@@ -153,12 +221,28 @@ function parseEnvText(text) {
   return out;
 }
 
+export function lockPrivateFilePermissions(filePath) {
+  try {
+    fs.chmodSync(filePath, 0o600);
+  } catch { /* best-effort POSIX mode */ }
+  if (process.platform === 'win32') {
+    const winUser = process.env.USERDOMAIN && process.env.USERNAME
+      ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+      : os.userInfo().username;
+    execFileSync(
+      'icacls.exe',
+      [filePath, '/inheritance:r', '/grant:r', `${winUser}:(F)`],
+      { stdio: 'ignore', windowsHide: true },
+    );
+  }
+}
+
 function atomicWritePrivateJson(filePath, data) {
   const tmpPath = `${filePath}.${process.pid}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
-  try { fs.chmodSync(tmpPath, 0o600); } catch { /* Windows ACL */ }
+  lockPrivateFilePermissions(tmpPath);
   fs.renameSync(tmpPath, filePath);
-  try { fs.chmodSync(filePath, 0o600); } catch { /* Windows ACL */ }
+  lockPrivateFilePermissions(filePath);
 }
 
 function loadState(statePath) {
@@ -218,8 +302,8 @@ export function initMainnetEnv(envPath = path.resolve(process.cwd(), '.env.mainn
 
   if (!hasAll) {
     const content = [
-      '# Disposable Stellar MAINNET keys for AgentPay Guard micro-proof (gitignored, mode 0600).',
-      '# DO NOT paste your main personal wallet secret here; fund MAINNET_OWNER_PUBLIC with ~5 XLM instead.',
+      '# Disposable Stellar MAINNET keys for AgentPay Guard micro-proof (gitignored, private ACL / mode 0600).',
+      '# DO NOT paste your main personal wallet secret here; fund MAINNET_OWNER_PUBLIC instead.',
       `MAINNET_OWNER_PUBLIC=${owner.publicKey()}`,
       `MAINNET_OWNER_SECRET=${owner.secret()}`,
       `MAINNET_AGENT_PUBLIC=${agent.publicKey()}`,
@@ -229,7 +313,9 @@ export function initMainnetEnv(envPath = path.resolve(process.cwd(), '.env.mainn
       '',
     ].join('\n');
     fs.writeFileSync(envPath, content, { mode: 0o600 });
-    try { fs.chmodSync(envPath, 0o600); } catch { /* Windows ACL */ }
+  }
+  if (fs.existsSync(envPath)) {
+    lockPrivateFilePermissions(envPath);
   }
   return {
     envPath,
@@ -342,17 +428,29 @@ function deriveDeterministicContractId(ownerPublicKey, saltHex) {
   return sdk.StrKey.encodeContract(sdk.hash(preimage.toXDR()));
 }
 
-function extractReturnValueScVal(status, horizonTx = null) {
+export function extractReturnValueScVal(status, horizonTx = null) {
   if (status?.returnValue) return status.returnValue;
-  const metaB64 = horizonTx?.result_meta_xdr;
-  if (typeof metaB64 === 'string' && metaB64) {
+  const candidates = [
+    status?.resultMetaXdr,
+    horizonTx?.result_meta_xdr,
+  ];
+  for (const rawMeta of candidates) {
+    if (!rawMeta) continue;
     try {
-      const meta = sdk.xdr.TransactionMeta.fromXDR(metaB64, 'base64');
-      const v3 = typeof meta.v3 === 'function' ? meta.v3() : meta.value;
-      const sorobanMeta = typeof v3?.sorobanMeta === 'function' ? v3.sorobanMeta() : v3?.sorobanMeta;
+      const meta = typeof rawMeta === 'string'
+        ? sdk.xdr.TransactionMeta.fromXDR(rawMeta, 'base64')
+        : rawMeta;
+      const ver = typeof meta?.switch === 'function' ? meta.switch().value : null;
+      const body = ver === 4 && typeof meta.v4 === 'function'
+        ? meta.v4()
+        : ver === 3 && typeof meta.v3 === 'function'
+          ? meta.v3()
+          : (typeof meta?.v4 === 'function' ? (() => { try { return meta.v4(); } catch { return null; } })() : null)
+            ?? (typeof meta?.v3 === 'function' ? (() => { try { return meta.v3(); } catch { return null; } })() : meta?.value);
+      const sorobanMeta = typeof body?.sorobanMeta === 'function' ? body.sorobanMeta() : body?.sorobanMeta;
       const ret = typeof sorobanMeta?.returnValue === 'function' ? sorobanMeta.returnValue() : sorobanMeta?.returnValue;
       if (ret) return ret;
-    } catch { /* ignore fallback decode failure */ }
+    } catch { /* try next metadata candidate */ }
   }
   return null;
 }
@@ -380,7 +478,8 @@ async function submitSorobanStep(state, statePath, server, stepId, signerKeypair
       state.pending = null;
       saveState(statePath, state);
     } else if (stale.status === 'FAILED' || (state.pending.maxTime && Date.now() / 1000 > state.pending.maxTime + 15)) {
-      const hTx = await fetchHorizonTransaction(state.pending.hash).catch(() => null);
+      // Do NOT swallow Horizon transport errors here: only clear `pending` when Horizon confirms 404 (`null`) or `successful === false`.
+      const hTx = await fetchHorizonTransaction(state.pending.hash);
       if (hTx?.successful) {
         state.txs[state.pending.stepId] = state.pending.hash;
       }
@@ -394,9 +493,9 @@ async function submitSorobanStep(state, statePath, server, stepId, signerKeypair
   if (state.pending && state.pending.stepId === stepId) {
     const check = await server.getTransaction(state.pending.hash);
     if (check.status === 'NOT_FOUND' && state.pending.maxTime && Date.now() / 1000 > state.pending.maxTime + 15) {
-      const hTx = await fetchHorizonTransaction(state.pending.hash).catch(() => null);
+      const hTx = await fetchHorizonTransaction(state.pending.hash);
       if (hTx?.successful) {
-        onSuccess({ status: 'SUCCESS', returnValue: extractReturnValueScVal(null, hTx) }, state.pending.hash);
+        onSuccess({ status: 'SUCCESS', returnValue: extractReturnValueScVal(check, hTx) }, state.pending.hash);
         state.txs[stepId] = state.pending.hash;
         state.pending = null;
         saveState(statePath, state);
@@ -459,7 +558,7 @@ async function submitSorobanStep(state, statePath, server, stepId, signerKeypair
       throw new Error(`${stepId} still awaiting confirmation (${hash}); re-run the same command to resume safely.`);
     }
   }
-  let retVal = status.returnValue;
+  let retVal = extractReturnValueScVal(status, null);
   if (!retVal) {
     const hTx = await fetchHorizonTransaction(hash).catch(() => null);
     retVal = extractReturnValueScVal(status, hTx);
@@ -472,7 +571,7 @@ async function submitSorobanStep(state, statePath, server, stepId, signerKeypair
   return hash;
 }
 
-async function submitCheckpointedClassicStep(state, statePath, horizon, stepId, signerKeypairs, buildFn) {
+async function submitCheckpointedClassicStep(state, statePath, horizon, stepId, signerKeypairs, buildFn, meta = {}) {
   if (state.txs[stepId]) return state.txs[stepId];
   if (state.pendingClassic && state.pendingClassic.stepId === stepId) {
     const existing = await fetchHorizonTransaction(state.pendingClassic.hash);
@@ -502,6 +601,7 @@ async function submitCheckpointedClassicStep(state, statePath, horizon, stepId, 
       hash: toHex(tx.hash()),
       xdr: tx.toXDR(),
       maxTime: Number(tx.timeBounds?.maxTime || 0),
+      ...meta,
     };
     saveState(statePath, state);
   }
@@ -535,6 +635,15 @@ async function readOnChainVaultTokenBalanceStroops(server, sourcePub, sac, vault
   return BigInt(sdk.scValToNative(sim.result.retval));
 }
 
+async function readVerifiedOnChainVaultTokenBalanceStroops(server, sourcePub, sac, vaultId, attempts = 3) {
+  for (let i = 0; i < attempts; i++) {
+    const bal = await readOnChainVaultTokenBalanceStroops(server, sourcePub, sac, vaultId).catch(() => null);
+    if (bal !== null) return bal;
+    if (i + 1 < attempts) await sleep(1500);
+  }
+  throw new Error(`Unable to verify on-chain token balance for Mainnet vault ${vaultId} via Soroban RPC`);
+}
+
 async function runMainnetProof() {
   assertMainnetConfirmed();
   const repoRoot = resolveRepoRoot();
@@ -556,13 +665,32 @@ async function runMainnetProof() {
   state.merchant = merchant.publicKey();
   saveState(statePath, state);
 
+  const { url: rpcUrl, server } = await selectLiveMainnetRpc();
+  const horizon = new sdk.Horizon.Server(MAINNET_HORIZON_URL);
+  const [ownerStatus, baseReserve, uploadInfo] = await Promise.all([
+    getHorizonAccountStatus(owner.publicKey()),
+    getHorizonBaseReserveStroops(),
+    inspectMainnetWasmUploadRequirement(server, wasmBytes),
+  ]);
+
   const isResuming = Object.keys(state.txs).length > 0 || Boolean(state.pending) || Boolean(state.pendingClassic);
-  const ownerStatus = await getHorizonAccountStatus(owner.publicKey());
-  const minRequiredStroops = isResuming ? 12_500_000n : 35_000_000n;
-  if (!ownerStatus.exists || parseXlmToStroops(ownerStatus.xlmBalance) < minRequiredStroops) {
+  const ownerSpendableStroops = computeAccountSpendableStroops(ownerStatus, baseReserve);
+  const needsWasmUpload = !uploadInfo.wasmPresentOnMainnet && !state.txs.uploadWasm;
+  const requiredSpendableStroops = isResuming
+    ? (needsWasmUpload ? uploadInfo.estimatedUploadFeeStroops + OWNER_RESUME_SPENDABLE_STROOPS : OWNER_RESUME_SPENDABLE_STROOPS)
+    : (needsWasmUpload
+      ? uploadInfo.estimatedUploadFeeStroops + OWNER_FRESH_SPENDABLE_NO_UPLOAD_STROOPS + 5_000_000n
+      : OWNER_FRESH_SPENDABLE_NO_UPLOAD_STROOPS);
+
+  if (!ownerStatus.exists || ownerSpendableStroops < requiredSpendableStroops) {
+    const minTotalRecommendedXlm = needsWasmUpload ? '42' : '5';
+    const uploadExplain = needsWasmUpload
+      ? ` (includes ~${uploadInfo.estimatedUploadFeeXLM} XLM one-time Soroban ContractCode upload rent for 28,638-byte WASM not yet present on Mainnet)`
+      : ' (WASM ContractCode already live on Mainnet; 0 XLM upload rent needed)';
     throw new Error(
-      `Burner owner ${owner.publicKey()} currently holds ${ownerStatus.xlmBalance} XLM on Mainnet ` +
-      `(minimum ${formatStroopsToXlm(minRequiredStroops)} XLM required). Deposit ~5 XLM first (run \`npm run mainnet:init\`).`,
+      `Burner owner ${owner.publicKey()} has ${ownerStatus.xlmBalance} XLM total (${formatStroopsToXlm(ownerSpendableStroops)} XLM spendable above reserve/liabilities), ` +
+      `below required ${formatStroopsToXlm(requiredSpendableStroops)} XLM spendable${uploadExplain}. ` +
+      `Fund ~${minTotalRecommendedXlm} XLM first (run \`npm run mainnet:check\` for preflight details).`,
     );
   }
 
@@ -574,10 +702,10 @@ async function runMainnetProof() {
   }
   state.agentHorizonStatusBefore ??= 404;
 
-  const { url: rpcUrl, server } = await selectLiveMainnetRpc();
-  const horizon = new sdk.Horizon.Server(MAINNET_HORIZON_URL);
-
-  console.log(`Connected to Mainnet Protocol 30 RPC ${rpcUrl} | Owner ${owner.publicKey()} (${ownerStatus.xlmBalance} XLM)`);
+  console.log(
+    `Connected to Mainnet Protocol 30 RPC ${rpcUrl} | Owner ${owner.publicKey()} ` +
+    `(${ownerStatus.xlmBalance} XLM total, ${formatStroopsToXlm(ownerSpendableStroops)} XLM spendable)`,
+  );
 
   const buildOpTx = async (sourcePub, op) => {
     const acc = await server.getAccount(sourcePub);
@@ -588,11 +716,7 @@ async function runMainnetProof() {
   };
 
   // 1. Check if WASM is already on Mainnet ledger; upload only if absent
-  const wasmKey = sdk.xdr.LedgerKey.contractCode(
-    new sdk.xdr.LedgerKeyContractCode({ hash: Buffer.from(EXPECTED_WASM_SHA256, 'hex') }),
-  );
-  const existingCode = await server.getLedgerEntries(wasmKey);
-  if (state.pending?.stepId === 'uploadWasm' || (!existingCode.entries?.length && !state.txs.uploadWasm)) {
+  if (state.pending?.stepId === 'uploadWasm' || needsWasmUpload) {
     await submitSorobanStep(state, statePath, server, 'uploadWasm', owner, async () => {
       const tx = await buildOpTx(owner.publicKey(), sdk.Operation.uploadContractWasm({ wasm: wasmBytes }));
       return { tx, sim: await server.simulateTransaction(tx) };
@@ -601,7 +725,7 @@ async function runMainnetProof() {
     console.log('[OK] WASM bytecode already present on Stellar Mainnet ledger.');
   }
 
-  // 2. Create temporary merchant sub-account (1.5 XLM, merged back at step 10)
+  // 2. Create temporary merchant sub-account (2.5 XLM -> 1.5 XLM spendable above 1.0 XLM reserve, merged back at step 10)
   if (!state.txs.mergeMerchantAccount) {
     const merchantStatus = await getHorizonAccountStatus(merchant.publicKey());
     if (!merchantStatus.exists || state.pendingClassic?.stepId === 'createMerchant' || !state.txs.createMerchant) {
@@ -610,10 +734,20 @@ async function runMainnetProof() {
       }
       await submitCheckpointedClassicStep(state, statePath, horizon, 'createMerchant', [owner], (acc) =>
         new sdk.TransactionBuilder(acc, { fee: '10000', networkPassphrase: sdk.Networks.PUBLIC })
-          .addOperation(sdk.Operation.createAccount({ destination: merchant.publicKey(), startingBalance: '1.5000000' }))
+          .addOperation(sdk.Operation.createAccount({ destination: merchant.publicKey(), startingBalance: MERCHANT_START_XLM }))
           .setTimeout(120)
           .build(),
       );
+    }
+    if (!state.txs.registerInvoiceA || !state.txs.registerInvoiceB || !state.txs.merchantRefundInvoice) {
+      const mNow = await getHorizonAccountStatus(merchant.publicKey());
+      const mSpendable = computeAccountSpendableStroops(mNow, baseReserve);
+      if (mSpendable < MERCHANT_MIN_SPENDABLE_STROOPS) {
+        throw new Error(
+          `Temporary merchant ${merchant.publicKey()} has only ${formatStroopsToXlm(mSpendable)} XLM spendable ` +
+          `(needs >= ${formatStroopsToXlm(MERCHANT_MIN_SPENDABLE_STROOPS)} XLM for invoice/refund/merge fees).`,
+        );
+      }
     }
   }
 
@@ -667,12 +801,16 @@ async function runMainnetProof() {
   const currentLedger = (await server.getLatestLedger()).sequence;
   if (state.expiryLedger && currentLedger >= state.expiryLedger && !state.txs.ownerWithdrawCapital) {
     console.warn(`Mandate expired at ledger ${state.expiryLedger} (current ${currentLedger}); executing emergency capital recovery...`);
-    const curBal = await readOnChainVaultTokenBalanceStroops(server, owner.publicKey(), sac, state.vaultId);
-    if (curBal && curBal > 0n) {
+    const curBal = await readVerifiedOnChainVaultTokenBalanceStroops(server, owner.publicKey(), sac, state.vaultId);
+    if (curBal > 0n) {
       await submitSorobanStep(state, statePath, server, 'ownerWithdrawCapital', owner, async () => {
         const tx = await buildOpTx(owner.publicKey(), vault.call('withdraw', addrVal(owner.publicKey()), i128Val(curBal)));
         return { tx, sim: await server.simulateTransaction(tx) };
       });
+    }
+    const postRecoveryBal = await readVerifiedOnChainVaultTokenBalanceStroops(server, owner.publicKey(), sac, state.vaultId);
+    if (postRecoveryBal !== 0n) {
+      throw new Error(`Emergency capital recovery left non-zero vault balance (${postRecoveryBal} stroops); refusing to discard state.`);
     }
     const mStat = await getHorizonAccountStatus(merchant.publicKey());
     if (mStat.exists && !state.txs.mergeMerchantAccount) {
@@ -842,9 +980,13 @@ async function runMainnetProof() {
     }
   }
 
-  const finalVaultBalStroops = await readOnChainVaultTokenBalanceStroops(server, owner.publicKey(), sac, state.vaultId);
-  if (finalVaultBalStroops !== null && finalVaultBalStroops !== 0n) {
+  const finalVaultBalStroops = await readVerifiedOnChainVaultTokenBalanceStroops(server, owner.publicKey(), sac, state.vaultId);
+  if (finalVaultBalStroops !== 0n) {
     throw new Error(`Expected final Vault balance to be 0 stroops after withdrawal, observed ${finalVaultBalStroops}`);
+  }
+  const merchantMergedCheck = await getHorizonAccountStatus(merchant.publicKey());
+  if (merchantMergedCheck.exists || merchantMergedCheck.horizonStatus !== 404) {
+    throw new Error(`Expected temporary merchant ${merchant.publicKey()} to be merged (Horizon 404), observed status=${merchantMergedCheck.horizonStatus}`);
   }
   const agentAfter = await getHorizonAccountStatus(agent.publicKey());
   if (agentAfter.horizonStatus !== 404) {
@@ -873,8 +1015,9 @@ async function runMainnetProof() {
       settledInvoiceAXLM: 0.1,
       refundedInvoiceAXLM: 0.1,
       withdrawnRecoveredXLM: 0.5,
-      finalVaultBalanceStroops: String(finalVaultBalStroops ?? 0n),
-      finalVaultBalanceXLM: Number(finalVaultBalStroops ?? 0n) / 1e7,
+      finalVaultBalanceStroops: String(finalVaultBalStroops),
+      finalVaultBalanceXLM: Number(finalVaultBalStroops) / 1e7,
+      merchantHorizonStatusAfter: merchantMergedCheck.horizonStatus,
       ownerRemainingXLM: ownerAfter.xlmBalance,
     },
     mandate: {
@@ -907,10 +1050,10 @@ async function runMainnetProof() {
   console.log(`  APG_CONFIRM_MAINNET=YES_SPEND_REAL_XLM npm run mainnet:sweep -- --to G_YOUR_WALLET [--memo YOUR_MEMO]`);
 }
 
-function parseSweepArgs(args) {
+export function parseSweepArgs(args) {
   let destination = '';
-  let hasMemoFlag = false;
-  let memoText = null;
+  let memoType = 'none';
+  let memoValue = null;
   const forceIncomplete = args.includes('--force-incomplete');
 
   for (let i = 0; i < args.length; i++) {
@@ -921,34 +1064,71 @@ function parseSweepArgs(args) {
     } else if (a.startsWith('--to=')) {
       destination = a.slice('--to='.length);
     } else if (a === '--memo') {
-      hasMemoFlag = true;
+      if (memoType !== 'none') throw new Error('Specify at most one of `--memo` or `--memo-id`');
       const next = args[i + 1];
       if (next === undefined || next.startsWith('--')) {
         throw new Error('`--memo` flag was provided without a value; pass `--memo YOUR_MEMO` or omit `--memo` for non-custodial accountMerge.');
       }
-      memoText = validateUtf8MemoText(next);
+      memoType = 'text';
+      memoValue = validateUtf8MemoText(next);
       i++;
     } else if (a.startsWith('--memo=')) {
-      hasMemoFlag = true;
-      memoText = validateUtf8MemoText(a.slice('--memo='.length));
+      if (memoType !== 'none') throw new Error('Specify at most one of `--memo` or `--memo-id`');
+      memoType = 'text';
+      memoValue = validateUtf8MemoText(a.slice('--memo='.length));
+    } else if (a === '--memo-id') {
+      if (memoType !== 'none') throw new Error('Specify at most one of `--memo` or `--memo-id`');
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith('--')) {
+        throw new Error('`--memo-id` flag was provided without a numeric value; pass `--memo-id 123456789`.');
+      }
+      memoType = 'id';
+      memoValue = validateMemoId(next);
+      i++;
+    } else if (a.startsWith('--memo-id=')) {
+      if (memoType !== 'none') throw new Error('Specify at most one of `--memo` or `--memo-id`');
+      memoType = 'id';
+      memoValue = validateMemoId(a.slice('--memo-id='.length));
     }
   }
-  return { destination, hasMemoFlag, memoText, forceIncomplete };
+  return {
+    destination,
+    hasMemoFlag: memoType !== 'none',
+    memoType,
+    memoValue,
+    memoText: memoType === 'text' ? memoValue : null,
+    memoId: memoType === 'id' ? memoValue : null,
+    forceIncomplete,
+  };
 }
 
 async function sweepBurner(args) {
   assertMainnetConfirmed();
-  const { destination, hasMemoFlag, memoText, forceIncomplete } = parseSweepArgs(args);
+  const { destination, hasMemoFlag, memoType, memoValue, forceIncomplete } = parseSweepArgs(args);
   if (!sdk.StrKey.isValidEd25519PublicKey(destination)) {
     throw new Error('Pass a valid destination Stellar G... address via `--to G...`');
   }
 
   const statePath = path.resolve(process.cwd(), '.mainnet-state.json');
   const state = loadState(statePath);
+  const pendingIsSweep = state.pendingClassic?.stepId === 'sweepBurner';
+  if (pendingIsSweep) {
+    if (
+      (state.pendingClassic.destination && state.pendingClassic.destination !== destination) ||
+      (state.pendingClassic.memoType && state.pendingClassic.memoType !== memoType) ||
+      (state.pendingClassic.memoValue !== undefined && state.pendingClassic.memoValue !== memoValue)
+    ) {
+      throw new Error(
+        `In-flight sweepBurner checkpoint (${state.pendingClassic.hash}) targets ${state.pendingClassic.destination} ` +
+        `(${state.pendingClassic.memoType}:${state.pendingClassic.memoValue ?? ''}), which differs from requested ` +
+        `${destination} (${memoType}:${memoValue ?? ''}). Re-run with the original sweep arguments to reconcile it first.`,
+      );
+    }
+  }
   if (!forceIncomplete) {
     const hasUnwithdrawnDeposit = Boolean(state.txs?.depositVault && !state.txs?.ownerWithdrawCapital);
     const hasUnmergedMerchant = Boolean(state.txs?.createMerchant && !state.txs?.mergeMerchantAccount);
-    if (state.pending || state.pendingClassic || hasUnwithdrawnDeposit || hasUnmergedMerchant) {
+    if (state.pending || (state.pendingClassic && !pendingIsSweep) || hasUnwithdrawnDeposit || hasUnmergedMerchant) {
       throw new Error(
         'Refusing to sweep burner while .mainnet-state.json has unrecovered vault deposit or merchant sub-account. ' +
         'Run `npm run mainnet:proof` to complete capital recovery first (or pass `--force-incomplete` to override).',
@@ -962,6 +1142,14 @@ async function sweepBurner(args) {
   }
   const status = await getHorizonAccountStatus(owner.publicKey());
   if (!status.exists) {
+    if (pendingIsSweep && state.pendingClassic?.hash) {
+      const confirmed = await fetchHorizonTransaction(state.pendingClassic.hash);
+      if (confirmed?.successful) {
+        state.txs.sweepBurner = state.pendingClassic.hash;
+        state.pendingClassic = null;
+        saveState(statePath, state);
+      }
+    }
     if (state.txs?.sweepBurner) {
       console.log(`Burner already merged in previous sweep: ${MAINNET_EXPLORER_TX}${state.txs.sweepBurner}`);
       return;
@@ -975,7 +1163,7 @@ async function sweepBurner(args) {
   let remainingReserveXlm = '0.0000000';
 
   if (hasMemoFlag) {
-    sweepMethod = 'payment_with_memo';
+    sweepMethod = `payment_with_memo_${memoType}`;
     const baseReserve = await getHorizonBaseReserveStroops();
     const reserveEntries = BigInt(Math.max(2, 2 + status.subentryCount + status.numSponsoring - status.numSponsored));
     const minBalanceStroops = reserveEntries * baseReserve;
@@ -991,23 +1179,31 @@ async function sweepBurner(args) {
     remainingReserveXlm = formatStroopsToXlm(balanceStroops - sendStroops - feeStroops);
   }
 
-  const hash = await submitCheckpointedClassicStep(state, statePath, horizon, 'sweepBurner', [owner], (acc) => {
-    const builder = new sdk.TransactionBuilder(acc, {
-      fee: String(feeStroops),
-      networkPassphrase: sdk.Networks.PUBLIC,
-    });
-    if (hasMemoFlag) {
-      builder.addMemo(sdk.Memo.text(memoText));
-      builder.addOperation(sdk.Operation.payment({
-        destination,
-        asset: sdk.Asset.native(),
-        amount: sweptAmountXlm,
-      }));
-    } else {
-      builder.addOperation(sdk.Operation.accountMerge({ destination }));
-    }
-    return builder.setTimeout(120).build();
-  });
+  const hash = await submitCheckpointedClassicStep(
+    state,
+    statePath,
+    horizon,
+    'sweepBurner',
+    [owner],
+    (acc) => {
+      const builder = new sdk.TransactionBuilder(acc, {
+        fee: String(feeStroops),
+        networkPassphrase: sdk.Networks.PUBLIC,
+      });
+      if (hasMemoFlag) {
+        builder.addMemo(memoType === 'id' ? sdk.Memo.id(memoValue) : sdk.Memo.text(memoValue));
+        builder.addOperation(sdk.Operation.payment({
+          destination,
+          asset: sdk.Asset.native(),
+          amount: sweptAmountXlm,
+        }));
+      } else {
+        builder.addOperation(sdk.Operation.accountMerge({ destination }));
+      }
+      return builder.setTimeout(120).build();
+    },
+    { destination, memoType, memoValue },
+  );
   console.log(
     `Swept ${sweptAmountXlm} XLM via ${sweepMethod} to ${destination} ` +
     `(remaining burner reserve ~${remainingReserveXlm} XLM): ${MAINNET_EXPLORER_TX}${hash}`,
@@ -1017,28 +1213,40 @@ async function sweepBurner(args) {
 async function main(argv = process.argv.slice(2)) {
   if (argv.includes('--init') || argv.length === 0) {
     const info = initMainnetEnv();
+    const repoRoot = resolveRepoRoot();
+    const wasmBytes = fs.readFileSync(path.resolve(repoRoot, 'contracts/allowance-guard.wasm'));
     const status = await getHorizonAccountStatus(info.owner.publicKey()).catch(() => ({
       exists: false, xlmBalance: 'unknown (offline)',
     }));
+    let uploadInfo = { wasmPresentOnMainnet: false, estimatedUploadFeeXLM: '35.4506479' };
+    try {
+      const { server } = await selectLiveMainnetRpc();
+      uploadInfo = await inspectMainnetWasmUploadRequirement(server, wasmBytes);
+    } catch { /* offline fallback */ }
+    const recommendedXlm = uploadInfo.wasmPresentOnMainnet ? '5' : '42';
     const ownerPub = info.owner.publicKey();
     console.log(JSON.stringify({
       ok: true,
       mode: 'init',
       createdNewKeys: info.createdNew,
-      envFile: '.env.mainnet (gitignored, mode 0600)',
+      envFile: '.env.mainnet (gitignored, private ACL / mode 0600)',
       burnerOwnerAddress: ownerPub,
       zeroBalanceAgentAddress: info.agent.publicKey(),
       accountActivatedOnMainnet: Boolean(status.exists),
       currentMainnetBalanceXLM: status.xlmBalance,
-      recommendedDepositXLM: '5',
+      wasmAlreadyPresentOnMainnet: uploadInfo.wasmPresentOnMainnet,
+      estimatedOneTimeWasmUploadRentXLM: uploadInfo.estimatedUploadFeeXLM,
+      recommendedDepositXLM: recommendedXlm,
       memoRequiredToFundBurner: false,
-      sep0007PayUri: `web+stellar:pay?destination=${ownerPub}&amount=5`,
+      sep0007PayUri: `web+stellar:pay?destination=${ownerPub}&amount=${recommendedXlm}`,
       horizonAccountUrl: `${MAINNET_HORIZON_URL}/accounts/${ownerPub}`,
       fundingTroubleshooting: [
-        '1. Send ~5 XLM to burnerOwnerAddress (starts with G...), NOT to a C... contract vault address (exchanges cannot withdraw directly to C... contracts).',
-        '2. Choose network: Stellar Lumens (XLM) — NOT BSC/BEP20 or EVM chains.',
-        '3. Leave Memo EMPTY (check "No Memo" if withdrawing from Binance/OKX/Bybit).',
-        '4. Because this is a fresh 0-XLM G... address, send at least 2-5 XLM in one transfer so the sender activates the Stellar base reserve.',
+        `1. Send ~${recommendedXlm} XLM to burnerOwnerAddress (starts with G...), NOT to a C... contract vault address (exchanges cannot withdraw directly to C... contracts).`,
+        uploadInfo.wasmPresentOnMainnet
+          ? '2. AllowanceGuard WASM is ALREADY uploaded on Mainnet (0 XLM upload rent); ~4.7 XLM of your 5 XLM is swept back after the run.'
+          : `2. First-time Mainnet WASM upload requires ~${uploadInfo.estimatedUploadFeeXLM} XLM in Soroban ContractCode ledger rent (28,638 bytes); ~6+ XLM remaining buffer is swept back after the run.`,
+        '3. Choose network: Stellar Lumens (XLM) — NOT BSC/BEP20 or EVM chains. Leave Memo EMPTY when funding this G... burner.',
+        '4. When sweeping remaining XLM back to an exchange, pass `--memo <TEXT>` or `--memo-id <UINT64>` (leaves 1 XLM base reserve on burner; non-custodial wallets without memo recover 100% including reserve via accountMerge).',
       ],
       nextCommand: 'APG_CONFIRM_MAINNET=YES_SPEND_REAL_XLM npm run mainnet:proof',
     }, null, 2));

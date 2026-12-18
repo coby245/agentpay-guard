@@ -74,7 +74,10 @@ export function discoverEvidenceTargets() {
     const d = readJsonIfExists(depFile);
     if (d?.contractId && d?.wasmHash) {
       const extras = [];
-      if (/^[0-9a-f]{64}$/i.test(d.demoMandate?.mandateId ?? '')) {
+      // Legacy v5 deployments stored `DataKey::Mandate` inside `ContractInstance` storage
+      // (covered by `instanceKey`); v6+ vaults store mandates in persistent tuple keys.
+      const usesPersistentMandates = d.version == null || Number(d.version) >= 6;
+      if (usesPersistentMandates && /^[0-9a-f]{64}$/i.test(d.demoMandate?.mandateId ?? '')) {
         extras.push({ label: 'Mandate(demo)', key: buildTupleDataKey(d.contractId, 'Mandate', d.demoMandate.mandateId) });
       }
       addTarget(depFile, d.contractId, d.wasmHash, extras);
@@ -124,6 +127,22 @@ export function discoverEvidenceTargets() {
       extras.push({ label: 'Invoice(mpp)', key: buildTupleDataKey(cid, 'Invoice', mpp.invoiceId) });
     }
     addTarget('evidence-v66-mpp', cid, mpp.wasmSha256, extras);
+  }
+
+  const pq = readJsonIfExists('docs/evidence-v66-pq.json');
+  if (pq?.contracts?.pqOwnerContractId && pq?.wasm?.pqOwnerAccount?.sha256) {
+    addTarget('evidence-v66-pq-owner', pq.contracts.pqOwnerContractId, pq.wasm.pqOwnerAccount.sha256, []);
+  }
+  if (pq?.contracts?.vaultContractId && pq?.wasm?.allowanceGuard?.sha256) {
+    const cid = pq.contracts.vaultContractId;
+    const extras = [];
+    if (pq.mandateAndSpend?.mandateId) {
+      extras.push({ label: 'Mandate(pq)', key: buildTupleDataKey(cid, 'Mandate', pq.mandateAndSpend.mandateId) });
+    }
+    if (pq.mandateAndSpend?.invoiceId) {
+      extras.push({ label: 'Invoice(pq)', key: buildTupleDataKey(cid, 'Invoice', pq.mandateAndSpend.invoiceId) });
+    }
+    addTarget('evidence-v66-pq-vault', cid, pq.wasm.allowanceGuard.sha256, extras);
   }
 
   return [...byId.values()];
@@ -205,7 +224,13 @@ async function extendTarget(rpc, signer, target) {
     ...target.extraKeys,
   ]);
   const before = await inspectTtls(rpc, allNamed);
-  const liveNamed = allNamed.filter((_, idx) => before[idx].present);
+  const missingBefore = before.filter((item) => !item.present).map((item) => item.label);
+  if (missingBefore.length > 0) {
+    throw new Error(
+      `extend-ttl aborted for ${target.label} (${target.contractId}): missing expected ledger entries [${missingBefore.join(', ')}]`,
+    );
+  }
+  const liveNamed = allNamed;
   console.log(`\n${target.label}: ${target.contractId}`);
   console.log(`  before (${liveNamed.length}/${allNamed.length} live): ${JSON.stringify(before)}`);
 
@@ -239,6 +264,16 @@ async function extendTarget(rpc, signer, target) {
   if (result.status !== 'SUCCESS') throw new Error(`extend-ttl tx ${result.status} (${txHash})`);
 
   const after = await inspectTtls(rpc, liveNamed);
+  const latestRes = await rpc.getLatestLedger();
+  const minRequiredLiveUntil = latestRes.sequence + EXTEND_TO_LEDGERS - 200;
+  const underThreshold = after.filter(
+    (item) => !item.present || (item.liveUntilLedgerSeq ?? 0) < minRequiredLiveUntil,
+  );
+  if (underThreshold.length > 0) {
+    throw new Error(
+      `extend-ttl post-verification failed for ${target.label} (${target.contractId}): entries below target liveUntilLedgerSeq>=${minRequiredLiveUntil}: ${JSON.stringify(underThreshold)}`,
+    );
+  }
   console.log(`  extended (+${EXTEND_TO_LEDGERS} ledgers): tx ${txHash}`);
   console.log(`  after:  ${JSON.stringify(after)}`);
   return { contractId: target.contractId, txHash, after };
