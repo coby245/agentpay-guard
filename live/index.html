@@ -586,12 +586,12 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <article id="mainnetReadinessCard" class="card span-full">
         <div class="module-head">
           <div>
-            <h3>Stellar Public Mainnet (Protocol 30) Live Vault &amp; SAC Footprint Verifier</h3>
-            <p class="sub" style="margin:0">Verifies live Stellar Public Mainnet Protocol 30, Official XLM/Circle USDC SAC footprints, and deployed Mainnet Smart-Account Vault <a href="https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2" target="_blank" rel="noopener"><code>CC3PEUCL…EBD2</code> ↗</a> (14 live Mainnet txs @ Ledgers 66,053,289–66,053,312 · <a href="https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa" target="_blank" rel="noopener">0-XLM Agent CAP-71 <code>x402</code> Spend ↗</a> · 100% capital recovered).</p>
+            <h3>Stellar Public Mainnet (Protocol 30) Live Vault, SAC &amp; 14-Tx Horizon Verifier</h3>
+            <p class="sub" style="margin:0">Verifies live Stellar Public Mainnet Protocol 30, Official XLM/Circle USDC SAC footprints, deployed Mainnet Smart-Account Vault <a href="https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2" target="_blank" rel="noopener"><code>CC3PEUCL…EBD2</code> ↗</a>, and all 14 Mainnet transaction XDR envelopes on Horizon @ Ledgers 66,053,289–66,053,312 (<a href="https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa" target="_blank" rel="noopener">0-XLM Agent CAP-71 <code>x402</code> Spend ↗</a> · 0.5000000 XLM Vault deposit 100% recovered to 0 stroops; 31.2501418 XLM historical 14-tx network &amp; WASM upload rent fees).</p>
           </div>
-          <button id="probeMainnetBtn" class="ghost" type="button">Verify Mainnet Vault &amp; SACs</button>
+          <button id="probeMainnetBtn" class="ghost" type="button">Verify Mainnet Vault &amp; 14 Txs</button>
         </div>
-        <output id="mainnetProbeResult" aria-live="polite">Ready · Mainnet Vault CC3PEUCL…EBD2 (WASM 11843f09…712aba, 28,638B) · XLM SAC CAS3J7…XOWMA · Circle USDC SAC CCW67T…JMI75 · 14/14 Mainnet Txs</output>
+        <output id="mainnetProbeResult" aria-live="polite">Ready · Mainnet Vault CC3PEUCL…EBD2 (WASM 11843f09…712aba, 28,638B) · XLM SAC CAS3J7…XOWMA · Circle USDC SAC CCW67T…JMI75 · 14 Mainnet Txs Recorded (click to verify live)</output>
       </article>
     </div>
   </section>
@@ -1921,9 +1921,9 @@ window.addEventListener('online', loadLegacyIfOpen);
           + ' · epoch=' + res.keyEpoch + ' · balanceStroops=' + res.vaultBalanceStroops + '.';
         return;
       }
-      $('pqOwnerProbeResult').textContent = '✓ CAP-0087 ML-DSA-65 Post-Quantum Owner State & WASM Verified Live · Ledger #' + res.latestLedger
+      $('pqOwnerProbeResult').textContent = '✓ Testnet CAP-0087 ML-DSA-65 Post-Quantum Owner State & WASM Verified Live · Testnet Ledger #' + res.latestLedger
         + ' · key_epoch=' + res.keyEpoch + ' · PQ WASM 09e668ab…e0ac53 · Vault WASM 11843f09…712aba (unmodified)'
-        + ' · Paused=true · Vault Balance=' + res.vaultBalanceXLM + ' XLM (full 14-tx history & 5 drills: npm run verify:pq).';
+        + ' · Paused=true · Vault Balance=' + res.vaultBalanceXLM + ' XLM (full 14-tx Testnet history & 5 drills: npm run verify:pq).';
     } catch (err) {
       $('pqOwnerProbeResult').textContent = 'Post-Quantum RPC probe unavailable · ' + (err.message || String(err));
     } finally {
@@ -1952,8 +1952,11 @@ window.addEventListener('online', loadLegacyIfOpen);
       const entriesNote = probe.entriesLedger && probe.entriesLedger !== probe.latestLedger
         ? ' (SAC entries @ Ledger #' + probe.entriesLedger + ')'
         : '';
+      const txNote = probe.horizonTxsVerified
+        ? ', ' + probe.verifiedTxCount + '/' + probe.recordedTxCount + ' Mainnet Txs & XDR Hashes Live-Verified on Horizon'
+        : ', ' + (probe.recordedTxCount ?? 14) + ' Mainnet Txs Recorded';
       const vaultNote = probe.vaultWasmVerified
-        ? ' · Live Mainnet Vault CC3PEUCL…EBD2 WASM 11843f09…712aba Verified (TTL #' + (probe.vaultLiveUntilLedgerSeq ?? 'live') + ', 14/14 Mainnet Txs).'
+        ? ' · Live Mainnet Vault CC3PEUCL…EBD2 WASM 11843f09…712aba Verified (TTL #' + (probe.vaultLiveUntilLedgerSeq ?? 'live') + txNote + ').'
         : '.';
       $('mainnetProbeResult').textContent = '✓ Mainnet Protocol 30 Verified · Ledger #' + probe.latestLedger + entriesNote
         + ' · ' + probe.sacEntriesVerified + '/2 Mainnet SAC Footprints Live (XLM + Circle USDC) via ' + new URL(probe.rpcUrl).host

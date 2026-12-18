@@ -393,9 +393,6 @@ test('Codex 6 P0-01, P1-01, P2-02, P2-03 & Codex 3 P2-07: Mainnet memo UTF-8 byt
   const merchant = sdk.Keypair.random().publicKey();
   const agent = sdk.Keypair.random().publicKey();
   const vaultId = sdk.StrKey.encodeContract(Buffer.alloc(32, 7));
-  const txs = Object.fromEntries(
-    REQUIRED_MAINNET_TX_LABELS.map((label, idx) => [label, String(idx + 1).padStart(64, 'a')]),
-  );
   const merchantSigned = new Set(['registerInvoiceA', 'registerInvoiceB', 'merchantRefundInvoice', 'mergeMerchantAccount']);
 
   const makeInstanceEntry = (wasmHex) => ({
@@ -424,9 +421,9 @@ test('Codex 6 P0-01, P1-01, P2-02, P2-03 & Codex 3 P2-07: Mainnet memo UTF-8 byt
       }),
     ),
   });
-  const makeEnvelopeXdr = (label) => {
+  const buildStepTx = (label, idx) => {
     const sourceKey = merchantSigned.has(label) ? merchant : owner;
-    const tb = new sdk.TransactionBuilder(new sdk.Account(sourceKey, '1'), {
+    const tb = new sdk.TransactionBuilder(new sdk.Account(sourceKey, String(idx + 1)), {
       fee: '1000',
       networkPassphrase: sdk.Networks.PUBLIC,
     });
@@ -463,8 +460,56 @@ test('Codex 6 P0-01, P1-01, P2-02, P2-03 & Codex 3 P2-07: Mainnet memo UTF-8 byt
     } else if (label === 'ownerWithdrawCapital') {
       tb.addOperation(vault.call('withdraw', addr(owner), i128(5_000_000n)));
     }
-    return tb.setTimeout(60).build().toXDR();
+    return new sdk.TransactionBuilder(tb.setTimeout(0).build().toXDR(), sdk.Networks.PUBLIC);
   };
+  const stepEnvelopes = Object.fromEntries(
+    REQUIRED_MAINNET_TX_LABELS.map((label, idx) => {
+      const sourceKey = merchantSigned.has(label) ? merchant : owner;
+      const tb = new sdk.TransactionBuilder(new sdk.Account(sourceKey, String(idx + 1)), {
+        fee: '1000',
+        networkPassphrase: sdk.Networks.PUBLIC,
+        timebounds: { minTime: 0, maxTime: 1000 + idx },
+      });
+      const vault = new sdk.Contract(vaultId);
+      const sac = new sdk.Contract(sdk.Asset.native().contractId(sdk.Networks.PUBLIC));
+      const addr = (s) => sdk.nativeToScVal(s, { type: 'address' });
+      const i128 = (n) => sdk.nativeToScVal(n, { type: 'i128' });
+      if (label === 'createMerchant') {
+        tb.addOperation(sdk.Operation.createAccount({ destination: merchant, startingBalance: '2.5000000' }));
+      } else if (label === 'mergeMerchantAccount') {
+        tb.addOperation(sdk.Operation.accountMerge({ destination: owner }));
+      } else if (label === 'createVault') {
+        tb.addOperation(sdk.Operation.createCustomContract({
+          address: new sdk.Address(owner),
+          wasmHash: Buffer.from(EXPECTED_WASM_SHA256, 'hex'),
+          salt: Buffer.alloc(32, 1),
+        }));
+      } else if (label === 'allowMerchant') {
+        tb.addOperation(vault.call('add_merchant_with_cap', addr(merchant), i128(2_000_000n)));
+      } else if (label === 'setAgentSigner') {
+        tb.addOperation(vault.call('set_agent_signer', sdk.xdr.ScVal.scvBytes(Buffer.alloc(32, 9))));
+      } else if (label === 'depositVault') {
+        tb.addOperation(vault.call('deposit', addr(owner), i128(5_000_000n)));
+      } else if (label === 'registerMandate') {
+        tb.addOperation(vault.call('register_mandate', addr(merchant), i128(2_000_000n)));
+      } else if (label === 'registerInvoiceA' || label === 'registerInvoiceB') {
+        tb.addOperation(vault.call('register_invoice', addr(merchant), i128(1_000_000n)));
+      } else if (label === 'x402SmartAccountTransfer') {
+        tb.addOperation(sac.call('transfer', addr(vaultId), addr(merchant), i128(1_000_000n)));
+      } else if (label === 'ownerCancelInvoice') {
+        tb.addOperation(vault.call('cancel_invoice', addr(owner)));
+      } else if (label === 'merchantRefundInvoice') {
+        tb.addOperation(vault.call('refund_invoice'));
+      } else if (label === 'ownerWithdrawCapital') {
+        tb.addOperation(vault.call('withdraw', addr(owner), i128(5_000_000n)));
+      }
+      const built = tb.build();
+      return [label, { hash: Buffer.from(built.hash()).toString('hex'), xdr: built.toXDR() }];
+    }),
+  );
+  void buildStepTx;
+  const txs = Object.fromEntries(Object.entries(stepEnvelopes).map(([l, v]) => [l, v.hash]));
+  const makeEnvelopeXdr = (label) => stepEnvelopes[label].xdr;
 
   const origFetch = globalThis.fetch;
   let agentFunded = false;

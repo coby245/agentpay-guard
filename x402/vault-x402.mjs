@@ -22,6 +22,7 @@ const PUBNET_RPC = 'https://mainnet.sorobanrpc.com';
 function resolveX402Network(networkOrPassphrase = TESTNET) {
   if (
     networkOrPassphrase === PUBNET
+    || networkOrPassphrase === 'stellar:mainnet'
     || networkOrPassphrase === 'pubnet'
     || networkOrPassphrase === 'mainnet'
     || networkOrPassphrase === Networks.PUBLIC
@@ -66,7 +67,10 @@ export function createVaultX402Client({
   if (network === PUBNET && /testnet/i.test(resolvedRpcUrl)) {
     throw new TypeError(`Refusing to pair ${PUBNET} client with Testnet RPC "${resolvedRpcUrl}"`);
   }
-  const vaultSigner = createVaultSmartSigner({ vaultContractId, agentSecret, invoiceId, networkPassphrase });
+  if (network === TESTNET && /mainnet\.sorobanrpc|pubnet/i.test(resolvedRpcUrl)) {
+    throw new TypeError(`Refusing to pair ${TESTNET} client with Mainnet RPC "${resolvedRpcUrl}"`);
+  }
+  const vaultSigner = createVaultSmartSigner({ vaultContractId, agentSecret, invoiceId, networkPassphrase, lockNetwork: true });
   const signer = {
     ...vaultSigner,
     async authorizeEntry(entry, signAuthEntry, validUntilLedgerSeq, passphrase) {
@@ -187,7 +191,7 @@ function assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash)
 
 export async function payHttp402FromVault({
   url, vaultContractId, agentSecret, invoiceId, rpcUrl, fetchImpl = globalThis.fetch, maxAmountAtomic = null,
-  expectedPayTo = null, expectedAsset = null, expectedNetwork = TESTNET,
+  expectedPayTo = null, expectedAsset = null, expectedNetwork = undefined,
   commitment = null, approvedCommitmentHash = null, maxBodyBytes = 1_048_576,
 }) {
   const target = new URL(url);
@@ -197,9 +201,16 @@ export async function payHttp402FromVault({
   const normalizedCommitment = commitment
     ? assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash)
     : null;
-  const resolvedExpectedNetwork = expectedNetwork !== null
+  const commitmentCaip2 = normalizedCommitment ? resolveX402Network(normalizedCommitment.network).caip2 : null;
+  const explicitCaip2 = expectedNetwork !== undefined && expectedNetwork !== null
     ? resolveX402Network(expectedNetwork).caip2
-    : (normalizedCommitment ? resolveX402Network(normalizedCommitment.network).caip2 : null);
+    : null;
+  if (explicitCaip2 !== null && commitmentCaip2 !== null && explicitCaip2 !== commitmentCaip2) {
+    throw new Error(`Configured expectedNetwork (${explicitCaip2}) conflicts with commitment network (${commitmentCaip2})`);
+  }
+  const resolvedExpectedNetwork = explicitCaip2
+    ?? commitmentCaip2
+    ?? (expectedNetwork === null ? null : TESTNET);
   const resolvedExpectedPayTo = expectedPayTo ?? normalizedCommitment?.merchant ?? null;
   const resolvedExpectedAsset = expectedAsset ?? normalizedCommitment?.asset ?? null;
 

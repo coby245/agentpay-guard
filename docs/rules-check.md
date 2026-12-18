@@ -17,7 +17,7 @@ reading, cross-checked against the official pages; GPT Pro review caught it.
   contract IDs or tx hashes for verification; clear run instructions or a
   live link. "No required theme, no required tech" — frontend and
   Soroban/smart wallet are not mandatory (we ship both anyway).
-- **Submission status:** Soroban Protocol 30 Flagship XLM Vault (`CAFAXY4KCV6KXLEMDQ2B7AY62SY4ZGW7ANBHS3NA42HFDYUXL4RI5ZC4`) and Circle Testnet USDC Vault (`CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5`) deployed and verified against pinned 28,638-byte WASM (`11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`); see `docs/evidence-v64-flagship.json` and `BUILD_LOG.md`.
+- **Submission status:** Soroban Protocol 30 Smart-Account Vaults deployed and verified byte-for-byte against pinned 28,638-byte WASM (`11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`) across **Stellar Public Mainnet** ([`CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2), 14 live Mainnet transactions, `docs/evidence-v66-mainnet.json`) and **Stellar Testnet** (Flagship XLM Vault `CAFAXY4KCV6KXLEMDQ2B7AY62SY4ZGW7ANBHS3NA42HFDYUXL4RI5ZC4`, Circle USDC Vault `CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5`, MPP Vault `CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6`, and CAP-0087 `ML-DSA-65` Post-Quantum Owner `CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP` -> Vault `CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF`); see `docs/evidence-v64-flagship.json`, `docs/evidence-v66-pq.json`, `docs/evidence-v66-mainnet.json`, and `BUILD_LOG.md`.
 
 ---
 

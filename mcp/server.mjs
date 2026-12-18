@@ -399,16 +399,29 @@ export function createCallTool({
     }
     if (name === 'check_purchase') {
       const deployment = loadDeploymentImpl();
+      const expectedDepNetwork = /^(?:stellar:)?(?:pubnet|mainnet)$/i.test(String(deployment?.network ?? ''))
+        ? 'stellar:pubnet'
+        : 'stellar:testnet';
       const contractId = args.contractId || deployment?.contractId || null;
       const source = deployment?.agent;
       const mandateId = args.mandateId ?? null;
       const validId = typeof mandateId === 'string' && HEX_ID.test(mandateId);
       const reasons = [];
+      let normalizedPre = null;
+      if (args.commitment && typeof args.commitment === 'object') {
+        try {
+          normalizedPre = normalizePurchaseDescriptor(args.commitment);
+          if (normalizedPre.method !== 'GET') reasons.push('purchase commitment must authorize GET');
+          if (normalizedPre.network !== expectedDepNetwork) {
+            reasons.push(`purchase commitment must authorize ${expectedDepNetwork === 'stellar:pubnet' ? 'Stellar Public Mainnet' : 'Stellar Testnet'}`);
+          }
+        } catch { /* verifyMandateBinding reports malformed commitment */ }
+      }
       if (!validId) reasons.push('mandateId must be a 64-hex buyer mandate id');
       if (!contractId || !source) reasons.push('no contractId/agent simulation source (deployment.json missing?)');
       let mandate = null;
       let vault = null;
-      if (validId && contractId && source) {
+      if (validId && contractId && source && (!normalizedPre || normalizedPre.network === expectedDepNetwork)) {
         const [mandateRead, vaultRead] = await Promise.allSettled([
           Promise.resolve().then(() => readMandateImpl(contractId, source, mandateId.toLowerCase())),
           Promise.resolve().then(() => readContractStateImpl(contractId, source)),
@@ -420,11 +433,6 @@ export function createCallTool({
       }
       const binding = verifyMandateBinding({ url: args.url, commitment: args.commitment, mandate });
       reasons.push(...binding.reasons);
-      if (binding.commitmentHash) {
-        const { method, network } = normalizePurchaseDescriptor(args.commitment);
-        if (method !== 'GET') reasons.push('purchase commitment must authorize GET');
-        if (network !== 'stellar:testnet') reasons.push('purchase commitment must authorize Stellar Testnet');
-      }
       try {
         const url = new URL(args.url);
         if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
@@ -518,6 +526,27 @@ export function createCallTool({
         });
       }
       const deployment = loadDeploymentImpl();
+      const expectedDepNetwork = /^(?:stellar:)?(?:pubnet|mainnet)$/i.test(String(deployment?.network ?? ''))
+        ? 'stellar:pubnet'
+        : 'stellar:testnet';
+      try {
+        const normalizedDesc = normalizePurchaseDescriptor(args.commitment);
+        if (normalizedDesc.network !== expectedDepNetwork) {
+          return attachProblem({
+            decision: 'reject', code: 'QuoteNetworkMismatch', status: 402,
+            amount: null, purpose: args.purpose ?? null,
+            commitmentHash: computePurchaseCommitment(normalizedDesc), mandateId: args.mandateId,
+            reason: `purchase commitment network (${normalizedDesc.network}) does not match configured vault network (${expectedDepNetwork})`,
+          });
+        }
+      } catch (descErr) {
+        return attachProblem({
+          decision: 'reject', code: 'MandateMismatch', status: 402,
+          amount: null, purpose: args.purpose ?? null,
+          commitmentHash: null, mandateId: args.mandateId,
+          reason: `invalid commitment descriptor: ${descErr?.message || descErr}`,
+        });
+      }
       const contractId = args.contractId || deployment?.contractId;
       const source = deployment?.agent;
       if (!contractId || !source) {

@@ -47,10 +47,11 @@ above 3 XLM queue for one-click human approval."
 
 ## 2:30–2:50 — Close
 **On screen:** Audit log, then README architecture + contract ID.
-**VO:** "AgentPay Guard: a Soroban allowance vault, a policy engine with human
-approval, and a pay-per-call merchant — live on Stellar testnet today, with a clear
-path to mainnet, USDC and x402-style agent payments. Code, contract ID and run
-instructions are in the repo. Thanks for watching."
+**VO:** "AgentPay Guard: a Soroban Protocol 30 Smart-Account Vault, on-chain buyer
+mandates, and Dual-Protocol x402 + MPP agent payments — verified live on both Stellar
+Testnet and Stellar Public Mainnet, with Circle USDC, 0-XLM agent signers, and CAP-0087
+Post-Quantum cold treasury governance. Code, contract IDs and run instructions are in
+the repo. Thanks for watching."
 
 ## Recording checklist
 - Contract must show a healthy vault balance and remaining allowance
@@ -60,4 +61,4 @@ instructions are in the repo. Thanks for watching."
 - Pre-open the contract + a spend tx on Stellar Expert in a second tab.
 - Do one full rehearsal: off-chain demo spends 9.5/25 XLM, contract demo spends
   2/25 XLM of the on-chain daily allowance per take.
-- Keep it under 3:00 — the video is a required submission item.
+- Keep it under 3:00 — demo video is optional under official rules, shipped for judge clarity.

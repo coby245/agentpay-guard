@@ -27,8 +27,9 @@ const PILOT_DISCLOSURE = '0 external human developers have participated in the p
 const USAGE = `Usage: node scripts/judge.mjs [--offline] [--json]
 
 Default: verify 31 Cockpit checks (19 live Testnet + 12 offline Chaos), 17 on-chain evidence checks,
-         plus CAP-0087 ML-DSA-65 Post-Quantum Owner offline (4 FIPS 204 vectors) & live Testnet checks (14 txs + 5 RPC drills).
---offline  Verify local commitments, recorded x402 Ed25519 + PQ ML-DSA-65 signatures, pilot fixture and 12 Chaos scenarios.
+         CAP-0087 ML-DSA-65 Post-Quantum Owner offline (4 FIPS 204 vectors) & live Testnet checks (14 txs + 5 RPC drills),
+         plus 18 live Stellar Public Mainnet Protocol 30 checks (Mainnet Vault CC3PEUCL…EBD2, 14 Mainnet txs, 6 persistent entries & TTLs).
+--offline  Verify local commitments, recorded x402 Ed25519 + PQ ML-DSA-65 signatures, Mainnet commitment, pilot fixture and 12 Chaos scenarios.
 --json     Write a single JSON scorecard. With npm, use npm run --silent judge -- --json.
 Web Judge Cockpit: ${WEB_COMMAND}, then open ${WEB_URL}
 `;
@@ -237,7 +238,7 @@ async function runJudge(offline) {
       return stage(livePq.liveVerified ? 1 : 0, 1, livePq);
     });
     mainnetProof = await runStage(18, async () => {
-      const liveMainnet = await checkMainnetReadiness({ offline: false });
+      const liveMainnet = await checkMainnetReadiness({ offline: false, skipBurnerProbe: true });
       const verifiedCount = liveMainnet.verifiedMainnetProof?.verifiedChecksCount ?? 0;
       return stage(
         liveMainnet.ok && liveMainnet.mainnetDeploymentStatus === 'verified_on_mainnet' ? verifiedCount : 0,

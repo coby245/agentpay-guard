@@ -125,7 +125,7 @@ export function computeX402SigningDigest(authPayloadHash, invoiceIdHex) {
 }
 
 export function createVaultSmartSigner({
-  vaultContractId, agentSecret, invoiceId, networkPassphrase = Networks.TESTNET,
+  vaultContractId, agentSecret, invoiceId, networkPassphrase = Networks.TESTNET, lockNetwork = false,
 }) {
   if (typeof vaultContractId !== 'string' || !vaultContractId.startsWith('C') ||
       !StrKey.isValidContract(vaultContractId)) {
@@ -154,6 +154,9 @@ export function createVaultSmartSigner({
       }
       const preAuth = xdrField(preimage, 'sorobanAuthorization');
       const netBytes = xdrBytes(xdrField(preAuth, 'networkId'));
+      if (lockNetwork && options.networkPassphrase !== undefined && options.networkPassphrase !== networkPassphrase) {
+        throw new TypeError('Call network passphrase conflicts with locked vault signer network passphrase');
+      }
       if (!netBytes || !networkId(options.networkPassphrase ?? networkPassphrase)
         .equals(Buffer.from(netBytes))) {
         throw new TypeError('Authorization preimage does not match the network passphrase');
@@ -168,6 +171,9 @@ export function createVaultSmartSigner({
         throw new RangeError('Authorization expiration must be a positive uint32 ledger sequence');
       }
       networkId(passphrase);
+      if (lockNetwork && passphrase !== networkPassphrase) {
+        throw new TypeError('Call network passphrase conflicts with locked vault signer network passphrase');
+      }
 
       // Protocol 30 / CAP-71 `sorobanCredentialsAddressV2` entries use `WithAddress` preimage.
       const rawCreds = xdrField(entry, 'credentials');

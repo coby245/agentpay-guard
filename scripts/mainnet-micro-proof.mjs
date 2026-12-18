@@ -82,7 +82,12 @@ const u32Val = (n) => val(Number(n), 'u32');
 const u64Val = (n) => val(BigInt(n), 'u64');
 
 export function resolveRepoRoot(cwd = process.cwd()) {
-  if (fs.existsSync(path.resolve(cwd, 'contracts/allowance-guard.wasm'))) return cwd;
+  if (
+    fs.existsSync(path.resolve(cwd, 'contracts/allowance-guard.wasm')) &&
+    fs.existsSync(path.resolve(cwd, 'package.json'))
+  ) {
+    return cwd;
+  }
   return DEFAULT_REPO_ROOT;
 }
 
@@ -101,8 +106,8 @@ export function formatStroopsToXlm(stroops) {
 }
 
 export function validateUtf8MemoText(memoText) {
-  if (typeof memoText !== 'string' || memoText.length === 0) {
-    throw new Error('`--memo` requires a non-empty text value (at most 28 UTF-8 bytes)');
+  if (typeof memoText !== 'string' || memoText.trim().length === 0) {
+    throw new Error('`--memo` requires a non-empty, non-whitespace text value (at most 28 UTF-8 bytes)');
   }
   const byteLen = Buffer.byteLength(memoText, 'utf8');
   if (byteLen > 28) {
@@ -356,16 +361,24 @@ async function getHorizonAccountStatus(publicKey) {
   };
 }
 
-async function getHorizonBaseReserveStroops() {
+async function getHorizonBaseReserveStroops({ strict = false } = {}) {
   try {
     const res = await fetch(`${MAINNET_HORIZON_URL}/ledgers?order=desc&limit=1`, {
       signal: AbortSignal.timeout(10_000),
     });
-    if (!res.ok) return DEFAULT_BASE_RESERVE_STROOPS;
+    if (!res.ok) {
+      if (strict) throw new Error(`Mainnet Horizon HTTP ${res.status} querying latest ledger base_reserve_in_stroops`);
+      return DEFAULT_BASE_RESERVE_STROOPS;
+    }
     const data = await res.json();
     const raw = data?._embedded?.records?.[0]?.base_reserve_in_stroops;
-    return Number.isInteger(raw) && raw > 0 ? BigInt(raw) : DEFAULT_BASE_RESERVE_STROOPS;
-  } catch {
+    if (!Number.isInteger(raw) || raw <= 0) {
+      if (strict) throw new Error('Mainnet Horizon latest ledger missing valid base_reserve_in_stroops');
+      return DEFAULT_BASE_RESERVE_STROOPS;
+    }
+    return BigInt(raw);
+  } catch (err) {
+    if (strict) throw new Error(`Unable to fetch authoritative Mainnet base_reserve_in_stroops: ${err.message || err}`);
     return DEFAULT_BASE_RESERVE_STROOPS;
   }
 }
@@ -1047,22 +1060,35 @@ async function runMainnetProof() {
   console.log(`Vault Explorer: ${MAINNET_EXPLORER_CONTRACT}${state.vaultId}`);
   console.log(`Remaining XLM in burner ${owner.publicKey()}: ${ownerAfter.xlmBalance} XLM`);
   console.log(`To sweep remaining XLM back to your personal wallet, run:`);
-  console.log(`  APG_CONFIRM_MAINNET=YES_SPEND_REAL_XLM npm run mainnet:sweep -- --to G_YOUR_WALLET [--memo YOUR_MEMO]`);
+  console.log(`  APG_CONFIRM_MAINNET=YES_SPEND_REAL_XLM npm run mainnet:sweep -- --to G_YOUR_WALLET [--memo YOUR_MEMO | --memo-id 123456]`);
 }
 
 export function parseSweepArgs(args) {
   let destination = '';
+  let seenTo = false;
   let memoType = 'none';
   let memoValue = null;
-  const forceIncomplete = args.includes('--force-incomplete');
+  let forceIncomplete = false;
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '--to') {
-      destination = args[i + 1] ?? '';
+    if (a === '--sweep') {
+      continue;
+    } else if (a === '--force-incomplete') {
+      forceIncomplete = true;
+    } else if (a === '--to') {
+      if (seenTo) throw new Error('Specify `--to` at most once');
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith('--')) {
+        throw new Error('`--to` flag requires a destination Stellar G... address');
+      }
+      destination = next;
+      seenTo = true;
       i++;
     } else if (a.startsWith('--to=')) {
+      if (seenTo) throw new Error('Specify `--to` at most once');
       destination = a.slice('--to='.length);
+      seenTo = true;
     } else if (a === '--memo') {
       if (memoType !== 'none') throw new Error('Specify at most one of `--memo` or `--memo-id`');
       const next = args[i + 1];
@@ -1089,6 +1115,11 @@ export function parseSweepArgs(args) {
       if (memoType !== 'none') throw new Error('Specify at most one of `--memo` or `--memo-id`');
       memoType = 'id';
       memoValue = validateMemoId(a.slice('--memo-id='.length));
+    } else {
+      throw new Error(
+        `Unknown argument "${a}" in mainnet:sweep (refusing to guess memo intent). ` +
+        'Supported flags: `--to G...`, `--memo TEXT`, `--memo-id UINT64`, `--force-incomplete`.',
+      );
     }
   }
   return {
@@ -1124,6 +1155,16 @@ async function sweepBurner(args) {
         `${destination} (${memoType}:${memoValue ?? ''}). Re-run with the original sweep arguments to reconcile it first.`,
       );
     }
+    // Reconcile in-flight sweep checkpoint FIRST before computing balances
+    const confirmed = await fetchHorizonTransaction(state.pendingClassic.hash);
+    if (confirmed?.successful) {
+      const doneHash = state.pendingClassic.hash;
+      state.txs.sweepBurner = doneHash;
+      state.pendingClassic = null;
+      saveState(statePath, state);
+      console.log(`Recovered already-confirmed sweepBurner to ${destination}: ${MAINNET_EXPLORER_TX}${doneHash}`);
+      return;
+    }
   }
   if (!forceIncomplete) {
     const hasUnwithdrawnDeposit = Boolean(state.txs?.depositVault && !state.txs?.ownerWithdrawCapital);
@@ -1142,29 +1183,28 @@ async function sweepBurner(args) {
   }
   const status = await getHorizonAccountStatus(owner.publicKey());
   if (!status.exists) {
-    if (pendingIsSweep && state.pendingClassic?.hash) {
-      const confirmed = await fetchHorizonTransaction(state.pendingClassic.hash);
-      if (confirmed?.successful) {
-        state.txs.sweepBurner = state.pendingClassic.hash;
-        state.pendingClassic = null;
-        saveState(statePath, state);
-      }
-    }
     if (state.txs?.sweepBurner) {
       console.log(`Burner already merged in previous sweep: ${MAINNET_EXPLORER_TX}${state.txs.sweepBurner}`);
       return;
     }
     throw new Error(`Burner ${owner.publicKey()} is not active on Mainnet.`);
   }
+  // Burner is still active on Mainnet -> clear any older completed sweep hash so a fresh sweep tx is built
+  if (!pendingIsSweep && state.txs?.sweepBurner) {
+    delete state.txs.sweepBurner;
+    saveState(statePath, state);
+  }
+
   const horizon = new sdk.Horizon.Server(MAINNET_HORIZON_URL);
   const feeStroops = 10_000n;
   let sweepMethod = 'accountMerge';
-  let sweptAmountXlm = status.xlmBalance;
+  let sweptAmountXlm = '0.0000000';
   let remainingReserveXlm = '0.0000000';
+  let baseReserve = DEFAULT_BASE_RESERVE_STROOPS;
 
   if (hasMemoFlag) {
     sweepMethod = `payment_with_memo_${memoType}`;
-    const baseReserve = await getHorizonBaseReserveStroops();
+    baseReserve = await getHorizonBaseReserveStroops({ strict: true });
     const reserveEntries = BigInt(Math.max(2, 2 + status.subentryCount + status.numSponsoring - status.numSponsored));
     const minBalanceStroops = reserveEntries * baseReserve;
     const balanceStroops = parseXlmToStroops(status.xlmBalance);
@@ -1177,6 +1217,22 @@ async function sweepBurner(args) {
     }
     sweptAmountXlm = formatStroopsToXlm(sendStroops);
     remainingReserveXlm = formatStroopsToXlm(balanceStroops - sendStroops - feeStroops);
+  } else {
+    if (status.subentryCount > 0 || status.numSponsoring > 0 || status.sellingLiabilitiesStroops > 0n) {
+      throw new Error(
+        `Burner ${owner.publicKey()} has subentries (${status.subentryCount}), sponsored reserves (${status.numSponsoring}), ` +
+        `or selling liabilities (${status.sellingLiabilitiesStroops} stroops) preventing accountMerge; use \`--memo\` / \`--memo-id\` payment instead.`,
+      );
+    }
+    const destStatus = await getHorizonAccountStatus(destination);
+    if (!destStatus.exists) {
+      throw new Error(`Destination account ${destination} is not activated on Stellar Mainnet (Horizon 404); accountMerge requires an existing destination account.`);
+    }
+    const balanceStroops = parseXlmToStroops(status.xlmBalance);
+    if (balanceStroops <= feeStroops) {
+      throw new Error(`Burner balance ${status.xlmBalance} XLM cannot cover merge fee (${formatStroopsToXlm(feeStroops)} XLM).`);
+    }
+    sweptAmountXlm = formatStroopsToXlm(balanceStroops - feeStroops);
   }
 
   const hash = await submitCheckpointedClassicStep(
@@ -1191,6 +1247,21 @@ async function sweepBurner(args) {
         networkPassphrase: sdk.Networks.PUBLIC,
       });
       if (hasMemoFlag) {
+        const freshNative = (acc.balances || []).find((b) => b.asset_type === 'native');
+        if (freshNative?.balance) {
+          const freshBal = parseXlmToStroops(freshNative.balance);
+          const freshLiab = parseXlmToStroops(freshNative.selling_liabilities ?? '0');
+          const freshEntries = BigInt(Math.max(
+            2,
+            2 + Number(acc.subentry_count ?? status.subentryCount) + Number(acc.num_sponsoring ?? status.numSponsoring) - Number(acc.num_sponsored ?? status.numSponsored),
+          ));
+          const freshSend = freshBal - (freshEntries * baseReserve) - freshLiab - feeStroops;
+          if (freshSend <= 0n) {
+            throw new Error(`Fresh burner balance ${freshNative.balance} XLM fell below minimum reserve + fee before signing.`);
+          }
+          sweptAmountXlm = formatStroopsToXlm(freshSend);
+          remainingReserveXlm = formatStroopsToXlm(freshBal - freshSend - feeStroops);
+        }
         builder.addMemo(memoType === 'id' ? sdk.Memo.id(memoValue) : sdk.Memo.text(memoValue));
         builder.addOperation(sdk.Operation.payment({
           destination,
@@ -1198,6 +1269,14 @@ async function sweepBurner(args) {
           amount: sweptAmountXlm,
         }));
       } else {
+        const freshNative = (acc.balances || []).find((b) => b.asset_type === 'native');
+        if (freshNative?.balance) {
+          const freshBal = parseXlmToStroops(freshNative.balance);
+          if (freshBal <= feeStroops) {
+            throw new Error(`Fresh burner balance ${freshNative.balance} XLM cannot cover merge fee.`);
+          }
+          sweptAmountXlm = formatStroopsToXlm(freshBal - feeStroops);
+        }
         builder.addOperation(sdk.Operation.accountMerge({ destination }));
       }
       return builder.setTimeout(120).build();
@@ -1260,7 +1339,7 @@ async function main(argv = process.argv.slice(2)) {
     await sweepBurner(argv);
     return;
   }
-  throw new Error('Usage: node scripts/mainnet-micro-proof.mjs [--init | --run | --sweep --to G... [--memo TEXT]]');
+  throw new Error('Usage: node scripts/mainnet-micro-proof.mjs [--init | --run | --sweep --to G... [--memo TEXT | --memo-id UINT64]]');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

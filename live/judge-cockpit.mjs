@@ -731,18 +731,39 @@ export function buildBrowserPilotReport({
 
 export const MAINNET_PROBE_CONFIG = Object.freeze({
   rpcUrls: Object.freeze(['https://mainnet.sorobanrpc.com', 'https://rpc.lightsail.network']),
+  horizonUrl: 'https://horizon.stellar.org',
   nativeXlmSac: 'CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA',
   circleUsdcSac: 'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75',
   vaultContractId: 'CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2',
   x402SmartAccountTransferTx: '9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa',
   zeroBalanceAgent: 'GD4FOSIW6UAKIAFONWVDS3LLA25HQEVICNZZGV6VNGM7WGQSQ3KKE3LJ',
+  txs: Object.freeze([
+    ['uploadWasm', '9a957de5cc9165241e25956ad49d819f67c6c3003c49d09fe8bf77be3cc2fa7d'],
+    ['createMerchant', '32126b0296be2e40d6198e8b12412acb03f220defb5da16de8b722065dc3fd75'],
+    ['createVault', 'f590641751bdf98e20fa6cfe20541f85b31b6c7cdf2640da35ce7a16789d3b26'],
+    ['allowMerchant', 'd644011951f653c757253d5f1445e45b06453d253c01f65dace96876de7b7706'],
+    ['setAgentSigner', '340a179c147eaeec654c078b67e55bf725a428f9e3697b0c02126fd3a2465bd5'],
+    ['depositVault', '825a714d83cad21d8007f279f04bdad0a327b7fb3b9f441b33227191d1423745'],
+    ['registerMandate', 'b1f4ca1165d591060b06303a86e2a48d9d2fc89ff37489ede16ab7e65ca6f8bd'],
+    ['registerInvoiceA', 'ab8a5bed1630c0e58cf40817d9917090f534b2e661d7557c7cd38d103a7ad72d'],
+    ['registerInvoiceB', 'a8171c1249d8275b916f5322cb383cc82d71104387b63f9f9aa120601ed87fbb'],
+    ['x402SmartAccountTransfer', '9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa'],
+    ['ownerCancelInvoice', '28c66a858962cbccbb1c65f79c09bdb2dc1afaa67a0d8b260b9034f866895004'],
+    ['merchantRefundInvoice', 'f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0'],
+    ['ownerWithdrawCapital', '1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b'],
+    ['mergeMerchantAccount', '095c4b96250a1b4bfca9317387a89b77b049fb790b83a76c358ae88016c11efa'],
+  ]),
   txCount: 14,
   ledgers: '66053289-66053312',
   wasmSha256: '11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba',
   wasmBytes: 28638,
 });
 
-export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE_CONFIG.rpcUrls) {
+export async function probeBrowserMainnetProtocol30(
+  sdk,
+  rpcUrls = MAINNET_PROBE_CONFIG.rpcUrls,
+  { verifyHorizonTxs = true, fetchImpl = globalThis.fetch } = {},
+) {
   if (!sdk?.rpc?.Server || !sdk?.Contract) throw new TypeError('Stellar SDK unavailable');
   const xField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
   const xSwitch = (obj) => (typeof obj?.switch === 'function' ? obj.switch().name : obj?.type);
@@ -795,6 +816,16 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
           throw new Error(`Mainnet Vault ${MAINNET_PROBE_CONFIG.vaultContractId} missing on ledger`);
         }
         const vData = xField(vEntry.val, 'contractData');
+        if (!vData) throw new Error('Mainnet Vault entry missing ContractData XDR payload');
+        const vAddr = sdk.Address.fromScAddress(xField(vData, 'contract')).toString();
+        if (vAddr !== MAINNET_PROBE_CONFIG.vaultContractId) {
+          throw new Error(`Mainnet Vault ContractData address mismatch: expected ${MAINNET_PROBE_CONFIG.vaultContractId}, got ${vAddr}`);
+        }
+        const vKey = xField(vData, 'key');
+        const vKeyType = xSwitch(vKey);
+        if (vKeyType && vKeyType !== 'scvLedgerKeyContractInstance') {
+          throw new Error(`Expected scvLedgerKeyContractInstance on Mainnet Vault, got ${vKeyType}`);
+        }
         const vExec = xField(xField(xField(vData, 'val'), 'instance'), 'executable');
         const vExecType = xSwitch(vExec);
         if (vExecType !== 'contractExecutableWasm') {
@@ -808,6 +839,39 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
         }
         vaultLiveUntilLedgerSeq = vEntry.liveUntilLedgerSeq ?? null;
       }
+
+      let verifiedTxCount = 0;
+      let horizonTxsVerified = false;
+      if (verifyHorizonTxs && sdk.Address?.fromScAddress && typeof fetchImpl === 'function') {
+        const txResults = await Promise.all(
+          MAINNET_PROBE_CONFIG.txs.map(async ([label, hash]) => {
+            const res = await fetchImpl(`${MAINNET_PROBE_CONFIG.horizonUrl}/transactions/${hash}`);
+            if (!res.ok) throw new Error(`Mainnet Horizon HTTP ${res.status} for ${label} (${hash})`);
+            const tx = await res.json();
+            if (tx.successful !== true) throw new Error(`Mainnet tx ${label} was not successful on Horizon`);
+            const ledgerSeq = tx.ledger ?? tx.ledger_attr ?? 0;
+            if (!Number.isInteger(ledgerSeq) || ledgerSeq <= 0) {
+              throw new Error(`Mainnet tx ${label} missing valid ledger number`);
+            }
+            if (sdk.TransactionBuilder?.fromXDR && sdk.Networks?.PUBLIC && typeof tx.envelope_xdr === 'string') {
+              const parsed = sdk.TransactionBuilder.fromXDR(tx.envelope_xdr, sdk.Networks.PUBLIC);
+              const computedHex = bytesToHex(parsed.hash());
+              if (computedHex !== hash) {
+                throw new Error(`Mainnet tx ${label} XDR envelope hash mismatch under Public Mainnet passphrase`);
+              }
+            }
+            return { label, hash, ledgerSeq };
+          }),
+        );
+        for (let i = 1; i < txResults.length; i++) {
+          if (txResults[i].ledgerSeq < txResults[i - 1].ledgerSeq) {
+            throw new Error(`Mainnet tx ${txResults[i].label} ledger precedes ${txResults[i - 1].label}`);
+          }
+        }
+        verifiedTxCount = txResults.length;
+        horizonTxsVerified = verifiedTxCount === MAINNET_PROBE_CONFIG.txs.length;
+      }
+
       const entriesLedger = Number.isSafeInteger(entries?.latestLedger) && entries.latestLedger > 0
         ? entries.latestLedger
         : latest.sequence;
@@ -823,7 +887,9 @@ export async function probeBrowserMainnetProtocol30(sdk, rpcUrls = MAINNET_PROBE
         vaultContractId: MAINNET_PROBE_CONFIG.vaultContractId,
         vaultWasmVerified: vaultWasmSha256 === MAINNET_PROBE_CONFIG.wasmSha256,
         vaultLiveUntilLedgerSeq,
-        txCount: MAINNET_PROBE_CONFIG.txCount,
+        recordedTxCount: MAINNET_PROBE_CONFIG.txCount,
+        verifiedTxCount,
+        horizonTxsVerified,
       };
       if (candidate.ok) return candidate;
       mismatchFallback ??= candidate;

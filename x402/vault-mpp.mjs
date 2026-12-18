@@ -53,14 +53,20 @@ const xdrField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[
 const xdrText = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('utf8') : String(v ?? ''));
 
 function passphraseForNetwork(caip2) {
-  if (caip2 === PUBNET_CAIP2 || caip2 === 'pubnet' || caip2 === 'mainnet') return Networks.PUBLIC;
-  if (caip2 === TESTNET_CAIP2 || caip2 === 'testnet') return Networks.TESTNET;
+  if (caip2 === PUBNET_CAIP2 || caip2 === 'stellar:mainnet' || caip2 === 'pubnet' || caip2 === 'mainnet' || caip2 === Networks.PUBLIC) {
+    return Networks.PUBLIC;
+  }
+  if (caip2 === TESTNET_CAIP2 || caip2 === 'testnet' || caip2 === Networks.TESTNET) {
+    return Networks.TESTNET;
+  }
   throw new TypeError(`Unsupported Stellar MPP network "${caip2}"`);
 }
 
 function normalizeCaip2(network) {
-  if (network === 'testnet' || network === TESTNET_CAIP2) return TESTNET_CAIP2;
-  if (network === 'pubnet' || network === 'mainnet' || network === PUBNET_CAIP2) return PUBNET_CAIP2;
+  if (network === 'testnet' || network === TESTNET_CAIP2 || network === Networks.TESTNET) return TESTNET_CAIP2;
+  if (network === 'pubnet' || network === 'mainnet' || network === 'stellar:mainnet' || network === PUBNET_CAIP2 || network === Networks.PUBLIC) {
+    return PUBNET_CAIP2;
+  }
   throw new TypeError(`Unsupported Stellar MPP network "${network}"`);
 }
 
@@ -266,12 +272,12 @@ export async function createVaultMppCredential({
   const amount = BigInt(req.amount);
   if (amount <= 0n) throw new RangeError('MPP challenge amount must be positive');
 
-  const signer = createVaultSmartSigner({ vaultContractId, agentSecret, invoiceId, networkPassphrase });
+  const signer = createVaultSmartSigner({ vaultContractId, agentSecret, invoiceId, networkPassphrase, lockNetwork: true });
   const server = new rpc.Server(resolvedRpcUrl);
-  if (caip2 === PUBNET_CAIP2 && typeof server.getNetwork === 'function') {
+  if (typeof server.getNetwork === 'function') {
     const net = await server.getNetwork();
     if (net?.passphrase && net.passphrase !== networkPassphrase) {
-      throw new Error(`RPC passphrase mismatch on ${resolvedRpcUrl}: expected Mainnet passphrase`);
+      throw new Error(`RPC passphrase mismatch on ${resolvedRpcUrl}: expected "${networkPassphrase}", got "${net.passphrase}"`);
     }
   }
 
