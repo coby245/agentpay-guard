@@ -1265,6 +1265,10 @@ export async function verifyPqEvidenceLiveOnChain(
   };
   const extractWasmHex = (entry, label) => {
     const exec = extractExecutable(entry, label);
+    const execType = typeof exec?.switch === 'function' ? exec.switch().name : exec?.type;
+    if (execType !== 'contractExecutableWasm') {
+      throw new Error(`Expected direct contractExecutableWasm on ${label} (CAP-0085 external refs rejected per Advisory #2092), got ${execType}`);
+    }
     const raw = xdrField(exec, 'wasmHash');
     const b = raw instanceof Uint8Array ? raw : raw?.value;
     if (!b) throw new Error(`Expected WASM executable on ${label}`);

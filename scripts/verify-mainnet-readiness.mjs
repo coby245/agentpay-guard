@@ -64,6 +64,11 @@ function decodeInstanceWasmHashHex(entryVal) {
   const scVal = xdrField(data, 'val');
   const instance = xdrField(scVal, 'instance');
   const executable = xdrField(instance, 'executable');
+  if (!executable) return null;
+  const execType = typeof executable?.switch === 'function' ? executable.switch().name : executable?.type;
+  if (execType !== 'contractExecutableWasm') {
+    throw new Error(`Mainnet vault instance must use direct contractExecutableWasm (CAP-0085 external refs rejected per Advisory #2092), got ${execType}`);
+  }
   const wasmHash = xdrField(executable, 'wasmHash');
   if (!wasmHash) return null;
   return Buffer.from(xdrBytes(wasmHash)).toString('hex');

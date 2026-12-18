@@ -825,6 +825,7 @@ export async function probeBrowserPqOwnerGovernance(sdk, rpcUrl = PQ_OWNER_PROOF
     throw new TypeError('Stellar SDK unavailable');
   }
   const xField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
+  const xSwitch = (obj) => (typeof obj?.switch === 'function' ? obj.switch().name : obj?.type);
   const bytesToHex = (arr) => Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
   const server = new sdk.rpc.Server(rpcUrl);
 
@@ -839,7 +840,12 @@ export async function probeBrowserPqOwnerGovernance(sdk, rpcUrl = PQ_OWNER_PROOF
     const data = xField(e.val, 'contractData');
     const cAddr = sdk.Address.fromScAddress(xField(data, 'contract')).toString();
     const inst = xField(xField(data, 'val'), 'instance');
-    const rawHash = xField(xField(inst, 'executable'), 'wasmHash');
+    const exec = xField(inst, 'executable');
+    const execType = xSwitch(exec);
+    if (execType !== 'contractExecutableWasm') {
+      throw new Error(`Expected direct contractExecutableWasm on ${cAddr} (CAP-0085 external refs rejected per Advisory #2092), got ${execType}`);
+    }
+    const rawHash = xField(exec, 'wasmHash');
     const hashBytes = rawHash instanceof Uint8Array
       ? rawHash
       : (rawHash?.value instanceof Uint8Array ? rawHash.value : null);

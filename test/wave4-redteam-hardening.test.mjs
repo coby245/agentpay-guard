@@ -29,8 +29,10 @@ import {
 import { guardedFetch } from '../sdk/guarded-fetch.mjs';
 import {
   APPROVED_DESCRIPTOR,
+  PQ_OWNER_PROOF_CONFIG,
   formatOrderProblemDetails,
   probeBrowserMainnetProtocol30,
+  probeBrowserPqOwnerGovernance,
 } from '../live/judge-cockpit.mjs';
 import { createApp } from '../src/server.mjs';
 import {
@@ -39,11 +41,14 @@ import {
 } from '../mcp/server.mjs';
 import { verifyPqEvidenceOffline } from '../scripts/verify-pq-owner-testnet.mjs';
 import {
+  EXPECTED_WASM_SHA256,
+  REQUIRED_MAINNET_TX_LABELS,
   computeAccountSpendableStroops,
   extractReturnValueScVal,
   lockPrivateFilePermissions,
   parseSweepArgs,
 } from '../scripts/mainnet-micro-proof.mjs';
+import { verifyMainnetEvidenceOnChain } from '../scripts/verify-mainnet-readiness.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -441,4 +446,80 @@ test('Codex 7: Mainnet sweep --memo-id, spendable reserve math, TransactionMeta 
       try { fs.unlinkSync(tmpFile); } catch { /* ignore */ }
     }
   }
+});
+
+test('CAP-0085 / Stellar Advisory #2092: verifiers explicitly reject contractExecutableExternalRef instances', async () => {
+  const owner = sdk.Keypair.random().publicKey();
+  const merchant = sdk.Keypair.random().publicKey();
+  const agent = sdk.Keypair.random().publicKey();
+  const vaultId = makeContractAddress();
+
+  const makeExtRefInstanceEntry = (contractAddr) => ({
+    val: sdk.xdr.LedgerEntryData.contractData(
+      new sdk.xdr.ContractDataEntry({
+        ext: sdk.xdr.ExtensionPoint.v0(),
+        contract: sdk.Address.fromString(contractAddr).toScAddress(),
+        key: sdk.xdr.ScVal.scvLedgerKeyContractInstance(),
+        durability: sdk.xdr.ContractDataDurability.persistent,
+        val: sdk.xdr.ScVal.scvContractInstance(
+          new sdk.xdr.ScContractInstance({
+            executable: sdk.xdr.ContractExecutable.contractExecutableExternalRef(
+              new sdk.xdr.ContractExecutableExternalRef({
+                executableOwner: sdk.Address.fromString(owner).toScAddress(),
+                tag: 'cap85-mutable-ref',
+              }),
+            ),
+            storage: null,
+          }),
+        ),
+      }),
+    ),
+  });
+
+  // 1. Browser PQ Owner Governance probe rejects CAP-0085 external refs
+  const mockSdkExtRef = {
+    ...sdk,
+    rpc: {
+      Server: class {
+        async getLedgerEntries() {
+          return {
+            entries: [
+              makeExtRefInstanceEntry(PQ_OWNER_PROOF_CONFIG.pqOwnerContractId),
+              makeExtRefInstanceEntry(PQ_OWNER_PROOF_CONFIG.vaultContractId),
+            ],
+            latestLedger: 6306550,
+          };
+        }
+      },
+    },
+  };
+  await assert.rejects(
+    () => probeBrowserPqOwnerGovernance(mockSdkExtRef, 'https://mock-testnet.invalid'),
+    /CAP-0085|contractExecutableExternalRef|Advisory #2092/i,
+  );
+
+  // 2. Mainnet on-chain verifier rejects CAP-0085 external refs even if ContractCode entry is present
+  const codeEntry = {
+    val: sdk.xdr.LedgerEntryData.contractCode(
+      new sdk.xdr.ContractCodeEntry({
+        ext: sdk.xdr.ContractCodeEntryExt.v0(),
+        hash: Buffer.from(EXPECTED_WASM_SHA256, 'hex'),
+        code: Buffer.from([0x00, 0x61, 0x73, 0x6d]),
+      }),
+    ),
+  };
+  const evidence = {
+    schema: 'agentpay-guard/evidence-v66-mainnet@1',
+    network: 'stellar:pubnet',
+    networkPassphrase: sdk.Networks.PUBLIC,
+    wasm: { sha256: EXPECTED_WASM_SHA256, bytes: 28638 },
+    vault: { contractId: vaultId, owner, merchant, zeroBalanceAgent: agent },
+    txs: Object.fromEntries(REQUIRED_MAINNET_TX_LABELS.map((l, i) => [l, String(i + 1).padStart(64, 'b')])),
+  };
+  await assert.rejects(
+    () => verifyMainnetEvidenceOnChain(evidence, {
+      getLedgerEntries: async () => ({ entries: [makeExtRefInstanceEntry(vaultId), codeEntry] }),
+    }),
+    /CAP-0085|contractExecutableExternalRef|Advisory #2092/i,
+  );
 });
