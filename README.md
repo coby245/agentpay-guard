@@ -18,7 +18,9 @@ Zero-install browser audit terminal and 60-second developer pilot trial for **Ag
 - **Flagship XLM Smart-Account Vault:** [`CAFAXY4KCV6KXLEMDQ2B7AY62SY4ZGW7ANBHS3NA42HFDYUXL4RI5ZC4`](https://stellar.expert/explorer/testnet/contract/CAFAXY4KCV6KXLEMDQ2B7AY62SY4ZGW7ANBHS3NA42HFDYUXL4RI5ZC4)
 - **Circle Testnet USDC (`x402 v2`) Smart-Account Vault:** [`CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5`](https://stellar.expert/explorer/testnet/contract/CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5)
 - **Stellar MPP (`WWW-Authenticate: Payment`) Smart-Account Vault:** [`CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6`](https://stellar.expert/explorer/testnet/contract/CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6)
-- **Pinned On-Chain WASM SHA-256 (`28,638` bytes):** `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`
+- **CAP-0087 (`ML-DSA-65`) Post-Quantum Cold Owner Smart Account:** [`CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP`](https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP)
+- **PQ-Governed Unmodified Vault (`28,638`B):** [`CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF`](https://stellar.expert/explorer/testnet/contract/CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF)
+- **Pinned On-Chain Vault WASM SHA-256 (`28,638` bytes):** `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`
 
 > **Pilot Preview Notice:** During the pre-submission developer pilot window, this public `main` branch hosts the compiled zero-backend browser verifier, RFC 9457 problem registry, and issue tracker. The full open-source Soroban Protocol 30 workspace, SDK, MCP server, and automated test suite publish to this repository ahead of the Stellar Hacks: Full Orbit submission close (`Dec 29, 2026`). External human pilot participants recorded so far: **0**.
 
