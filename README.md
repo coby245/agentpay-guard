@@ -2,6 +2,7 @@
 
 Zero-install browser audit terminal and 60-second developer pilot trial for **AgentPay Guard** on Stellar Soroban (Protocol 30).
 
+- **▶ Watch 2m30s Mainnet & Prompt-Injection Demo Video (YouTube):** https://youtu.be/-HMRNQEO0p8
 - **Live Web Terminal & 60s Browser Pilot:** https://coby245.github.io/agentpay-guard/
 - **Download Standalone 1-File Verifier:** https://coby245.github.io/agentpay-guard/AgentPay-Guard-v6.6.html
 - **RFC 9457 Problem Details Registry:** https://coby245.github.io/agentpay-guard/problems/
