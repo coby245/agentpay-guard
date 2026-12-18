@@ -1,32 +1,62 @@
-# AgentPay Guard v6.6 | Submission draft
+# AgentPay Guard | Submission draft
 
-AgentPay Guard lets developers authorize AI agents to buy a specific metered API product on Stellar without placing funds on the agent's signing key. The buyer approves a canonical v2 purchase commitment covering the SKU, canonical sorted URL query, method, path, asset, merchant, price bound and expiry. A Soroban Protocol 30 Smart-Account Vault (`CustomAccountInterface::__check_auth`) holds the funds and enforces the commitment, allowlist, invoice kill-switch and cumulative budget across both **HTTP `x402 v2`** and **Stellar `MPP` (`WWW-Authenticate: Payment`)**. [Commitment specification](purchase-commitment.md) · [Stellar Agent Skill](../skills/agentpay-guard/SKILL.md)
+**Tagline:** Give your AI agent a purchase order, not a wallet.
 
-- **▶ Demo Video (2m30s, 1080p · Live Mainnet 14-Tx Horizon Proof & Prompt-Injection Firewall):** [https://youtu.be/-HMRNQEO0p8](https://youtu.be/-HMRNQEO0p8)
-
-## Judge Quick-Start (60 Seconds · Zero Wallet Extension Required)
-
-1. **Fastest · Judge Cockpit (~60s).** Open the [Live Judge Cockpit (GitHub Pages)](https://coby245.github.io/agentpay-guard/) or open `AgentPay-Guard-v6.6.html` directly from disk ([download 1-file HTML](https://coby245.github.io/agentpay-guard/AgentPay-Guard-v6.6.html)); from a source checkout, run `npm run live` and open `http://127.0.0.1:4021/`. Click **▶ Run 31-Check Live Audit** (19 live Testnet RPC checks + 12 offline Chaos models) and **Copy Scorecard**. In **HTTP 402 Quote & Mandate Tamper Ticket**, select **Query ?tier=pro** at **1.5 XLM**, click **Simulate Order on Stellar Testnet** to observe `MandateMismatch (#16)`, and click **Copy RFC 9457 JSON** to inspect the `application/problem+json` diagnostic (`signedStroops: "0"`). Switch XLM to USDC to see Layer 1 pre-sign rejection, or click **60s Browser Pilot** for the guided 3-check trial. [Live Judge Cockpit](https://coby245.github.io/agentpay-guard/) · [Local Web App](http://127.0.0.1:4021/) · [Standalone instructions](../README.md#try-v66)
-2. **Unified CLI · One command.** After `npm run setup:all` on **Node.js 24.8.0 or newer** (OpenSSL 3.5+, required for native FIPS 204 `ML-DSA-65` context domain separation), run `node ./bin/agentpay-guard.mjs judge` (or `npm run judge`) from the repository root. Use `node ./bin/agentpay-guard.mjs judge --json` for the live scorecard (including Testnet + CAP-0087 Post-Quantum Owner + 18-check Stellar Public Mainnet proof), `npm run verify:pq` for the 14-tx + 5-drill Post-Quantum Owner live verifier, `npm run mainnet:check` for the 18-check Stellar Public Mainnet verifier ([Mainnet Vault `CC3PEUCL…EBD2`](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2)), or `node ./bin/agentpay-guard.mjs problem prompt-injected-query` for RFC 9457 output. [Unified CLI](../bin/agentpay-guard.mjs) · [Judge CLI](../scripts/judge.mjs) · [Mainnet evidence](evidence-v66-mainnet.json)
-3. **Go deeper · Varial v7.0 / Sandbox Wallet (~80–95s live Testnet) or Dual-Protocol MCP (instant).** In **Live Testnet Vault Deployer**, connect **Varial Wallet Buyer Owner Mode (`@stellar/varial-sdk v7.0`)** to run the 5-step resumable owner setup on your own Testnet `G...` account, or click **Run Full Live Sandbox Automatically (Steps 1→4)** with zero extension needed. In **Ledger Explorer & MCP RPC**, select **Stellar MPP Charge** or **x402 v2 Happy Path** and click **Inspect 5-Tool Agent Flow**. [MCP guide](../mcp/README.md) · [Video guide](demo-v6.md)
-
-The Cockpit checks one live vault, three same-price orders, five lifecycle proofs, ten Soroban drills and twelve modeled Chaos faults. The offline file can verify hashes and run the **12 local Chaos checks**. The other **19 checks require Testnet RPC**. Copy the scorecard to preserve the observed result. [Evidence boundaries](SECURITY.md#v66-judge-cockpit-verification-boundaries)
-
-## Recorded proof on Stellar Testnet
-
-v6.6 uses the pinned 28,638-byte WASM across the XLM Flagship Vault, Circle Testnet USDC Vault, MPP Smart-Account Vault, and PQ-Governed Vault, SHA-256 `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba` (Soroban instance, WASM code, and persistent record TTLs across all 7 Testnet contracts extended to `liveUntilLedgerSeq ≥ 7,556,096` at ledger `6,306,102`, past February 2027). [XLM vault](https://stellar.expert/explorer/testnet/contract/CAFAXY4KCV6KXLEMDQ2B7AY62SY4ZGW7ANBHS3NA42HFDYUXL4RI5ZC4) · [Circle USDC vault](https://stellar.expert/explorer/testnet/contract/CA7BE5CFSKLIS72TSY4QMGOZCU275Z64BQSERZGJVOY2WQDK722GKZJ5) · [MPP vault](https://stellar.expert/explorer/testnet/contract/CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6) · [x402 Evidence JSON](evidence-v64-flagship.json) · [MPP Evidence JSON](evidence-v66-mpp.json) · [PQ Evidence JSON](evidence-v66-pq.json)
-
-| What to verify | Recorded outcome |
+| DoraHacks field | Value |
 | --- | --- |
-| Three orders, same price | At ledger **6282076**, unsigned simulations accepted the original **1.5 XLM** invoice and blocked each same-price query and SKU substitution with `MandateMismatch (#16)`. |
-| Buyer mandate and invoice spend | A **20 XLM** cumulative mandate authorized the purchase. The vault paid **1.5 XLM** on a registered invoice. [Mandate](https://stellar.expert/explorer/testnet/tx/af755292729f52dff359b045ac92e5b9452b3b78b71e8c2b9547af6435144f80) · [Paid invoice](https://stellar.expert/explorer/testnet/tx/af80c61bb80e0ee51b3e8019f8f182cc13c98c7e54e565b963f62f16878ca272) |
-| Merchant refund and single-invoice cancellation | The refund returned **1.5 XLM** while gross caps stayed consumed. Duplicate refund simulation returned `#23`. Cancelling a separate unpaid invoice invalidated a signed x402 proof in simulation with `#26`. [Refund](https://stellar.expert/explorer/testnet/tx/49581c63b68438cf5638d52535cd6c3727274016a224411ae7aa0dd821233140) · [Cancellation](https://stellar.expert/explorer/testnet/tx/7dd272e6255272cee3f3ef159a53e62211e07384843b013a1b7dc2c1bcd2b9cf) |
-| HTTP `x402 v2` Circle USDC (`0 XLM / 0 USDC` agent) | Hosted x402.org sponsored a **0.01 USDC** vault payment with HTTP **402 → 200**, replay **402**, and an Ed25519 signing key holding **0 XLM / 0 USDC**. Signed XLM simulation measured **20,489 stroops**. [XLM transfer](https://stellar.expert/explorer/testnet/tx/99b153e7fed7df5deea945f98ecef37e0d74162a51c4873f0692ca8c09790f86) · [HTTP x402 settlement](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) |
-| Stellar `MPP` Charge (`draft-stellar-charge-00`, `0 XLM` agent) | HTTP `402` (`WWW-Authenticate: Payment`) → `Authorization: Payment` (`did:pkh:stellar:testnet:CCXA…TPO6`) → `HTTP 200` + `Payment-Receipt` settled **1.50 XLM** on-chain while zero-balance agent `GAI2BF…M23O` stayed `404` on Horizon before and after. [MPP mandate](https://stellar.expert/explorer/testnet/tx/4b66012f45d516f1585fa60bc12614ad29751a352125af7fe7d8b8c5b7c328a3) · [MPP settlement](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703) |
-| Post-Quantum Cold Owner (`CAP-0071-02` + `CAP-0087 ML-DSA-65`) | [`PqOwnerAccount` `CCF3OY3B…CUNP`](https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP) (`16,842`B WASM `09e668ab…e0ac53`) governs unmodified [`AllowanceGuard` `CDKVJTJ6…3XJF`](https://stellar.expert/explorer/testnet/contract/CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF) (`28,638`B WASM) with NIST FIPS 204 `ML-DSA-65` (`1,952`B pubkey, `3,309`B signature, mandatory PoP, verified bidirectional `bind_vault` + `invoice_only=true`, `key_epoch` revocation, and immutable cold-treasury withdrawal lock; `23,790` stroops resource fee on cold withdrawal) alongside a `0 XLM` Ed25519 agent settling **1.50 XLM** over `MPP`. [PQ mandate](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) · [PQ MPP settlement](https://stellar.expert/explorer/testnet/tx/dcca7c77e04b543bad37d6170dcb04dcbb9940c17a043ed57d22a7cc50d65c89) · [PQ key rotation](https://stellar.expert/explorer/testnet/tx/773bd8a565d98537e30276cebdd0115479c298c13c6e06d87f8212291d5d47a3) · [PQ cold withdraw](https://stellar.expert/explorer/testnet/tx/36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e) · [PQ Evidence JSON](evidence-v66-pq.json) |
+| Repository | [GitHub](https://github.com/coby245/agentpay-guard) |
+| Live demo | [AgentPay Guard](https://coby245.github.io/agentpay-guard/) |
+| Demo video (2m30s) | [Mainnet demo](https://youtu.be/-HMRNQEO0p8) |
+| Mainnet contract | `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2` |
 
-The contract compares the hash supplied by the invoice to the buyer's mandate. The merchant remains responsible for delivery. Live Stellar Public Mainnet verification (`npm run mainnet:check`, [`docs/evidence-v66-mainnet.json`](evidence-v66-mainnet.json)) verifies Mainnet Vault [`CC3PEUCL…EBD2`](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2) (`mainnetDeploymentStatus: "verified_on_mainnet"`, 18/18 checks across 14 live Mainnet Protocol 30 transactions at Ledgers `66,053,289–66,053,312`, CAP-71 `0 XLM` agent spend [`tx 9b387488…`](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa), `0.5000000 XLM` Vault deposit 100% recovered to `0` stroops; historical 14-tx Mainnet network & WASM upload rent fees totaled `31.2501418 XLM`). The contract has yet to undergo an independent paid security audit. [Security and resource audit](SECURITY.md)
+Paste the project description below into DoraHacks.
 
-## Developer audience and pilot (snapshot as of 2026-12-18)
+---
 
-The target market is developers integrating paid API access into agent workflows. As of **2026-12-18**, **0 external human developers** have participated and there are **0 external pilot results** (`npm run pilot:verify -- docs/pilot-results` requires at least 1 consent-confirmed external report before claiming external traction). Antigravity and nine Codex agents conducted internal development and QA across v6.2 → v6.3 → v6.4 → v6.5 → v6.6. [Pilot protocol](pilot.md) · [Team workflow](team-workflow.md)
+## Give AI agents a purchase order
+
+AgentPay Guard is a Stellar vault for developers building agents that buy API access or data. A spending cap can allow a 1.5 XLM payment even if the agent asks for the wrong product tier. In our demo, changing the query to `?tier=pro` changes the order while the price stays at 1.5 XLM.
+
+The buyer sets a budget and expiry and approves a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. The payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. At payment it requires a matching, unused invoice and an active mandate with enough budget.
+
+The vault holds the funds. In the recorded x402 and MPP Testnet payments, the agent signed with an unfunded key and a sponsor paid network fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid only once.
+
+## Try it in a browser
+
+Open the demo. You can run it without a wallet or installation. [Live demo](https://coby245.github.io/agentpay-guard/)
+
+1. Click **Run 31-Check Live Audit**. It runs 19 live Testnet checks and 12 local fault simulations.
+2. In the **Tamper Ticket**, choose **Query ?tier=pro**. The price stays at 1.5 XLM.
+3. Click **Simulate Order on Stellar Testnet**. The unsigned contract simulation returns `MandateMismatch (#16)`.
+
+To run it from source, use Node.js 24.8 or newer:
+
+```sh
+git clone https://github.com/coby245/agentpay-guard.git
+cd agentpay-guard
+npm run setup:all
+npm run judge
+```
+
+The judge command runs the 31 checks (19 on Testnet, 12 local models), then verifies the recorded Testnet, post-quantum owner and Mainnet evidence. It needs internet access and runs without keys. The repository includes a JavaScript SDK and an MCP server with five tools.
+
+## Check the Stellar transactions
+
+| Network | Result | Evidence |
+| --- | --- | --- |
+| Mainnet | The 14-transaction run deployed the vault, registered a buyer mandate, paid and refunded one invoice, and cancelled another. The full 0.5 XLM deposit was recovered. The run incurred about 31.25 XLM in network fees, mostly from the one-time WASM upload (30.82 XLM). The agent payment itself cost about 0.0016 XLM. | [Vault](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2), [Approval](https://stellar.expert/explorer/public/tx/b1f4ca1165d591060b06303a86e2a48d9d2fc89ff37489ede16ab7e65ca6f8bd), [Payment](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa), [Refund](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0), [Cancellation](https://stellar.expert/explorer/public/tx/28c66a858962cbccbb1c65f79c09bdb2dc1afaa67a0d8b260b9034f866895004), [Withdrawal](https://stellar.expert/explorer/public/tx/1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b) |
+| Testnet | Paid 0.01 Circle USDC using x402 v2 through the hosted x402.org facilitator. | [x402 payment](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) |
+| Testnet | Paid 1.5 XLM using Stellar MPP. A separate invoice lifecycle test refunded 1.5 XLM. | [MPP payment](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703), [Refund](https://stellar.expert/explorer/testnet/tx/49581c63b68438cf5638d52535cd6c3727274016a224411ae7aa0dd821233140) |
+| Testnet | An ML-DSA-65 account owned a vault and registered a buyer mandate. | [Owner contract](https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP), [Mandate](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) |
+
+If StellarExpert is rate-limited, check the same Mainnet records on Horizon: [Payment](https://horizon.stellar.org/transactions/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa), [Refund](https://horizon.stellar.org/transactions/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0), [Withdrawal](https://horizon.stellar.org/transactions/1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b).
+
+## How it compares
+
+OpenZeppelin's Stellar smart-account framework includes a policy that caps transfers of a chosen token over a rolling window. [OpenZeppelin policies](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)
+
+SpendGuard applies daily and per-payment caps, a merchant allowlist and an emergency pause to x402 USDC payments. AgentPay Guard focuses on a buyer-approved purchase hash that the vault checks through a one-time invoice. We show this purchase flow with both x402 and Stellar MPP. [SpendGuard repository](https://github.com/deegalabs/stellar-402-spendguard)
+
+## Pilot and limits
+
+As of December 18, 2026, the project had recorded zero external developer pilots. AI coding agents contributed to development and internal testing. The sample merchant serves demo data, and delivery still depends on the merchant. The contract has yet to receive an independent security audit.

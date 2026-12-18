@@ -17,11 +17,9 @@
 // signing and confirmed/released by the caller after settlement, so
 // parallel payments cannot race past a cap. A corrupt audit log fails
 // closed (gate refuses) instead of silently resetting the accounting.
-// Reservations expire (default 10 min): if the process dies between
-// reserve and confirm/release, startup reconciliation releases the
-// expired reservation so caps are not wedged forever, and an expired
-// unconfirmed reservation no longer counts toward caps. A lock directory
-// next to the audit log serializes journal updates across processes.
+// Unsubmitted reservations expire (default 10 min). Once the payment
+// is sent, its reservation holds capacity until the outcome is known.
+// A lock directory next to the audit log serializes journal updates.
 import fs from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -115,7 +113,7 @@ export async function readPayerBalance(sourcePub, assetContractId) {
 }
 
 // --- audit log accounting (fail-closed) ---------------------------------
-// Events: reserved -> confirmed | released; blocked (no reservation);
+// Events: reserved -> submitted -> confirmed | released; blocked (no reservation);
 // legacy "allowed" counts as confirmed. A reservation counts toward caps
 // from the moment it is taken, so concurrent payments see each other.
 
@@ -144,6 +142,7 @@ export function parseAudit(text) {
         }
         case "released":
         case "confirmed":
+        case "submitted":
           if (!validReservationId(event.reservationId)) throw new Error();
           break;
         case "blocked":
@@ -173,9 +172,9 @@ function readAudit(auditPath) {
 
 /**
  * Today's (UTC) gate-approved x402 totals from audit events:
- * { total, merchant } in stroops. Active reservations hold capacity until
- * settlement or expiry, including across midnight. Settled totals belong
- * to the UTC day of the first confirmation.
+ * { total, merchant } in stroops. Active reservations hold capacity across
+ * midnight, and only unsubmitted reservations can expire. Settled totals
+ * belong to the UTC day of the first confirmation.
  */
 export const RESERVATION_TTL_MS = Number(process.env.X402_RESERVATION_TTL_MS || 10 * 60 * 1000);
 
@@ -186,40 +185,62 @@ function reservationExpiryMs(e) {
 }
 
 export function approvedTodayFromEvents(events, merchant, now = new Date()) {
+  const { total, merchant: merchantTotal } = approvedTotals(events, merchant, now);
+  return { total, merchant: merchantTotal };
+}
+
+function approvedTotals(events, merchant, now, mandateId = null) {
   const startOfDay = Date.parse(now.toISOString().slice(0, 10));
   const nowMs = now.getTime();
   const released = new Set();
+  const submitted = new Set();
   const confirmed = new Map();
   for (const event of events) {
     const at = Date.parse(event.at);
     if (at > nowMs || !event.reservationId) continue;
     if (event.decision === "released") released.add(event.reservationId);
+    if (event.decision === "submitted") submitted.add(event.reservationId);
     if (event.decision === "confirmed" && !confirmed.has(event.reservationId)) {
       confirmed.set(event.reservationId, at);
     }
   }
   let total = 0n;
   let merchantTotal = 0n;
+  let mandateTotal = 0n;
   for (const event of events) {
     const at = Date.parse(event.at);
     if (at > nowMs) continue;
+    let countsToday;
     if (event.decision === "allowed") {
-      if (at < startOfDay || released.has(event.reservationId)) continue;
+      if (released.has(event.reservationId)) continue;
+      countsToday = at >= startOfDay;
     } else if (event.decision === "reserved") {
       const confirmedAt = confirmed.get(event.reservationId);
       if (confirmedAt !== undefined) {
-        if (confirmedAt < startOfDay) continue;
-      } else if (released.has(event.reservationId) || reservationExpiryMs(event) <= nowMs) {
+        countsToday = confirmedAt >= startOfDay;
+      } else if (released.has(event.reservationId) ||
+                 (!submitted.has(event.reservationId) && reservationExpiryMs(event) <= nowMs)) {
         continue;
+      } else {
+        countsToday = true;
       }
     } else {
       continue;
     }
     const amt = BigInt(event.amountStroops);
-    total += amt;
-    if (event.payTo === merchant) merchantTotal += amt;
+    if (countsToday) {
+      total += amt;
+      if (event.payTo === merchant) merchantTotal += amt;
+    }
+    // Older audit records without a mandate identifier still debit the
+    // corresponding merchant's budget conservatively.
+    if (mandateId && event.payTo === merchant &&
+        (event.vault == null || event.vault === VAULT_CONTRACT_ID) &&
+        (event.mandateId == null || String(event.mandateId).toLowerCase() === mandateId)) {
+      mandateTotal += amt;
+    }
   }
-  return { total, merchant: merchantTotal };
+  return { total, merchant: merchantTotal, mandate: mandateTotal };
 }
 
 export function approvedTodayFromAudit(merchant, now = new Date(), auditPath = AUDIT_PATH) {
@@ -236,6 +257,7 @@ export function approvedTodayFromAudit(merchant, now = new Date(), auditPath = A
 export function evaluatePolicy(policy, {
   amountStroops, payTo, asset, network,
   approvedTodayTotal = 0n, approvedTodayMerchant = 0n,
+  approvedMandateTotal = approvedTodayMerchant,
   mandate = null, commitment = null, payerBalance = null,
 }) {
   const reasons = [];
@@ -277,9 +299,9 @@ export function evaluatePolicy(policy, {
     if (mandate.latestLedger != null && mandate.latestLedger >= mandate.expiryLedger) {
       reasons.push(`mandate expired at ledger ${mandate.expiryLedger} (now ${mandate.latestLedger})`);
     }
-    if (mandate.spent + approvedTodayMerchant + amountStroops > mandate.maxAmount) {
+    if (mandate.spent + approvedMandateTotal + amountStroops > mandate.maxAmount) {
       reasons.push(
-        `mandate budget exceeded: spent ${mandate.spent} + x402 today ${approvedTodayMerchant} + ${amountStroops} > max ${mandate.maxAmount}`,
+        `mandate budget exceeded: spent ${mandate.spent} + x402 ${approvedMandateTotal} + ${amountStroops} > max ${mandate.maxAmount}`,
       );
     }
     if (!commitment) {
@@ -449,8 +471,7 @@ function withAuditLock(auditPath, action) {
 }
 
 /**
- * Startup reconciliation: release every reservation that expired
- * without a confirm/release (process died between reserve and settle),
+ * Startup reconciliation: release expired reservations with no recorded dispatch,
  * appending an explicit "released" event per reservation so the audit
  * trail shows the recovery. Idempotent; returns released ids.
  * Call once at startup and at the start of every gate section.
@@ -460,23 +481,36 @@ export function reconcileReservations(auditPath = AUDIT_PATH, now = new Date()) 
 }
 
 function reconcileAudit(events, auditPath, now) {
-  const settled = new Set(
-    events.filter((e) => (e.decision === "confirmed" || e.decision === "released") && e.reservationId)
+  const protectedIds = new Set(
+    events.filter((e) => ["submitted", "confirmed", "released"].includes(e.decision) && e.reservationId)
       .map((e) => e.reservationId),
   );
   const releasedIds = [];
   for (const e of events) {
-    if (e.decision !== "reserved" || !e.reservationId || settled.has(e.reservationId)) continue;
+    if (e.decision !== "reserved" || !e.reservationId || protectedIds.has(e.reservationId)) continue;
     if (reservationExpiryMs(e) > now.getTime()) continue;
     appendAudit({
       at: now.toISOString(),
       decision: "released", reservationId: e.reservationId,
       reason: "reservation-expired-reconciled",
     }, auditPath);
-    settled.add(e.reservationId);
+    protectedIds.add(e.reservationId);
     releasedIds.push(e.reservationId);
   }
   return releasedIds;
+}
+
+/** Persist the dispatch before allowing a payment header to leave the client. */
+export function markReservationSubmitted(reservationId, auditPath = AUDIT_PATH) {
+  withAuditLock(auditPath, () => {
+    const now = new Date();
+    const events = readAudit(auditPath).filter((e) => e.reservationId === reservationId);
+    if (events.length !== 1 || events[0].decision !== "reserved" ||
+        reservationExpiryMs(events[0]) <= now.getTime()) {
+      throw new Error("x402 payment reservation is no longer available for dispatch");
+    }
+    appendAudit({ at: now.toISOString(), decision: "submitted", reservationId }, auditPath);
+  });
 }
 
 /** Confirm a reservation after successful settlement (accounting only). */
@@ -502,13 +536,15 @@ function recordReservationOutcome(decision, reservationId, auditPath) {
  * Gate one x402 payment requirement against on-chain vault policy +
  * buyer mandate. On allow, takes a reservation (counts toward caps
  * immediately) and returns { ...policy, reservationId, mandate };
- * caller MUST confirmReservation after settlement or releaseReservation
- * on failure. Throws PolicyBlockedError if denied (nothing signed).
+ * caller records dispatch with markReservationSubmitted and records the
+ * confirmed outcome with confirmReservation or releaseReservation.
+ * Throws PolicyBlockedError if denied (nothing signed).
  */
 export async function gatePayment({
   sourcePub, amountStroops, payTo, asset, network,
   mandateId, commitment, auditPath = AUDIT_PATH,
 }) {
+  mandateId = mandateId?.toLowerCase();
   reconcileReservations(auditPath);
   const [policy, mandate, payerBalance] = await Promise.all([
     readVaultPolicy(sourcePub, payTo),
@@ -518,15 +554,16 @@ export async function gatePayment({
   return withAuditLock(auditPath, () => {
     const events = readAudit(auditPath);
     const now = new Date();
-    // Expired pending entries stop counting immediately and reconciliation
+    // Expired unsubmitted entries stop counting immediately and reconciliation
     // records their release in the same critical section.
     reconcileAudit(events, auditPath, now);
-    const approved = approvedTodayFromEvents(events, payTo, now);
+    const approved = approvedTotals(events, payTo, now, mandateId);
     const { allowed, reasons } = evaluatePolicy(policy, {
       amountStroops: BigInt(amountStroops),
       payTo, asset, network,
       approvedTodayTotal: approved.total,
       approvedTodayMerchant: approved.merchant,
+      approvedMandateTotal: approved.mandate,
       mandate, commitment, payerBalance,
     });
     const reservationId = allowed ? randomUUID() : null;

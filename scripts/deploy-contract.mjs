@@ -3,7 +3,7 @@
 // 10/25 XLM caps, invoice_only=true) -> allowlist merchant (5/day
 // sub-cap) -> deposit 50 XLM -> owner registers buyer mandate.
 // Writes public deployment.json (contract ID + tx hashes, no secrets).
-// Prereq: build the wasm first:
+// Uses the committed WASM by default on a fresh checkout. To rebuild it:
 //   stellar contract build --manifest-path contracts/Cargo.toml
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +18,7 @@ const WASM_CANDIDATES = [
   'contracts/target/wasm32v1-none/release/allowance_guard.wasm',
   'contracts/target/wasm32v1-none/release/allowance_guard.optimized.wasm',
   'target/wasm32v1-none/release/allowance_guard.wasm',
+  'contracts/allowance-guard.wasm',
 ].filter(Boolean);
 const wasmPath = WASM_CANDIDATES.find((p) => fs.existsSync(path.resolve(process.cwd(), p)));
 if (!wasmPath) {

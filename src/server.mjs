@@ -142,7 +142,8 @@ export async function createApp({ wallets, deployment = loadDeployment() } = {})
   if (!store.policy(null)) store.savePolicy(currentPolicy(merchant.publicKey()));
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://localhost');
+    const url = URL.parse(req.url, 'http://localhost');
+    if (!url) return send(res, 400, { error: 'Invalid request URL' });
     try {
       if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/' || url.pathname === '/index.html')) {
         // The dashboard embeds the write-API token: serve it (and the
@@ -765,7 +766,8 @@ export async function createApp({ wallets, deployment = loadDeployment() } = {})
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { server, ownerPublic, agent, merchant, port, contractId } = await createApp();
+  const { server, ownerPublic, agent, merchant, port: configuredPort, contractId } = await createApp();
+  const port = Number(process.env.PORT || configuredPort);
   const host = process.env.HOST || '127.0.0.1'; // local demo: never expose by default
   server.listen(port, host, () => {
     console.log(`AgentPay Guard dashboard: http://${host}:${port} (write API token-guarded)`);

@@ -10,12 +10,13 @@ import { payOnce, payOnceFromVault } from "./agent.mjs";
 import { PolicyBlockedError } from "./policy-gate.mjs";
 
 async function withMerchant(opts, fn) {
-  const server = createMerchantApp(opts).listen(0, "127.0.0.1");
-  await new Promise((r) => server.once("listening", r));
+  // Use the origin registered in the shipped buyer commitment.
+  const server = createMerchantApp(opts).listen(4030, "127.0.0.1");
+  await new Promise((resolve, reject) => server.once("listening", resolve).once("error", reject));
   try {
-    return await fn(`http://127.0.0.1:${server.address().port}`);
+    return await fn("http://localhost:4030");
   } finally {
-    server.close();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 }
 

@@ -3,7 +3,8 @@
 The stdio server reads Soroban Testnet mandates by simulation and delegates
 payments to a configured checkout. The MCP server requires no signing keys.
 
-In **Proofs & MCP 5-Tool Flow**, choose **Inspect 5-Tool Agent Flow** to trace
+In **Ledger Explorer & MCP RPC**, select a walkthrough scenario and click
+**Inspect 5-Tool Agent Flow** to trace
 `catalog_list` → `mandate_status` → `check_purchase` → `guarded_fetch` →
 `verify_receipt`. The walkthrough models a successful HTTP 402 → 200 purchase,
 receipt recovery after HTTP 503, and a quote mismatch blocked before signing.
@@ -41,11 +42,12 @@ transactions. Run the stdio server below when integrating a real checkout.
   identifiers to an explicit HTTP(S) loopback receipt URL or to
   `/api/merchant/receipt` at the configured checkout origin. It never follows
   redirects. `localReceipt` contains the lookup status and body, including any
-  released data, refund state or support guidance. The existing local endpoint
-  can recover delivery or reconcile an outstanding refund without a new charge.
+  released data, refund state or support guidance. The MCP probe sends
+  `x-apg-readonly: 1` and leaves delivery and refund state unchanged.
   A 64-hex invoice ID also allows unsigned reads of the on-chain refund and
   cancellation flags, using the supplied contract ID or the one from
-  `deployment.json`. A local order ID and an on-chain invoice ID can differ.
+  `deployment.json`. The simulation uses the agent address from that fixture.
+  A local order ID and an on-chain invoice ID can differ.
 
 `check_purchase` and `verify_receipt` advertise `readOnlyHint: true` in MCP.
 `alreadySettled: true` means the original payment has settlement or refund
@@ -132,7 +134,7 @@ Example stdio MCP client configuration for a checkout process you provide. Repla
 }
 ```
 
-Install repository dependencies with `npm run setup:all` from the root on Node.js 22.12 or newer. For a smoke test, run
+Install repository dependencies with `npm run setup:all` from the root on Node.js 24.8.0 or newer. For a smoke test, run
 `node mcp/server.mjs` and send newline-delimited JSON-RPC
 (`initialize`, `tools/list`, `tools/call`).
 

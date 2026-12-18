@@ -1,7 +1,6 @@
 # AgentPay Guard v6.6 | On-chain purchase mandates for AI agents
 
-[![CI](https://github.com/coby245/agentpay-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/coby245/agentpay-guard/actions/workflows/ci.yml)
-[![Judge E2E (Stellar testnet)](https://github.com/coby245/agentpay-guard/actions/workflows/judge-e2e.yml/badge.svg)](https://github.com/coby245/agentpay-guard/actions/workflows/judge-e2e.yml)
+[CI workflow](.github/workflows/ci.yml) · [Judge E2E workflow](.github/workflows/judge-e2e.yml)
 
 Give an AI agent permission to buy a specific API product while keeping payment funds in a Soroban Protocol 30 Smart-Account Vault. The buyer approves a SKU and canonical URL query within a budget. Across both **HTTP `x402 v2`** (`0.01 USDC`) and **Stellar `MPP`** (`WWW-Authenticate: Payment`, `1.50 XLM`), the recorded AI agent signing keys held **0 XLM and 0 USDC** (`Horizon 404` before and after) while the Vault paid on-chain.
 
@@ -10,8 +9,8 @@ Give an AI agent permission to buy a specific API product while keeping payment 
 ## Judge Quick-Start (60 Seconds · Zero Wallet Extension Required)
 
 1. **Fastest · Judge Cockpit (~60s).** Open the [Live Judge Cockpit (GitHub Pages)](https://coby245.github.io/agentpay-guard/) or open `AgentPay-Guard-v6.6.html` directly from disk ([download 1-file HTML](https://coby245.github.io/agentpay-guard/AgentPay-Guard-v6.6.html)); from a source checkout, run `npm run live` and open `http://127.0.0.1:4021/`. Click **▶ Run 31-Check Live Audit** (19 live Testnet RPC checks + 12 local Chaos models) once and use **Copy Scorecard** to save the result. In **HTTP 402 Quote & Mandate Tamper Ticket**, select **Query ?tier=pro** at **1.5 XLM**: watch the SHA-256 commitment change, click **Simulate Order on Stellar Testnet** to observe `MandateMismatch (#16)`, and click **Copy RFC 9457 JSON** to inspect the machine-readable `application/problem+json` diagnostic (`signedStroops: "0"`). Try **USDC Bait** to see Layer 1 stop an asset swap before signing, or click **60s Browser Pilot** to run the consent-gated 3-step developer trial in-browser. [Live Judge Cockpit](https://coby245.github.io/agentpay-guard/) · [Local Web App](http://127.0.0.1:4021/) · [Build the standalone file](#try-v66)
-2. **Unified CLI · One command.** After `npm run setup:all` on **Node.js 24.8.0 or newer** (OpenSSL 3.5+, required for native NIST FIPS 204 `ML-DSA-65` context domain separation), run `node ./bin/agentpay-guard.mjs judge` (or `npm run judge`) from the repository root. Use `node ./bin/agentpay-guard.mjs judge --json` for the full live scorecard (verifying 31 Cockpit checks, 17 v6.4 Testnet evidence checks, `CAP-0071-02` + `CAP-0087 ML-DSA-65` Post-Quantum Owner governance, AND **18 live Stellar Public Mainnet Protocol 30 checks**), `npm run verify:pq` (`node ./bin/agentpay-guard.mjs pq:verify`) for the standalone Post-Quantum Owner 14-tx + 5-drill live audit, `npm run mainnet:check` for the standalone 18-check Stellar Public Mainnet verifier ([Mainnet Vault `CC3PEUCL…EBD2`](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2)), or `node ./bin/agentpay-guard.mjs problem prompt-injected-query` for RFC 9457 Problem Details. [Unified CLI](bin/agentpay-guard.mjs) · [Judge CLI](scripts/judge.mjs) · [Mainnet evidence](docs/evidence-v66-mainnet.json) · [Stellar Agent Skill](skills/agentpay-guard/SKILL.md)
-3. **Go deeper · Varial v7.0 / Sandbox Wallet (~80–95s live Testnet), Post-Quantum CAP-0087 Owner, or Dual-Protocol MCP (instant).** In **Live Testnet Vault Deployer**, either connect **Varial Wallet Buyer Owner Mode (`@stellar/varial-sdk v7.0`)** to deploy and configure a Vault owned by your own Testnet `G...` address (5-step resumable owner setup with a `0 XLM` agent signer) or click **Run Full Live Sandbox Automatically (Steps 1→4)** with zero extension installed. In **Ledger Explorer & MCP RPC**, choose **Stellar MPP Charge** or **x402 v2 Happy Path** and click **Inspect 5-Tool Agent Flow**, or click **Verify Post-Quantum Owner (CAP-87)** and **Verify Mainnet Protocol 30 & SACs**. [MCP integration](mcp/README.md) · [MPP evidence](docs/evidence-v66-mpp.json) · [PQ Owner evidence](docs/evidence-v66-pq.json)
+2. **Unified CLI · One command.** After `npm run setup:all` on **Node.js 24.8.0 or newer** (OpenSSL 3.5+, required for native NIST FIPS 204 `ML-DSA-65` context domain separation), run `node ./bin/agentpay-guard.mjs judge` (or `npm run judge`) from the repository root. Use `node ./bin/agentpay-guard.mjs judge --json` for the full live scorecard (verifying 31 Cockpit checks, 17 v6.4 Testnet evidence checks, `CAP-0071-02` + `CAP-0087 ML-DSA-65` Post-Quantum Owner governance, AND **18 live Stellar Public Mainnet Protocol 30 checks**), `npm run verify:pq` (`node ./bin/agentpay-guard.mjs pq:verify`) for the standalone Post-Quantum Owner 14-transaction audit (re-simulates the five recorded drills while their envelopes are valid), `npm run mainnet:check -- --verify-only` for the standalone 18-check Stellar Public Mainnet verifier ([Mainnet Vault `CC3PEUCL…EBD2`](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2)), or `node ./bin/agentpay-guard.mjs problem prompt-injected-query` for RFC 9457 Problem Details. [Unified CLI](bin/agentpay-guard.mjs) · [Judge CLI](scripts/judge.mjs) · [Mainnet evidence](docs/evidence-v66-mainnet.json) · [Stellar Agent Skill](skills/agentpay-guard/SKILL.md)
+3. **Go deeper · Varial v7.0 / Sandbox Wallet, Post-Quantum CAP-0087 Owner, or Dual-Protocol MCP.** In **Live Testnet Vault Deployer**, use **Connect Varial Wallet (Owner)** and then **Deploy Vault & Sign Mandate via Varial** to deploy and configure a Vault owned by your own Testnet `G...` address (5-step resumable owner setup with a `0 XLM` agent signer) or click **Run Full Live Sandbox Automatically (Steps 1→4)** without a wallet extension. Both deployer paths submit Testnet transactions. In **Ledger Explorer & MCP RPC**, choose **Stellar MPP Charge** or **x402 v2 Happy Path** and click **Inspect 5-Tool Agent Flow**, or click **Verify Post-Quantum Owner (CAP-87)** and **Verify Mainnet Vault & 14 Txs**. [MCP integration](mcp/README.md) · [MPP evidence](docs/evidence-v66-mpp.json) · [PQ Owner evidence](docs/evidence-v66-pq.json)
 
 The online Cockpit totals **31 checks** across Live Vault (1), same-price orders (3), refund, cancellation and x402 lifecycle proofs (5), Soroban drills (10) and modeled Chaos faults (12). Offline, the standalone page can recompute hashes and run the **12 local Chaos checks**. The remaining **19 checks require Testnet RPC**. Read the observed score and ledger in the scorecard. [Evidence boundaries](docs/SECURITY.md#v66-judge-cockpit-verification-boundaries)
 
@@ -22,7 +21,7 @@ The online Cockpit totals **31 checks** across Live Vault (1), same-price orders
 | **Working product (30)** | Compare three same-price orders, check cancellation and refund, run 12 application fault simulations, and follow the recorded HTTP 402 → 200 USDC settlement. [Local verifier instructions](#try-v66) · [v6.4 evidence](docs/evidence-v64-flagship.json) |
 | **Innovation (25)** | Query and SKU substitutions at the original price fail on-chain. A domain-bound invoice proof authorizes the vault payment, and the buyer or merchant can cancel a single unpaid invoice. [Security and resource audit](docs/SECURITY.md) · [Commitment specification](docs/purchase-commitment.md) |
 | **Market fit (25)** | The initial audience is developers integrating paid API calls into agent workflows. The MCP catalog and consent-based pilot give developers a way to evaluate integration. **0 external human developers have participated.** [MCP integration](mcp/README.md) · [Pilot protocol](docs/pilot.md) |
-| **Code quality (20)** | The workspace runs **47 Rust contract tests** (**39** on `AllowanceGuard` including a 180-step conservation invariant and 19-call privilege matrix, plus **8** on `PqOwnerAccount` including real non-mocked `Env::set_auths` CAP-0071-02 + CAP-0087 authorization and bidirectional `bind_vault` checks). Deployed vaults are verified byte-for-byte against the pinned 28,638-byte `AllowanceGuard` WASM and 16,842-byte `PqOwnerAccount` WASM. [Security verification](docs/SECURITY.md#invariant-fuzzing-privilege-matrix-and-deployed-bytecode) · [Vault source](contracts/allowance-guard/src/lib.rs) · [PQ Owner source](contracts/pq-owner-account/src/lib.rs) |
+| **Code quality (20)** | The workspace runs **47 Rust contract tests** (**39** on `AllowanceGuard` including a 180-step conservation invariant and 19-call privilege matrix, plus **8** on `PqOwnerAccount` including real non-mocked `Env::set_auths` CAP-0071-02 + CAP-0087 authorization and bidirectional `bind_vault` checks). The live verifiers check deployed code against the pinned 28,638-byte `AllowanceGuard` and 16,842-byte `PqOwnerAccount` WASM artifacts. [Security verification](docs/SECURITY.md#invariant-fuzzing-privilege-matrix-and-deployed-bytecode) · [Vault source](contracts/allowance-guard/src/lib.rs) · [PQ Owner source](contracts/pq-owner-account/src/lib.rs) |
 
 ## Flagship Vault on Stellar Testnet
 
@@ -38,7 +37,7 @@ At ledger **6282076**, three unsigned `register_invoice` simulations held the ma
 | [Sponsored XLM transfer](https://stellar.expert/explorer/testnet/tx/99b153e7fed7df5deea945f98ecef37e0d74162a51c4873f0692ca8c09790f86) | The vault paid 1.5 XLM. The signed simulation measured **20,489 stroops** of minimum resource fee, **40.98%** of the 50,000-stroop Stellar Exact ceiling. |
 | [Circle Testnet USDC settlement (`x402 v2`)](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) | The hosted x402.org facilitator sponsored payment of **0.01 USDC** from the vault. The HTTP capture shows **402 → 200**, replay **402**, vault balance **1.00 → 0.99 USDC**, and the agent key at **0 XLM / 0 USDC**. |
 | [Stellar MPP Smart-Account settlement (`draft-stellar-charge-00`)](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703) | [MPP Vault `CCXAMQLQ…TPO6`](https://stellar.expert/explorer/testnet/contract/CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6) settled **1.50 XLM** over `WWW-Authenticate: Payment` → `Authorization: Payment` (`did:pkh:stellar:testnet:CCXA…TPO6`) → `HTTP 200` + `Payment-Receipt`, while zero-balance agent `GAI2BF…M23O` stayed `404` on Horizon before and after. [MPP evidence](docs/evidence-v66-mpp.json) |
-| [Post-Quantum Cold Owner Governance (`CAP-0071-02` + `CAP-0087 ML-DSA-65`)](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) | [`PqOwnerAccount` `CCF3OY3B…CUNP`](https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP) (`16,842`-byte WASM `09e668ab…e0ac53`, `0 XLM` balance) governs unmodified [`AllowanceGuard` Vault `CDKVJTJ6…3XJF`](https://stellar.expert/explorer/testnet/contract/CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF) (`28,638`-byte WASM) using NIST FIPS 204 `ML-DSA-65` (`1,952`B pubkey, `3,309`B signature): verified bidirectional ownership & `invoice_only=true` at `bind_vault`, registered a v2 mandate, settled **1.50 XLM** over `MPP` via a `0 XLM` Ed25519 agent ([`tx dcca7c77…`](https://stellar.expert/explorer/testnet/tx/dcca7c77e04b543bad37d6170dcb04dcbb9940c17a043ed57d22a7cc50d65c89)), rotated the PQ key (`key_epoch: 0 → 1`, [`tx 773bd8a5…`](https://stellar.expert/explorer/testnet/tx/773bd8a565d98537e30276cebdd0115479c298c13c6e06d87f8212291d5d47a3)), blocked 5 live RPC Red-Team attacks (`#6 StaleKeyEpoch`, `CAP-0087` retired-key trap, `#8 WithdrawRecipientMismatch`, `#9` `invoice_only` downgrade, `#5` direct SAC transfer — all 5 re-simulated live via `npm run verify:pq`), rotated/froze the compromised agent, and withdrew **1.00 XLM** (`23,790` stroops resource fee, [`tx 36568f7b…`](https://stellar.expert/explorer/testnet/tx/36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e)) to the immutable cold treasury. [PQ Owner evidence](docs/evidence-v66-pq.json) |
+| [Post-Quantum Cold Owner Governance (`CAP-0071-02` + `CAP-0087 ML-DSA-65`)](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) | [`PqOwnerAccount` `CCF3OY3B…CUNP`](https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP) (`16,842`-byte WASM `09e668ab…e0ac53`, `0 XLM` balance) governs unmodified [`AllowanceGuard` Vault `CDKVJTJ6…3XJF`](https://stellar.expert/explorer/testnet/contract/CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF) (`28,638`-byte WASM) using NIST FIPS 204 `ML-DSA-65` (`1,952`B pubkey, `3,309`B signature): verified bidirectional ownership & `invoice_only=true` at `bind_vault`, registered a v2 mandate, settled **1.50 XLM** over `MPP` via a `0 XLM` Ed25519 agent ([`tx dcca7c77…`](https://stellar.expert/explorer/testnet/tx/dcca7c77e04b543bad37d6170dcb04dcbb9940c17a043ed57d22a7cc50d65c89)), rotated the PQ key (`key_epoch: 0 → 1`, [`tx 773bd8a5…`](https://stellar.expert/explorer/testnet/tx/773bd8a565d98537e30276cebdd0115479c298c13c6e06d87f8212291d5d47a3)), blocked 5 live RPC Red-Team attacks (`#6 StaleKeyEpoch`, `CAP-0087` retired-key trap, `#8 WithdrawRecipientMismatch`, `#9` `invoice_only` downgrade, `#5` direct SAC transfer — `npm run verify:pq` reports how many recorded envelopes it re-simulated live), rotated/froze the compromised agent, and withdrew **1.00 XLM** (`23,790` stroops resource fee, [`tx 36568f7b…`](https://stellar.expert/explorer/testnet/tx/36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e)) to the immutable cold treasury. [PQ Owner evidence](docs/evidence-v66-pq.json) |
 | [**Stellar Public Mainnet Lifecycle (`Protocol 30`)**](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2) | Deployed unmodified `28,638`-byte WASM (`11843f09…712aba`, [`upload tx 9a957de5…`](https://stellar.expert/explorer/public/tx/9a957de5cc9165241e25956ad49d819f67c6c3003c49d09fe8bf77be3cc2fa7d)) to [**Mainnet Vault `CC3PEUCL…EBD2`**](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2) (`liveUntilLedgerSeq: 68,126,888–68,126,907` across instance, code, Mandate, Invoices & Refunded, ~mid-April 2027 at ~5s/ledger) across **14 live Mainnet transactions** at Ledgers `66,053,289–66,053,312`: deposited **0.5 XLM**, recorded same-price query & SKU `MandateMismatch (#16)` simulations at Mainnet Ledger `66,053,299`, settled **0.1 XLM** via CAP-71 Smart-Account `__check_auth` ([`tx 9b387488…`](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa)) using unfunded `0 XLM` agent `GD4FOSIW…E3LJ` (current `Horizon 404`), cancelled Invoice B ([`tx 28c66a85…`](https://stellar.expert/explorer/public/tx/28c66a858962cbccbb1c65f79c09bdb2dc1afaa67a0d8b260b9034f866895004), post-cancel spend simulation `#26`), refunded Invoice A ([`tx f19cb068…`](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0), duplicate refund simulation `#23`), recovered **100% of the 0.5000000 XLM Vault deposit (final Vault balance `0` stroops; historical 14-tx Mainnet network & WASM upload rent fees totaled `31.2501418 XLM`)** ([`tx 1b58b3c2…`](https://stellar.expert/explorer/public/tx/1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b)), and merged the temporary merchant back ([`tx 095c4b96…`](https://stellar.expert/explorer/public/tx/095c4b96250a1b4bfca9317387a89b77b049fb790b83a76c358ae88016c11efa), absorbing an unsolicited `1,000`-stroop external dust spam tx `63d444b8…`). [Mainnet evidence](docs/evidence-v66-mainnet.json) |
 
 The XLM vault finished with **47 XLM** and **4.5 / 20 XLM** of gross mandate spending. Across all 7 deployed Testnet contracts, instance, WASM code, and persistent Mandate/Invoice/Refunded entries have Soroban TTL extended past **February 2027** (`liveUntilLedgerSeq ≥ 7,556,096` observed at ledger `6,306,102` via `npm run extend-ttl`). The older v6.3 and v6.1 snapshots remain available for historical verification. [Historical v6.3](docs/evidence-v63-flagship.json) · [Historical v6.1](docs/evidence-v61.json)
@@ -74,7 +73,7 @@ In PowerShell, set `$env:APG_REQUIRE_BROWSER = '1'` before running `node scripts
 
 ### Check a request before invoicing
 
-After `npm ci`, run `node scripts/check-request.mjs` locally. Try
+After `npm run setup:all`, run `node scripts/check-request.mjs` locally. Try
 `node scripts/check-request.mjs "tier=pro"` to change the query, or
 `node scripts/check-request.mjs "?" premium-market-signal-pro` to change only the SKU.
 The `?` keeps the query empty even in shells that drop empty arguments.
@@ -102,8 +101,7 @@ an abrupt process crash cannot orphan an in-flight payment.
   (or `buyData`) while an earlier receipt is unredeemed, interrupted before wire
   completion, or awaiting refund automatically re-checks that receipt instead of
   issuing a new invoice or charging twice. Query `POST /api/merchant/receipt`
-  with `{ txHash }` or `{ invoiceId }` (or click **Check receipt / Recover data**
-  in the dashboard) to inspect status or recover a released payload.
+  with `{ txHash }` or `{ invoiceId }` to inspect status or recover a released payload.
 - **Prepared response vs. socket flush** — `redeemInvoice` records
   `deliveryStage: "response_prepared"` when the server verifies payment and
   prepares the payload, and upgrades to `"transmitted"` once the HTTP response
@@ -169,7 +167,7 @@ See the [video guide](docs/demo-v6.md) and [developer pilot](docs/pilot.md).
 
 These XLM and USDC examples use **v1** purchase descriptors. Canonical query
 binding was added in v2. The verifier retains a historical reference section for the older vault.
-Each fresh judge run creates a separate deployment.
+The judge command verifies published deployments using read-only RPC and Horizon calls.
 
 1. Contract v4 (invoice-only): [`CDMV3TQY…LCZHDQ`](https://stellar.expert/explorer/testnet/contract/CDMV3TQYO26VHUI4SVUQDGHTVFM7GK2QNK2ME5L5HTQOXJDRO5LCZHDQ)
    — owner registered a **buyer mandate** over a canonical purchase
@@ -312,12 +310,12 @@ The target users are developers integrating paid API calls into agents. Use the 
 | Claim | Test | Command | Expected | Evidence (transaction / simulation / test) |
 |---|---|---|---|---|
 | Direct `spend()` cannot bypass invoices | `invoice_only_mode_rejects_direct_spend_but_pays_mandate_invoice` | `npm run verify:drills` | reject `InvoiceOnlyMode` | simulation reject (XLM + USDC vaults, `deployment*.json` demoEvidence) |
-| Different purchase hash is refused at registration | `merchant_cannot_issue_invoice_outside_buyer_mandate` + `test/purchase-commitment.test.mjs` | `npm run compare` (changed SKU and query) | reject `MandateMismatch` | simulation reject (both vaults) |
-| Mandate budget is cumulative across invoices | `mandate_budget_is_cumulative_across_invoices` | `node scripts/demo-mandate.mjs` | `spent` increases, never exceeds max | mandate `spent` on live page / `deployment.json` |
+| Different purchase hash is refused at registration | `merchant_cannot_issue_invoice_outside_buyer_mandate` + `test/purchase-commitment.test.mjs` | `npm run compare` (changed SKU and query) | reject `MandateMismatch` | simulation reject on the flagship XLM vault |
+| Mandate budget is cumulative across invoices | `mandate_budget_is_cumulative_across_invoices` | `node scripts/demo-mandate.mjs` | `spent` increases, never exceeds max | compare the command's `mandate before` and `mandate after` output |
 | Revoked/expired mandate blocks payment | `revoked_or_expired_mandate_blocks_registration_and_payment` | `npm run test:contract` | reject `MandateRevoked`/`MandateExpired` | — (test only; demo mandate left live) |
-| Invoice pays exactly once; tamper/replay rejected | `invoice_bound_spend_pays_exactly_once`, `invoice_amount_or_merchant_tampering_is_rejected` | `npm run verify:drills` (replay simulation) | pay tx, then reject `InvoiceAlreadyUsed` | paid [`dfcc6644…`](https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2); simulation: `InvoiceAlreadyUsed` in the historical judge run, `InvoiceMismatch` in the separate demo-mandate run |
+| Invoice pays exactly once; tamper/replay rejected | `invoice_bound_spend_pays_exactly_once`, `invoice_amount_or_merchant_tampering_is_rejected` | `npm run verify:drills` (replay simulation) | reject `InvoiceAlreadyUsed` for a previously paid invoice | paid [`dfcc6644…`](https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2); simulation: `InvoiceAlreadyUsed` for replay and `InvoiceMismatch` for a changed amount |
 | Caps + per-merchant sub-cap still stack on invoice spend | `invoice_spend_still_obeys_caps`, `merchant_sub_cap_*` | live verifier | caps 10/25, sub-cap 5/day shown from chain | live page reads caps from Soroban RPC |
-| x402 payment gated by vault policy + mandate before signing | `x402/policy-gate.test.mjs` (13 tests) | `cd x402 && npm run demo` | over-cap/mandate mismatch blocked pre-signing; $0.01 settles; replay 402 | settlement [`74a76c3b…`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
+| x402 payment gated by vault policy + mandate before signing | `x402/policy-gate.test.mjs` (13 tests) | `cd x402 && npm run demo` | over-cap request blocked pre-signing; $0.01 settles; replay rejected | settlement [`74a76c3b…`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
 
 Rejected-at-simulation evidence (nothing signed/submitted, by design) is
 recorded in [`deployment.json`](deployment.json) /
@@ -326,61 +324,96 @@ with a locally deployed vault and matching wallets using `node scripts/demo-mand
 
 ## How to run
 
-The following commands use Testnet wallets. For the unsigned CLI or browser comparison, see [Try v6.6](#try-v66).
-
-Requires Node.js 22.12 or newer.
+Requires Node.js 24.8.0 or newer and internet access.
 
 ```bash
 npm run setup:all
-npm start          # separate dashboard at http://127.0.0.1:4020
+npm run live       # Judge Cockpit at http://127.0.0.1:4021
 ```
 
-On first start the app creates Stellar **testnet** wallets (owner/agent/
-merchant), funds them via Friendbot, and stores secrets in `.env` (gitignored,
-POSIX mode 600). The dashboard connects to the deployed testnet contract in
-`deployment.json` for live reads; spend demos sign with *your* agent wallet,
-so redeploy your own vault (below) to run the write scenarios end-to-end.
-Scenarios, in order:
+Open the page and click **Run 31-Check Live Audit**. This needs no wallet or
+keys and signs nothing. For the same checks in a terminal, plus the recorded
+Testnet and Mainnet evidence, run `npm run judge`.
 
-1. **Run agent task** — task → quote → invoice registered on-chain → exact
-   invoice paid → data released, with decision trace
-2. **Prompt-injection demo** — poisoned data fools the agent; the contract
-   rejects the 50 XLM stranger payment
-3. **Buyer-mandate flow** — direct spend ✗ → outside-mandate invoice ✗ →
-   register → tamper ✗ → pay ✓ → replay ✗
-4. **Try 50 XLM / stranger** — contract rejections; **try 8 XLM** — human approval
+### Run the local payment API (optional)
+
+```bash
+APG_API_TOKEN=local-demo npm start    # http://127.0.0.1:4020
+```
+
+In PowerShell, run `$env:APG_API_TOKEN = 'local-demo'` first, then `npm start`.
+
+On first start this creates three Stellar **testnet** wallets (owner, agent and
+merchant), funds them via Friendbot, and stores their secrets in the gitignored
+`.env` and `.env.owner` files. The page at port 4020 is the same Cockpit. The
+payment scenarios are API calls. With the supplied invoice-only Testnet vault
+and default local policy in a fresh store, use a second terminal:
+
+```bash
+curl -X POST http://127.0.0.1:4020/api/agent/injection-demo \
+  -H "content-type: application/json" -H "x-apg-token: local-demo" -d "{}"
+```
+
+In PowerShell, send the same request with:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:4020/api/agent/injection-demo `
+  -ContentType 'application/json' -Headers @{ 'x-apg-token' = 'local-demo' } -Body '{}'
+```
+
+With those settings, the following calls stop at a refusal or pending approval.
+Approving the pending payment can submit a Testnet transaction.
+
+| Endpoint | Expected result |
+|---|---|
+| `POST /api/agent/injection-demo` | Poisoned data fools the agent into trying to send 50 XLM; the contract rejects it with `InvoiceOnlyMode` |
+| `POST /api/demo/contract-oversized` · `POST /api/demo/contract-stranger` | The contract rejects the direct spend with `InvoiceOnlyMode` |
+| `POST /api/demo/oversized` | The local policy blocks 50 XLM |
+| `POST /api/demo/large` | 8 XLM waits for human approval |
+
+`POST /api/agent/task` and `POST /api/demo/invoice-flow` can submit real Testnet transactions.
+Deploy your own vault so it recognizes your local agent and merchant wallets.
+Use the same token header as above and send `{"task":"Buy the premium XLM market signal, budget max 3 XLM"}` to `/api/agent/task` or `{}`
+to `/api/demo/invoice-flow`.
 
 ### Build & deploy your own vault (testnet)
 
-Requirements: Rust + `wasm32v1-none` target + Stellar CLI ≥ 30.0 (built with `stellar-cli` 30.1.0, `soroban-sdk` 30.0.0).
+Run `npm run setup:all` first. The XLM deployer uses the committed `contracts/allowance-guard.wasm` unless you have a local build. Deployment and the mandate demo submit Testnet transactions and update `deployment.json`.
+
+```bash
+npm run deploy:contract
+node scripts/demo-mandate.mjs  # six-step mandate proof against deployment.json
+APG_API_TOKEN=local-demo npm start
+```
+
+In PowerShell, set `$env:APG_API_TOKEN = 'local-demo'` before `npm start`.
+
+To build the contract, use Rust with the `wasm32v1-none` target and Stellar CLI ≥ 30.0 (`soroban-sdk` 30.0.0). The separate USDC deployer reads the built WASM from `contracts/target/wasm32v1-none/release/allowance_guard.wasm`.
 
 ```bash
 rustup target add wasm32v1-none
 stellar contract build --manifest-path contracts/Cargo.toml
-npm run deploy:contract    # XLM vault: invoice-only + allowlist + deposit + buyer mandate
-npm run deploy:usdc-vault  # Circle USDC vault + mandate + proof run (faucet: faucet.circle.com)
-node scripts/demo-mandate.mjs  # 6-step mandate proof run against deployment.json
-npm start
+npm run deploy:usdc-vault  # submits Testnet transactions; may need Circle Testnet USDC
 ```
 
 Other commands:
 
 ```bash
-npm ci && npm --prefix x402 ci  # install root + x402 CAP-71 SDK dependencies
-npm test               # Node.js regression tests (cross-platform Node 22.12+)
+npm run setup:all      # install locked root + x402 dependencies
+npm test               # Node.js regression tests (cross-platform, Node.js 24.8.0+)
 npm run test:contract  # Soroban contract unit tests
 node --test x402/policy-gate.test.mjs  # 13 x402 policy-gate unit tests
 npm run verify:refund  # isolated testnet vault deployment + refund_invoice E2E proof
-npm run demo           # scripted end-to-end demo with real testnet transactions
+npm run demo           # scripted local checkout demo that submits Testnet transactions
 npm run live           # serve the live contract verifier locally
-npm run extend-ttl     # extend vault state TTL (~30 days; permissionless rent)
+npm run extend-ttl     # submits Testnet TTL extensions (1,250,000 ledgers by default)
 ```
 
 Environment variables (all optional, see `.env.example`): `OWNER_PUBLIC`,
 `AGENT_SECRET`, `MERCHANT_SECRET` (testnet keys, auto-generated if absent;
 the owner *secret* lives separately in gitignored `.env.owner`, read only
 by deploy/owner scripts — the server never loads it),
-`PORT` (4020), `HOST` (default `127.0.0.1`), `APG_API_TOKEN` (write-API token;
+`PORT` (default 4020), `HOST` (default `127.0.0.1`), `APG_API_TOKEN` (write-API token;
 random per process if unset), `CONTRACT_ID`, `LLM_API_KEY` + `LLM_API_URL` +
 `LLM_MODEL` (optional LLM planner).
 
@@ -411,7 +444,7 @@ random per process if unset), `CONTRACT_ID`, `LLM_API_KEY` + `LLM_API_URL` +
 - `sdk/purchase-commitment.mjs` — canonical purchase commitment (purpose_hash)
 - `sdk/guarded-fetch.mjs` — one-function agent SDK surface (allow/reject/receipt, stream-cancelling timeouts, final-quote check)
 - `mcp/server.mjs` — stdio MCP tools `guarded_fetch`, `check_purchase`, `verify_receipt`, `mandate_status` and `catalog_list`
-- `scripts/judge.mjs` / `scripts/verify-refund-testnet.mjs` — fresh-clone bootstrap + isolated refund E2E proof
+- `scripts/judge.mjs` / `scripts/verify-refund-testnet.mjs` — read-only scorecard and isolated Testnet refund E2E proof, respectively
 - `contracts/allowance-guard.wasm` — committed wasm (SHA-256 `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba` pinned in CI, judge and refund scripts) so judges need no Rust
 - `x402/` — Exact payment examples and Vault Smart Account authorization
 - `src/agent-loop.mjs` — task parser/planner (rule-based + optional LLM), injection detector, decision trace
@@ -422,16 +455,16 @@ random per process if unset), `CONTRACT_ID`, `LLM_API_KEY` + `LLM_API_URL` +
 
 The root dependency is `@stellar/stellar-sdk` `^17.5.0`. The x402 package is version `0.5.0` and the MCP server advertises `6.6.0`. [x402 guide](x402/README.md) · [MCP guide](mcp/README.md)
 
-### API (write endpoints need the dashboard token)
+### API (mutating POST requests require `x-apg-token`)
 
 | Endpoint | Description |
 |---|---|
-| `GET /` | Dashboard (injects the local API token) |
+| `GET /` | Judge Cockpit page |
 | `GET /api/state` · `GET /api/contract/state` | Balances, policy, live contract state, audit log |
 | `POST /api/agent/task` | Natural-language task → quote → invoice → pay → data |
 | `POST /api/agent/injection-demo` | Poisoned data; contract blocks the stranger payment |
 | `POST /api/demo/invoice-flow` | Direct spend ✗ → outside-mandate ✗ → register → tamper ✗ → pay ✓ → replay ✗ |
-| `POST /api/demo/contract-oversized` · `/contract-stranger` | Contract rejection demos |
+| `POST /api/demo/contract-oversized` · `POST /api/demo/contract-stranger` | Contract rejection demos |
 | `POST /api/policy` · `POST /api/approvals/:id/approve` | Policy update · human approval |
 | `GET /api/merchant/data` · `POST /api/merchant/redeem` | 402-style invoice · redeem once |
 | `POST /api/merchant/receipt` · `POST /api/merchant/refunds/resolve` | Receipt lookup & delivery recovery · Horizon-verified manual refund close |
@@ -445,12 +478,12 @@ The internal review on 2026-12-16 led to regression tests (`test/security-fixes.
 - **Constructor initialization** — owner/agent/token/caps are set atomically
   at contract creation; there is no deploy-then-initialize race to front-run.
 - **Localhost-only server, token never leaves loopback** — binds `127.0.0.1`
-  by default (`HOST` to override). The dashboard page embeds the write-API
-  token, so `GET /` and the read APIs are served only to requests that
+  by default (`HOST` to override). The write-API token comes from
+  `APG_API_TOKEN` or is random per process. `GET /` and the read APIs are served only to requests that
   actually arrived over loopback (socket address checked, not just
-  forgeable Host/Origin headers). Every `POST /api/*` additionally requires
-  the per-process `x-apg-token`, JSON content-type, and a localhost
-  Host/Origin (CSRF guard). Request bodies are capped at 64 KB; invoice
+  forgeable Host/Origin headers). `POST /api/*` requires a loopback request, a localhost Host/Origin and JSON content type.
+  The stateless judge preview and receipt probes with `x-apg-readonly: 1` can run
+  without a token. Other POST requests require the per-process `x-apg-token`. Request bodies are capped at 64 KB; invoice
   creation is rate-limited and expired invoices are pruned.
 - **Bound redemption** — the merchant checks the invocation, expected vault,
   payee, amount and indexed asset balance changes. Legacy allowance spends
@@ -474,7 +507,7 @@ The internal review on 2026-12-16 led to regression tests (`test/security-fixes.
 - **Claim hygiene** — rejections evaluated in simulation are labelled
   `SIMULATION` in the audit log; only submitted transactions are `ON-CHAIN`.
 - Secrets live only in gitignored `.env` / `.env.owner` (POSIX mode 600);
-  testnet keys only, the code refuses mainnet.
+  testnet keys only, the local payment API uses Testnet.
 
 ## Limitations (honest WIP)
 
@@ -500,11 +533,10 @@ The internal review on 2026-12-16 led to regression tests (`test/security-fixes.
   storage while mandates, invoices and refund markers live in persistent
   entries — Soroban state TTL must be extended periodically or idle entries
   archive (`npm run extend-ttl [-- <contractId>]` extends Testnet instance + wasm
-  entries ~72 days permissionlessly). Verified on Stellar Public Mainnet via a capped
+  entries by a default 1,250,000 ledgers permissionlessly). Verified on Stellar Public Mainnet via a capped
   14-tx micro-proof (`0.5 XLM` Vault deposit recovered to `0` stroops); do not custody
-  large production funds prior to an independent paid security audit. The published GitHub
-  Actions badges at the top of this README reflect the remote `main` branch
-  and may show a different revision from this checkout.
+  large production funds prior to an independent paid security audit. Public GitHub Actions results depend on workflow availability and may refer
+  to a different revision from this checkout.
 
 ## Roadmap
 

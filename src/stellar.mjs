@@ -184,13 +184,18 @@ export async function payXLM({ fromKeypair, destination, amountXLM, memo, before
     return await horizon.submitTransaction(tx);
   } catch (err) {
     if (err?.response?.data?.extras?.result_codes) throw err; // real rejection
-    return horizon.submitTransaction(tx);
+    try {
+      return await horizon.submitTransaction(tx);
+    } catch {
+      // A rejected retry cannot establish the outcome of the original submission.
+      throw err;
+    }
   }
 }
 
 /** Fetch a transaction and its operations from Horizon for verification. */
 export async function fetchTxWithOps(txHash) {
   const tx = await horizon.transactions().transaction(txHash).call();
-  const opsPage = await horizon.operations().forTransaction(txHash).call();
+  const opsPage = await horizon.operations().forTransaction(txHash).limit(StellarSdk.xdr.MAX_OPS_PER_TX).call();
   return { tx, operations: opsPage.records };
 }

@@ -9,7 +9,7 @@ buyer approval in an existing workflow.
 **0 external pilot results**. The 10-agent team develops and tests the project internally.
 The v6.6 pilot uses the same deployed WASM on both Testnet vaults, pinned
 to SHA-256 `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`.
-v6.6 gives trial participants a one-click Judge Cockpit and a visual Tamper Playground.
+v6.6 gives trial participants a one-click Judge Cockpit and a visual Tamper Ticket.
 [Frozen v6.4 ledger evidence](evidence-v64-flagship.json) · [Verification boundaries](SECURITY.md#v66-judge-cockpit-verification-boundaries)
 
 ## Invitation and consent
@@ -27,14 +27,15 @@ permission before publication.
 1. Before running the checks, privately predict the results for the approved
    purchase, a changed URL query, and a changed SKU. The merchant and amount
    of 1.5 XLM stay the same for those three cases.
-2. From the repository root with Node.js 22.12 or newer, run `npm run setup:all` once to install the
+2. From the repository root with Node.js 24.8.0 or newer, run `npm run setup:all` once to install the
    locked dependencies. Start the interactive pilot with internet access:
 
    ```sh
    npm run pilot:session -- --output pilot-session-result.json
    ```
 
-   You can also run `node ./bin/agentpay-guard.mjs pilot --output pilot-session-result.json`.
+   In PowerShell, use `npm.cmd` in place of `npm` when passing flags after `--`,
+   or run `node ./bin/agentpay-guard.mjs pilot --output pilot-session-result.json`.
    Keep personal or opt-in pilot reports outside Git unless consented, and validate a report file or folder mechanically with:
 
    ```sh
@@ -71,11 +72,11 @@ standard error.
 For the v6.6 browser route, open `AgentPay-Guard-v6.6.html` or the live site in Chrome or Edge and
 either use the **60-Second Guided Developer Pilot** card under **Order Firewall & 402 Terminal**
 (which runs the three checks in-browser and exports a strict `agentpay-guard/pilot-session@1` JSON report
-with zero repository setup) or click **Run 31-Check Live Audit** and use the Tamper Ticket
-to compare the approved query with `?tier=pro` and the SKU substitution. Offline, record
+with zero repository setup) or click **▶ Run 31-Check Live Audit** and use **Approved 1.5 XLM**,
+**Query ?tier=pro**, and **SKU Swap** in the Tamper Ticket. Offline, record
 the local hash checks and 12 Chaos outcomes as offline observations (`eligibleAsExternalTraction: false`). Build the file with `node scripts/standalone.mjs` if
 needed. You can also run `npm run live` and open the local verifier at
-`http://127.0.0.1:4021/`. For a CLI scorecard, run `npm run judge`. For the three-order comparison alone, run `npm run compare`. To mechanically validate collected JSON reports in a directory (defaulting to `docs/pilot-results` when no path argument is supplied) or a single JSON file, run `npm run pilot:verify -- <dir-or-file>` and inspect `totalJsonFiles`, `internalSelfTestsIgnored`, and `uniqueEligibleSelfReportedCount` (`independentlyVerifiedExternalHumanCount` stays `0` until independently verified). When sharing feedback, participants may choose private DM/Discord (`Copy Pilot JSON`) or a public GitHub Issue (`Submit via GitHub Issue ↗`, which publishes the pasted JSON publicly). Unchecking research consent in the browser immediately clears any generated JSON buffer, fallback textarea, and pre-filled Issue URL.
+`http://127.0.0.1:4021/`. For a CLI scorecard, run `npm run judge`. For the three-order comparison alone, run `npm run compare`. To mechanically validate collected JSON reports in a directory (defaulting to `docs/pilot-results` when no path argument is supplied) or a single JSON file, run `npm run pilot:verify -- <dir-or-file>` and inspect `pathExists`, `totalJsonFiles`, `internalSelfTestsIgnored`, and `uniqueEligibleSelfReportedCount` (`independentlyVerifiedExternalHumanCount` stays `0` until independently verified). When sharing feedback, participants may choose private DM/Discord (**Copy Pilot JSON (Discord / DM)**) or open a prefilled public issue draft (**Submit via GitHub Issue ↗**). GitHub publishes the JSON when the participant submits the issue. Unchecking research consent in the browser immediately clears any generated JSON buffer, fallback textarea, and pre-filled Issue URL.
 Record the route, elapsed time, verdicts, ledgers, and first blocker manually
 using the current fixture. The recorded baseline is ACCEPT, #16, #16
 on ledger 6282076. Compare your live observations with the [v6.4 evidence](evidence-v64-flagship.json).
@@ -103,7 +104,7 @@ Self-test reports always use `participantType: "internal_self_test"` and
 requires an external self-attestation, successful live checks, and four
 answers. Quote consent is recorded independently. The CLI exits successfully
 when all three technical checks pass and returns exit code 1 when a check
-fails or the session cannot start.
+fails or the session stops at the consent or participant-confirmation prompt.
 
 Aim to recruit three external developers. Track incomplete attempts and RPC
 blockers separately from completed sessions. Look for at least two developers

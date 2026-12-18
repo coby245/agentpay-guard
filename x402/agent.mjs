@@ -11,9 +11,12 @@ import { createEd25519Signer, getNetworkPassphrase } from "@x402/stellar";
 import { ExactStellarScheme } from "@x402/stellar/exact/client";
 import { fileURLToPath } from "node:url";
 import { NETWORK, ROUTE_PATH } from "./merchant.mjs";
-import { gatePayment, confirmReservation, releaseReservation, reconcileReservations } from "./policy-gate.mjs";
+import {
+  gatePayment, confirmReservation, markReservationSubmitted, PolicyBlockedError,
+  releaseReservation,
+} from "./policy-gate.mjs";
 import { readFileSync } from "node:fs";
-import { normalizeSponsoredPayloadFee, payHttp402FromVault } from "./vault-x402.mjs";
+import { assertUrlAndCommitmentMatch, normalizeSponsoredPayloadFee, payHttp402FromVault } from "./vault-x402.mjs";
 
 export function payOnceFromVault(options) {
   return payHttp402FromVault(options);
@@ -41,7 +44,7 @@ export function createAgentClient(secret) {
   if (!secret) throw new Error("AGENT_SECRET missing in ../.env");
   const signer = createEd25519Signer(secret, NETWORK);
   const client = new x402Client().register(
-    "stellar:*",
+    NETWORK,
     new ExactStellarScheme(signer, { url: rpcUrl }),
   );
   return { signer, client, httpClient: new x402HTTPClient(client) };
@@ -52,20 +55,22 @@ export function createAgentClient(secret) {
 // rejects the payment. Returns { payer, unpaidStatus, paymentRequired,
 // policy, headers, status, body, settle }.
 export async function payOnce(baseUrl) {
-  // Startup reconciliation: release reservations a previous (crashed)
-  // process left expired-but-unsettled before accounting new payments.
-  reconcileReservations();
-  const url = new URL(ROUTE_PATH, baseUrl).toString();
+  const mandate = loadMandate();
+  if (!mandate?.commitment) throw new PolicyBlockedError(["no buyer commitment supplied"]);
+  const target = new URL(ROUTE_PATH, baseUrl);
+  if (target.username || target.password) throw new TypeError("Expected a payment URL without embedded credentials");
+  assertUrlAndCommitmentMatch(target, mandate.commitment);
+  const url = target.href;
   const { signer, client, httpClient } = createAgentClient();
 
-  const firstTry = await fetch(url);
+  const request = { method: "GET", redirect: "error" };
+  const firstTry = await fetch(url, request);
+  if (firstTry.status !== 402) throw new Error(`Expected HTTP 402, received HTTP ${firstTry.status}`);
   const paymentRequired = httpClient.getPaymentRequiredResponse((name) => firstTry.headers.get(name));
-  const req = paymentRequired.accepts?.[0];
-  if (!req) throw new Error("402 response carried no payment requirements");
+  const req = client.selectPaymentRequirements(paymentRequired.x402Version, paymentRequired.accepts);
 
   // Policy gate: check the exact requirement against the on-chain vault
   // policy BEFORE creating/signing any payment payload.
-  const mandate = loadMandate();
   const policy = await gatePayment({
     sourcePub: signer.address,
     amountStroops: BigInt(req.amount ?? req.maxAmountRequired),
@@ -76,30 +81,26 @@ export async function payOnce(baseUrl) {
     commitment: mandate?.commitment,
   });
 
-  let paymentPayload;
+  let headers;
   try {
-    paymentPayload = normalizeSponsoredPayloadFee(
-      await client.createPaymentPayload(paymentRequired), getNetworkPassphrase(NETWORK),
+    const paymentPayload = normalizeSponsoredPayloadFee(
+      await client.createPaymentPayload({ ...paymentRequired, accepts: [req] }), getNetworkPassphrase(NETWORK),
     );
+    headers = httpClient.encodePaymentSignatureHeader(paymentPayload);
   } catch (e) {
     releaseReservation(policy.reservationId);
     throw e;
   }
-  const headers = httpClient.encodePaymentSignatureHeader(paymentPayload);
-  let response;
-  try {
-    response = await fetch(url, { method: "GET", headers });
-  } catch (e) {
-    releaseReservation(policy.reservationId);
-    throw e;
-  }
-  if (response.status === 200) confirmReservation(policy.reservationId);
-  else releaseReservation(policy.reservationId);
-  const body = await response.text();
+  markReservationSubmitted(policy.reservationId);
+  const response = await fetch(url, { ...request, headers });
   let settle = null;
   try {
     settle = httpClient.getPaymentSettleResponse((name) => response.headers.get(name));
   } catch { /* no settle header on rejection */ }
+  if (settle?.success === true && settle.network === NETWORK && /^[0-9a-f]{64}$/i.test(settle.transaction)) {
+    confirmReservation(policy.reservationId);
+  }
+  const body = await response.text();
   return {
     payer: signer.address,
     unpaidStatus: firstTry.status,

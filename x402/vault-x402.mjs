@@ -173,7 +173,7 @@ async function readPaidBody(response, maxBodyBytes) {
   }
 }
 
-function assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash) {
+export function assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash) {
   const normalized = normalizePurchaseDescriptor(commitment);
   const candidateHash = computePurchaseCommitment(normalized);
   if (approvedCommitmentHash && candidateHash !== approvedCommitmentHash) {
@@ -181,7 +181,8 @@ function assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash)
   }
   const actualOrigin = `${target.protocol}//${target.host}`.toLowerCase();
   const actualQuery = canonicalizeQuery(target.search);
-  if (actualOrigin !== normalized.origin || target.pathname !== normalized.path || actualQuery !== normalized.query) {
+  if (normalized.method !== 'GET' || normalized.bodyHash ||
+      actualOrigin !== normalized.origin || target.pathname !== normalized.path || actualQuery !== (normalized.query ?? '')) {
     throw new Error(
       `Pre-sign MandateMismatch: request URL (${actualOrigin}${target.pathname}${actualQuery ? `?${actualQuery}` : ''}) differs from buyer commitment`,
     );

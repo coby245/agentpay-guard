@@ -120,11 +120,14 @@ export async function processRefund(id, merchant, {
   }
   activeOrders.add(id);
 
-  const save = (update) => withInvoiceLock(() => {
+  const save = (update, { requireUnprepared = false } = {}) => withInvoiceLock(() => {
     const all = store.invoices();
     const current = all[id];
     if (current?.refund?.status !== 'pending' || current.payment?.txHash !== payment.txHash) {
       throw new Error('Refund state changed');
+    }
+    if (requireUnprepared && current.refund.txHash) {
+      throw new Error('Native refund already prepared by another worker');
     }
     Object.assign(current.refund, update);
     if (update.status === 'refunded') {
@@ -232,12 +235,12 @@ export async function processRefund(id, merchant, {
           amountXLM: invoice.priceXLM,
           memo: 'refund:' + invoice.memo.slice(4),
           beforeSubmit: (txHash, meta) => {
-            hash = txHash;
             save({
               txHash,
               preparedAt: new Date(now).toISOString(),
               ...(Number.isFinite(meta?.maxTime) ? { maxTime: Number(meta.maxTime) } : {}),
-            });
+            }, { requireUnprepared: true });
+            hash = txHash;
           },
         });
         if (result?.successful === false) {
@@ -262,7 +265,7 @@ export async function processRefund(id, merchant, {
             lastError: String(err?.message || err),
             lastCheckedAt: new Date(now).toISOString(),
             reason: 'Refund submission not yet prepared; automatic retry active.',
-          });
+          }, { requireUnprepared: true });
         }
         return store.invoices()[id].refund;
       }
@@ -371,6 +374,12 @@ export async function resolveRefundWithEvidence(id, refundTxHash, merchantPublic
     const { tx, operations = [] } = record || {};
     if (!tx || tx.hash !== cleanHash || tx.successful !== true) {
       const err = new Error('refund transaction is not confirmed as successful on Horizon');
+      err.statusCode = 402;
+      throw err;
+    }
+    if (!Array.isArray(operations) ||
+        (tx.operation_count != null && operations.length !== tx.operation_count)) {
+      const err = new Error('Refund transaction operations are incomplete');
       err.statusCode = 402;
       throw err;
     }
