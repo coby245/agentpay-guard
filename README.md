@@ -1,4 +1,6 @@
-# AgentPay Guard v6.6 | On-chain purchase mandates for AI agents
+# AgentPay Guard v6.6 | Purchase orders for AI agents on Stellar
+
+> Other GitHub projects also use the name AgentPay Guard. This is `coby245/agentpay-guard`, the Soroban vault that checks a buyer-approved product hash. Mainnet vault: `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`.
 
 [CI workflow](.github/workflows/ci.yml) · [Judge E2E workflow](.github/workflows/judge-e2e.yml)
 
@@ -19,7 +21,7 @@ The online Cockpit totals **31 checks** across Live Vault (1), same-price orders
 | Criterion | What to verify |
 | --- | --- |
 | **Working product (30)** | Compare three same-price orders, check cancellation and refund, run 12 application fault simulations, and follow the recorded HTTP 402 → 200 USDC settlement. [Local verifier instructions](#try-v66) · [v6.4 evidence](docs/evidence-v64-flagship.json) |
-| **Innovation (25)** | The buyer's product approval is stored on-chain, so query and SKU substitutions at the original price fail. [How this differs from Beaver402, SpendGuard and AP2](#prior-art). A domain-bound invoice proof authorizes the vault payment, and the buyer or merchant can cancel a single unpaid invoice. [Security and resource audit](docs/SECURITY.md) · [Commitment specification](docs/purchase-commitment.md) |
+| **Innovation (25)** | The buyer's product approval is stored on-chain, so query and SKU substitutions at the original price fail. [How this differs from Orbit Allowance, OrbitToll, Beaver402 and AP2](#prior-art). A domain-bound invoice proof authorizes the vault payment, and the buyer or merchant can cancel a single unpaid invoice. [Security and resource audit](docs/SECURITY.md) · [Commitment specification](docs/purchase-commitment.md) |
 | **Market fit (25)** | The initial audience is developers integrating paid API calls into agent workflows. The MCP catalog and consent-based pilot give developers a way to evaluate integration. **0 external human developers have participated.** [MCP integration](mcp/README.md) · [Pilot protocol](docs/pilot.md) |
 | **Code quality (20)** | The workspace runs **47 Rust contract tests** (**39** on `AllowanceGuard` including a 180-step conservation invariant and 19-call privilege matrix, plus **8** on `PqOwnerAccount` including real non-mocked `Env::set_auths` CAP-0071-02 + CAP-0087 authorization and bidirectional `bind_vault` checks). The live verifiers check deployed code against the pinned 28,638-byte `AllowanceGuard` and 16,842-byte `PqOwnerAccount` WASM artifacts. [Security verification](docs/SECURITY.md#invariant-fuzzing-privilege-matrix-and-deployed-bytecode) · [Vault source](contracts/allowance-guard/src/lib.rs) · [PQ Owner source](contracts/pq-owner-account/src/lib.rs) |
 
@@ -259,7 +261,7 @@ Soroban vault contract plus a human-in-the-loop policy layer:
 
 ## Prior art
 
-Spending limits and request-bound payments for agents on Stellar are not new, and we don't claim they are:
+Spending limits, pre-approved invoices and request-bound payments for agents on Stellar are not new, and we don't claim they are:
 
 - **OpenZeppelin Agent Wallet** (Stellar) provides spending-limit policies and
   token-scoped rules for AI agents at framework level ([docs](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)).
@@ -274,6 +276,19 @@ Spending limits and request-bound payments for agents on Stellar are not new, an
   refuses an invoice whose product hash differs, even at the same price. The
   vault compares hashes, so the client must check the HTTP request itself.
   The trade-off is that the buyer approves each product in advance.
+- **Orbit Allowance** (Stellar Hacks: Full Orbit, Testnet) lets an owner
+  pre-approve a one-time invoice ID tied to a supplier, maximum amount and
+  expiry, and cancel it before payment
+  ([contract](https://github.com/receh0910/orbit-allowance/blob/eaf66bbccc742a8d6736fad6e3263ae0f30b0ea8/contracts/orbit-vault-v2/src/lib.rs)).
+  Its payment call takes the ID, supplier and amount. In AgentPay Guard the
+  merchant must also register an invoice carrying the approved product hash.
+  Orbit Allowance enforces a rolling spending window.
+- **OrbitToll** (Stellar Hacks: Full Orbit, Testnet) locks an x402 payment
+  against a request hash supplied by the payer and returns the funds if the lock
+  expires unsettled
+  ([contract](https://github.com/crypto-mma/orbittoll/blob/6515d17ee2314ad310516c0fd582680aa0826fa7/contracts/receipt_escrow/src/lib.rs)).
+  It has no separate owner approval before the agent pays. Its expiry refund
+  works without the merchant; ours needs the merchant to issue it.
 - **AP2 (Agent Payments Protocol)** standardizes signed Checkout/Payment
   Mandates off-chain ([spec](https://ap2-protocol.org/ap2/specification/));
   AgentPay Guard is a contract-enforced analogue, not an AP2

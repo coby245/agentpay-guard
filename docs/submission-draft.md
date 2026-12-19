@@ -4,6 +4,7 @@
 
 | DoraHacks field | Value |
 | --- | --- |
+| Project name | AgentPay Guard: Purchase Orders for AI Agents |
 | Repository | [GitHub](https://github.com/coby245/agentpay-guard) |
 | Live demo | [AgentPay Guard](https://coby245.github.io/agentpay-guard/) |
 | Demo video (2m30s) | [Mainnet demo](https://youtu.be/-HMRNQEO0p8) |
@@ -20,6 +21,8 @@ AgentPay Guard is a Stellar vault for developers building agents that buy API ac
 The buyer chooses the product before the agent spends. They set a budget and expiry and approve a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. The payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. At payment it requires a matching, unused invoice and an active mandate with enough budget.
 
 The vault holds the funds. In the recorded x402 and MPP Testnet payments, the agent signed with an unfunded key and a sponsor paid network fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid only once.
+
+Other GitHub projects also use the name AgentPay Guard. This entry is `coby245/agentpay-guard`, with the Mainnet vault `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`.
 
 ## Try it in a browser
 
@@ -56,17 +59,18 @@ If StellarExpert is rate-limited, check the same Mainnet records on Horizon: [Pa
 
 ## How it compares
 
-Spending limits and request-bound payments already exist on Stellar. AgentPay Guard adds a buyer's approval of a specific product, stored on-chain before the agent spends. An invoice for another product at the same merchant and price is refused, even when it fits every cap. The vault compares hashes and cannot see the HTTP request, so the client must check that the request matches.
+Spending limits, pre-approved invoices and request-bound payments already exist on Stellar. AgentPay Guard combines two records on-chain: the buyer approves a hash of the product, and the merchant must register an invoice with the same hash. An invoice for another product at the same merchant and price is refused, even when it fits every cap. The vault compares hashes and cannot see the HTTP request, so the client must check that the request matches.
 
-**Beaver402** is the closest project we reviewed. Its smart account checks a merchant signature over the exact HTTP request and transfer. That proves the agent and merchant agreed on the request. Its owner approves merchants and limits, and the reviewed contract has no owner-approved product. [Beaver402 contract](https://github.com/emirykl/Beaver402/blob/f5159c2120b1e7511961a07f76e48fc36ad3e5ff/contracts/payment_policy/src/lib.rs)
+We compared the contract code of the three closest projects we found, as of December 19, 2026.
 
-| | Beaver402 | AgentPay Guard |
-| --- | --- | --- |
-| Owner approves | Merchants and spending limits | Merchants, limits and a hash of each product request |
-| Contract checks the request against | The merchant's signed challenge | The buyer's stored mandate, through a merchant-registered invoice |
-| After approval | Owner can halt payments or revoke the agent | Owner can also cancel one unpaid invoice, and the merchant can refund a paid one on-chain |
+| | What is approved or locked | What the contract checks | After approval |
+| --- | --- | --- | --- |
+| **AgentPay Guard** | The owner approves a merchant, budget and product hash | The merchant's registered invoice must carry the approved hash | Owner or merchant cancels an unpaid invoice. The merchant can refund a paid one |
+| **[Orbit Allowance](https://github.com/receh0910/orbit-allowance/blob/eaf66bbccc742a8d6736fad6e3263ae0f30b0ea8/contracts/orbit-vault-v2/src/lib.rs)** | The owner approves an invoice ID with a supplier, maximum amount and expiry | The agent's payment must use that ID and supplier, once and within the caps. The merchant does not register a product hash | Owner cancels an unpaid invoice or closes the vault |
+| **[OrbitToll](https://github.com/crypto-mma/orbittoll/blob/6515d17ee2314ad310516c0fd582680aa0826fa7/contracts/receipt_escrow/src/lib.rs)** | The payer locks funds against a request hash when it pays | The payee's receipt must match the locked request hash. There is no separate owner approval | Anyone can return the funds to the payer if the lock expires unsettled |
+| **[Beaver402](https://github.com/emirykl/Beaver402/blob/f5159c2120b1e7511961a07f76e48fc36ad3e5ff/contracts/payment_policy/src/lib.rs)** | The owner approves merchants and spending limits | The merchant's signature must cover the exact HTTP request and transfer | Owner halts payments or revokes the agent |
 
-Our approach has a cost: the buyer must approve each product first, so it suits repeat purchases of known products more than open-ended browsing. Beaver402 also has passkey ownership and reports a merchant setup by an independent developer. We have neither.
+Our approach has a cost: the buyer must approve each product first and the merchant must register invoices, so it suits repeat purchases of known products more than open-ended browsing. Others do some things better. OrbitToll returns funds after a missed delivery without the merchant's help, while our refunds depend on the merchant. Orbit Allowance enforces a rolling spending window. Beaver402 has passkey ownership and reports a merchant setup by an independent developer.
 
 OpenZeppelin's Stellar smart-account framework includes a policy that caps transfers of a chosen token over a rolling window. [OpenZeppelin policies](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)
 
