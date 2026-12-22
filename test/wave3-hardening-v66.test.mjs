@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -242,7 +243,7 @@ test('Codex 1 P2-01..04 & P1-02: MPP wire strict RFC3339 receipt, multi-challeng
         agentSecret: sponsor.secret(),
         invoiceId: 'b'.repeat(64),
         commitment: approvedDesc,
-        approvedCommitmentHash: undefined,
+        approvedCommitmentHash: computePurchaseCommitment(approvedDesc),
       }),
       /MandateMismatch.*request URL/i,
     );

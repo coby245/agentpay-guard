@@ -7,6 +7,7 @@ import { createEd25519Signer, getNetworkPassphrase } from '@x402/stellar';
 import { ExactStellarScheme } from '@x402/stellar/exact/client';
 import { ExactStellarScheme as ExactStellarFacilitator } from '@x402/stellar/exact/facilitator';
 import {
+  assertApprovedOrderSupplied,
   canonicalizeQuery,
   computePurchaseCommitment,
   normalizePurchaseDescriptor,
@@ -193,12 +194,13 @@ export function assertUrlAndCommitmentMatch(target, commitment, approvedCommitme
 export async function payHttp402FromVault({
   url, vaultContractId, agentSecret, invoiceId, rpcUrl, fetchImpl = globalThis.fetch, maxAmountAtomic = null,
   expectedPayTo = null, expectedAsset = null, expectedNetwork = undefined,
-  commitment = null, approvedCommitmentHash = null, maxBodyBytes = 1_048_576,
+  commitment = null, approvedCommitmentHash = null, allowUnapprovedOrder = false, maxBodyBytes = 1_048_576,
 }) {
   const target = new URL(url);
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
     throw new TypeError('Expected an HTTP(S) payment URL without embedded credentials');
   }
+  assertApprovedOrderSupplied({ commitment, approvedCommitmentHash, allowUnapprovedOrder });
   const normalizedCommitment = commitment
     ? assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash)
     : null;

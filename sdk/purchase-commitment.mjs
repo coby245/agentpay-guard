@@ -251,3 +251,19 @@ export function premiumSignalCommitment({
     expiryLedger: String(expiryLedger),
   };
 }
+
+/**
+ * Refuse to pay unless the caller supplies the order and the hash the buyer approved.
+ * A missing value must never be treated as "nothing to check".
+ * `allowUnapprovedOrder: true` is an explicit opt-out for payments that rely on the vault's on-chain check alone.
+ */
+export function assertApprovedOrderSupplied({ commitment, approvedCommitmentHash, allowUnapprovedOrder = false }) {
+  if (allowUnapprovedOrder === true && !commitment && !approvedCommitmentHash) return;
+  if (!commitment || !approvedCommitmentHash) {
+    const missing = [!commitment && 'commitment', !approvedCommitmentHash && 'approvedCommitmentHash'].filter(Boolean);
+    throw new Error(`Pre-sign MandateMissing: ${missing.join(' and ')} required. Nothing was signed.`);
+  }
+  if (!/^[0-9a-f]{64}$/.test(approvedCommitmentHash)) {
+    throw new TypeError('Pre-sign MandateMissing: approvedCommitmentHash must be 64 lowercase hex characters. Nothing was signed.');
+  }
+}

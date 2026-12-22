@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -288,6 +289,7 @@ test('Wave 5 Codex 6/7: MCP upfront network guard & x402 symmetric network/signe
       invoiceId: 'bb'.repeat(32),
       expectedNetwork: 'stellar:testnet',
       commitment: pubnetCommitment,
+      approvedCommitmentHash: computePurchaseCommitment(pubnetCommitment),
       fetchImpl: async () => new Response('{}', { status: 402 }),
     }),
     /conflicts with commitment network/i,

@@ -28,6 +28,7 @@ import {
   serializeMppReceipt,
 } from '../sdk/mpp-wire.mjs';
 import {
+  assertApprovedOrderSupplied,
   canonicalizeQuery,
   computePurchaseCommitment,
   normalizePurchaseDescriptor,
@@ -365,12 +366,14 @@ export async function payMppFromVault({
   expectedNetwork = null,
   commitment = null,
   approvedCommitmentHash = null,
+  allowUnapprovedOrder = false,
   maxBodyBytes = 1_048_576,
 }) {
   const target = new URL(url);
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
     throw new TypeError('Expected an HTTP(S) URL without embedded credentials');
   }
+  assertApprovedOrderSupplied({ commitment, approvedCommitmentHash, allowUnapprovedOrder });
   let normalizedCommitment = null;
   if (commitment) {
     normalizedCommitment = normalizePurchaseDescriptor(commitment);

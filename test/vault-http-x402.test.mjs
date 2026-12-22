@@ -26,6 +26,7 @@ const options = {
   vaultContractId: proof.contractId,
   agentSecret: agent.secret(),
   invoiceId: proof.invoiceId,
+  allowUnapprovedOrder: true, // These cases cover quotes and transport, not the buyer's approval.
 };
 const requirement = {
   scheme: 'exact', network: 'stellar:testnet', amount: '100000', asset: proof.tokenSac,

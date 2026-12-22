@@ -7,7 +7,7 @@ An AI agent can pay the right price to the right merchant and still buy the wron
 | Vault with a spending cap and a merchant allowlist | Pays. The price and the merchant are both allowed. |
 | AgentPay Guard | Refuses with `MandateMismatch (#16)`. The product hash is not the one the buyer approved. |
 
-The buyer approves a product before the agent spends, and the vault stores its hash. The merchant must register an invoice carrying the same hash. The vault compares the two and refuses anything else, even at the same price.
+The buyer approves a product before the agent spends, and the vault stores its hash. The merchant must register an invoice carrying the same hash. The vault compares the two and refuses anything else, even at the same price. The bundled x402 and MPP payment helpers also stop before signing unless they are given both the order and the approved hash.
 
 It is for developers building agents that buy API access or data.
 
