@@ -1,8 +1,23 @@
 # AgentPay Guard v6.6 | Purchase orders for AI agents on Stellar
 
+An AI agent can pay the right price to the right merchant and still buy the wrong product. A spending cap does not catch that.
+
+| Same order: 1.5 XLM, same merchant, wrong product | What happens |
+| --- | --- |
+| Vault with a spending cap and a merchant allowlist | Pays. The price and the merchant are both allowed. |
+| AgentPay Guard | Refuses with `MandateMismatch (#16)`. The product hash is not the one the buyer approved. |
+
+The buyer approves a product before the agent spends, and the vault stores its hash. The merchant must register an invoice carrying the same hash. The vault compares the two and refuses anything else, even at the same price.
+
+It is for developers building agents that buy API access or data.
+
+**See it:** open the [live demo](https://coby245.github.io/agentpay-guard/) and click **Test the wrong order on Testnet**. No wallet or install is needed. From a source checkout with Node.js 24.8 or newer, `npm ci && npm run compare` runs the same check in a terminal.
+
 > Other GitHub projects also use the name AgentPay Guard. This is `coby245/agentpay-guard`, the Soroban vault that checks a buyer-approved product hash. Mainnet vault: `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`.
 
 [CI workflow](.github/workflows/ci.yml) · [Judge E2E workflow](.github/workflows/judge-e2e.yml)
+
+## How the payment works
 
 Give an AI agent permission to buy a specific API product while keeping payment funds in a Soroban Protocol 30 Smart-Account Vault. The buyer approves a SKU and canonical URL query within a budget. Across both **HTTP `x402 v2`** (`0.01 USDC`) and **Stellar `MPP`** (`WWW-Authenticate: Payment`, `1.50 XLM`), the recorded AI agent signing keys held **0 XLM and 0 USDC** (`Horizon 404` before and after) while the Vault paid on-chain.
 
@@ -10,7 +25,7 @@ Give an AI agent permission to buy a specific API product while keeping payment 
 
 ## Judge Quick-Start (60 Seconds · Zero Wallet Extension Required)
 
-1. **Fastest · Judge Cockpit (~60s).** Open the [Live Judge Cockpit (GitHub Pages)](https://coby245.github.io/agentpay-guard/) or open `AgentPay-Guard-v6.6.html` directly from disk ([download 1-file HTML](https://coby245.github.io/agentpay-guard/AgentPay-Guard-v6.6.html)); from a source checkout, run `npm run live` and open `http://127.0.0.1:4021/`. Click **▶ Run 31-Check Live Audit** (19 live Testnet RPC checks + 12 local Chaos models) once and use **Copy Scorecard** to save the result. In **HTTP 402 Quote & Mandate Tamper Ticket**, select **Query ?tier=pro** at **1.5 XLM**: watch the SHA-256 commitment change, click **Simulate Order on Stellar Testnet** to observe `MandateMismatch (#16)`, and click **Copy RFC 9457 JSON** to inspect the machine-readable `application/problem+json` diagnostic (`signedStroops: "0"`). Try **USDC Bait** to see Layer 1 stop an asset swap before signing, or click **60s Browser Pilot** to run the consent-gated 3-step developer trial in-browser. [Live Judge Cockpit](https://coby245.github.io/agentpay-guard/) · [Local Web App](http://127.0.0.1:4021/) · [Build the standalone file](#try-v66)
+1. **Fastest · Judge Cockpit (~60s).** Open the [Live Judge Cockpit (GitHub Pages)](https://coby245.github.io/agentpay-guard/) or open `AgentPay-Guard-v6.6.html` directly from disk ([download 1-file HTML](https://coby245.github.io/agentpay-guard/AgentPay-Guard-v6.6.html)); from a source checkout, run `npm run live` and open `http://127.0.0.1:4021/`. Click **▶ Test the wrong order on Testnet** to see the vault refuse it, then **Run 31-Check Live Audit** (19 live Testnet RPC checks + 12 local Chaos models) once and use **Copy Scorecard** to save the result. In **HTTP 402 Quote & Mandate Tamper Ticket**, select **Query ?tier=pro** at **1.5 XLM**: watch the SHA-256 commitment change, click **Simulate Order on Stellar Testnet** to observe `MandateMismatch (#16)`, and click **Copy RFC 9457 JSON** to inspect the machine-readable `application/problem+json` diagnostic (`signedStroops: "0"`). Try **USDC Bait** to see Layer 1 stop an asset swap before signing, or click **60s Browser Pilot** to run the consent-gated 3-step developer trial in-browser. [Live Judge Cockpit](https://coby245.github.io/agentpay-guard/) · [Local Web App](http://127.0.0.1:4021/) · [Build the standalone file](#try-v66)
 2. **Unified CLI · One command.** After `npm run setup:all` on **Node.js 24.8.0 or newer** (OpenSSL 3.5+, required for native NIST FIPS 204 `ML-DSA-65` context domain separation), run `node ./bin/agentpay-guard.mjs judge` (or `npm run judge`) from the repository root. Use `node ./bin/agentpay-guard.mjs judge --json` for the full live scorecard (verifying 31 Cockpit checks, 17 v6.4 Testnet evidence checks, `CAP-0071-02` + `CAP-0087 ML-DSA-65` Post-Quantum Owner governance, AND **18 live Stellar Public Mainnet Protocol 30 checks**), `npm run verify:pq` (`node ./bin/agentpay-guard.mjs pq:verify`) for the standalone Post-Quantum Owner 14-transaction audit (re-simulates the five recorded drills while their envelopes are valid), `npm run mainnet:check -- --verify-only` for the standalone 18-check Stellar Public Mainnet verifier ([Mainnet Vault `CC3PEUCL…EBD2`](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2)), or `node ./bin/agentpay-guard.mjs problem prompt-injected-query` for RFC 9457 Problem Details. [Unified CLI](bin/agentpay-guard.mjs) · [Judge CLI](scripts/judge.mjs) · [Mainnet evidence](docs/evidence-v66-mainnet.json) · [Stellar Agent Skill](skills/agentpay-guard/SKILL.md)
 3. **Go deeper · Varial v7.0 / Sandbox Wallet, Post-Quantum CAP-0087 Owner, or Dual-Protocol MCP.** In **Live Testnet Vault Deployer**, use **Connect Varial Wallet (Owner)** and then **Deploy Vault & Sign Mandate via Varial** to deploy and configure a Vault owned by your own Testnet `G...` address (5-step resumable owner setup with a `0 XLM` agent signer) or click **Run Full Live Sandbox Automatically (Steps 1→4)** without a wallet extension. Both deployer paths submit Testnet transactions. In **Ledger Explorer & MCP RPC**, choose **Stellar MPP Charge** or **x402 v2 Happy Path** and click **Inspect 5-Tool Agent Flow**, or click **Verify Post-Quantum Owner (CAP-87)** and **Verify Mainnet Vault & 14 Txs**. [MCP integration](mcp/README.md) · [MPP evidence](docs/evidence-v66-mpp.json) · [PQ Owner evidence](docs/evidence-v66-pq.json)
 
@@ -21,7 +36,7 @@ The online Cockpit totals **31 checks** across Live Vault (1), same-price orders
 | Criterion | What to verify |
 | --- | --- |
 | **Working product (30)** | Compare three same-price orders, check cancellation and refund, run 12 application fault simulations, and follow the recorded HTTP 402 → 200 USDC settlement. [Local verifier instructions](#try-v66) · [v6.4 evidence](docs/evidence-v64-flagship.json) |
-| **Innovation (25)** | The buyer's product approval is stored on-chain, so query and SKU substitutions at the original price fail. [How this differs from Orbit Allowance, OrbitToll, Beaver402 and AP2](#prior-art). A domain-bound invoice proof authorizes the vault payment, and the buyer or merchant can cancel a single unpaid invoice. [Security and resource audit](docs/SECURITY.md) · [Commitment specification](docs/purchase-commitment.md) |
+| **Innovation (25)** | The merchant registers each invoice on-chain, and the contract compares its `purpose_hash` with the one the buyer approved ([`register_invoice`](contracts/allowance-guard/src/lib.rs#L409), [comparison](contracts/allowance-guard/src/lib.rs#L434)). Query and SKU substitutions at the original price fail. [How this differs from Orbit Allowance, OrbitToll, Beaver402, Mandate402 Vault and AP2](#prior-art). A domain-bound invoice proof authorizes the vault payment, and the buyer or merchant can cancel a single unpaid invoice. [Security and resource audit](docs/SECURITY.md) · [Commitment specification](docs/purchase-commitment.md) |
 | **Market fit (25)** | The initial audience is developers integrating paid API calls into agent workflows. The MCP catalog and consent-based pilot give developers a way to evaluate integration. **0 external human developers have participated.** [MCP integration](mcp/README.md) · [Pilot protocol](docs/pilot.md) |
 | **Code quality (20)** | The workspace runs **47 Rust contract tests** (**39** on `AllowanceGuard` including a 180-step conservation invariant and 19-call privilege matrix, plus **8** on `PqOwnerAccount` including real non-mocked `Env::set_auths` CAP-0071-02 + CAP-0087 authorization and bidirectional `bind_vault` checks). The live verifiers check deployed code against the pinned 28,638-byte `AllowanceGuard` and 16,842-byte `PqOwnerAccount` WASM artifacts. [Security verification](docs/SECURITY.md#invariant-fuzzing-privilege-matrix-and-deployed-bytecode) · [Vault source](contracts/allowance-guard/src/lib.rs) · [PQ Owner source](contracts/pq-owner-account/src/lib.rs) |
 
@@ -276,6 +291,12 @@ Spending limits, pre-approved invoices and request-bound payments for agents on 
   refuses an invoice whose product hash differs, even at the same price. The
   vault compares hashes, so the client must check the HTTP request itself.
   The trade-off is that the buyer approves each product in advance.
+- **Mandate402 Vault** (Stellar Hacks: Full Orbit) stores one purpose hash per
+  vault, set by the owner, and rejects a payment carrying a different one
+  ([contract](https://github.com/Omooii/Mandate402-Vault/blob/d05fdcd8d3f95c15fdebbc003a7cbd6753d00239/contracts/mandate402/src/lib.rs#L258)).
+  The hash is an argument of the agent's own `pay` call, and the merchant
+  registers nothing. In AgentPay Guard the merchant registers the invoice that
+  carries the hash, and one vault can hold mandates for several products.
 - **Orbit Allowance** (Stellar Hacks: Full Orbit, Testnet) lets an owner
   pre-approve a one-time invoice ID tied to a supplier, maximum amount and
   expiry, and cancel it before payment

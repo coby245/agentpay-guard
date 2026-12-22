@@ -80,6 +80,24 @@ main {padding-block:8px 32px}
 .cockpit-top {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--line)}
 .cockpit-title-block {flex:1 1 380px;min-width:0}
 .cockpit-sub {margin:0;font-size:12.5px;color:var(--muted)}
+.cockpit #judgeTitle {font-size:clamp(20px,2.4vw,28px);line-height:1.2;text-wrap:balance}
+.cockpit #judgeTitle + .cockpit-sub {font-size:15px;color:var(--ink-soft)}
+.cockpit-more {padding-top:10px}
+.contrast {padding:12px 0;border-bottom:1px solid var(--line)}
+.contrast-order {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;margin:0 0 10px}
+.contrast-order dt {font-size:12px;color:var(--muted)}
+.contrast-order dd {margin:0;font-weight:650}
+.contrast-order mark {background:var(--bad-bg);color:var(--bad);padding:0 3px;border-radius:2px}
+.contrast-order .contrast-hash {font:500 11.5px var(--mono);color:var(--muted)}
+.contrast-cols {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.contrast-col {min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:4px;padding:10px 12px}
+.contrast-col .sub {margin:0;font-size:12px}
+.contrast-verdict {margin:4px 0;font-size:18px;font-weight:700}
+.contrast-verdict[data-tone="paid"] {color:var(--accent)}
+.contrast-verdict[data-tone="refused"] {color:var(--good)}
+#contrastStatus:empty {display:none}
+#contrastStatus {display:block;margin-top:8px;font-size:12px;color:var(--ink-soft)}
+@media(max-width:540px) {.contrast-order{grid-template-columns:1fr}.contrast-col{padding:8px 10px}.contrast-verdict{font-size:15px}}
 .cockpit-ctas {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .primary-action {min-height:44px;padding:8px 18px;font-size:13.5px;font-weight:700;border-radius:4px}
 .connection-badge {display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);color:var(--ink-soft);padding:4px 9px;border-radius:3px;font:600 11.5px/1.2 var(--mono)}
@@ -290,15 +308,33 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   <section id="judgeCockpit" class="card cockpit" aria-labelledby="judgeTitle">
     <div class="cockpit-top">
       <div class="cockpit-title-block">
-        <h1 id="judgeTitle">Smart-Account Mandate Firewall &amp; Live Audit Terminal</h1>
-        <p class="cockpit-sub">Binds HTTP 402 &amp; MCP purchases to buyer-approved SKU, canonical URL query, asset &amp; cap via Soroban <code>__check_auth</code>.</p>
+        <h1 id="judgeTitle">Your agent paid the right price for the wrong product.</h1>
+        <p class="cockpit-sub">A spending cap lets it through. AgentPay Guard refuses it.</p>
       </div>
       <div class="cockpit-ctas">
-        <button id="runJudgeSuite" class="primary-action" type="button">▶ Run 31-Check Live Audit</button>
-        <button id="copyJudgeReport" class="ghost" type="button" disabled>Copy Scorecard</button>
-        <button id="jumpPilotBtn" class="ghost" type="button">60s Browser Pilot</button>
-        <a id="pilotFeedbackLink" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">GitHub Feedback ↗</a>
+        <button id="runContrast" class="primary-action" type="button">▶ Test the wrong order on Testnet</button>
+        <button id="runJudgeSuite" class="ghost" type="button">Run 31-Check Live Audit</button>
       </div>
+    </div>
+    <div id="contrast" class="contrast" role="group" aria-label="The same wrong order, two vaults">
+      <dl class="contrast-order">
+        <div><dt>Buyer approved</dt><dd>premium-market-signal</dd><dd id="contrastApprovedHash" class="contrast-hash"></dd></div>
+        <div><dt>Agent ordered</dt><dd>premium-market-signal<mark>?tier=pro</mark></dd><dd id="contrastSentHash" class="contrast-hash"></dd></div>
+        <div><dt>Same in both</dt><dd>1.5 XLM, same merchant</dd></div>
+      </dl>
+      <div class="contrast-cols">
+        <div class="contrast-col">
+          <h2>Spending cap + merchant allowlist</h2>
+          <p id="contrastCapVerdict" class="contrast-verdict"></p>
+          <p class="sub">Model: same cap and allowlist, no product check. Calculated in this page, not on-chain.</p>
+        </div>
+        <div class="contrast-col">
+          <h2>AgentPay Guard</h2>
+          <p id="contrastGuardVerdict" class="contrast-verdict"></p>
+          <p id="contrastGuardSource" class="sub"></p>
+        </div>
+      </div>
+      <output id="contrastStatus" aria-live="polite"></output>
     </div>
     <div class="cockpit-mid">
       <ol id="judgeProgress" class="stage-list" aria-label="Verification stages">
@@ -317,6 +353,11 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
           <output id="judgeScore" aria-live="polite">Ready · 19 Testnet checks + 12 Chaos checks</output>
         </div>
       </div>
+    </div>
+    <div class="cockpit-ctas cockpit-more">
+      <button id="copyJudgeReport" class="ghost" type="button" disabled>Copy Scorecard</button>
+      <button id="jumpPilotBtn" class="ghost" type="button">60s Browser Pilot</button>
+      <a id="pilotFeedbackLink" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">GitHub Feedback ↗</a>
     </div>
     <p id="judgeDetail" class="sub" role="status" hidden><span id="judgeDetailText"></span> <span id="judgeCopyStatus"></span></p>
     <div id="judgeCopyFallback" class="copy-fallback" hidden>
@@ -1042,7 +1083,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   });
   window.addEventListener('hashchange', syncTab);
   syncTab();
-  const liveButtons = ['refreshVault', 'run', 'runDrills', 'verifyCapabilities'];
+  const liveButtons = ['refreshVault', 'run', 'runContrast', 'runDrills', 'verifyCapabilities'];
   const liveJobs = new Map();
   let localServerVersion;
   let testnetUnavailable = false;
@@ -1269,16 +1310,19 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
     return rows;
   }
-  const runComparison = () => runButton('run', 'summary', 'Simulating all three orders on Testnet…', async () => {
-    verdicts.forEach(item => { item.textContent = 'Pending'; item.className = 'verdict state'; });
+  async function simulateOrders() {
     const module = await comparisonModule;
     if (!module || !sdk) throw new Error('The comparison module or Stellar SDK is unavailable.');
     const fixture = {
       contractId: flagship.contractId, merchant: flagship.merchant, mandateId: evidence.mandate.mandateId,
       mandateExpiry: evidence.mandate.expiryLedger, cases: caseRows.map(row => ({ ...row, expected: row.verdict })),
     };
-    const rows = usesTypedXdr ? await compareTypedXdr(caseRows)
-      : await module.runComparison(sdk, ...(module.contractId === flagship.contractId ? [] : [fixture]));
+    return usesTypedXdr ? compareTypedXdr(caseRows)
+      : module.runComparison(sdk, ...(module.contractId === flagship.contractId ? [] : [fixture]));
+  }
+  const runComparison = () => runButton('run', 'summary', 'Simulating all three orders on Testnet…', async () => {
+    verdicts.forEach(item => { item.textContent = 'Pending'; item.className = 'verdict state'; });
+    const rows = await simulateOrders();
     const ledgers = [...new Set(rows.map(row => row.ledger).filter(Number.isSafeInteger))];
     rows.forEach((row, index) => {
       const accepted = row.verdict === 'ACCEPT';
@@ -1299,6 +1343,41 @@ window.addEventListener('online', loadLegacyIfOpen);
       detail: $('summary').textContent };
   });
   $('run').onclick = runComparison;
+
+  const [approvedOrder, wrongOrder] = caseRows;
+  const shortHash = hash => hash.slice(0, 12) + '…' + hash.slice(-6);
+  function showGuardVerdict(source) {
+    $('contrastGuardVerdict').textContent = '× Refused · ' + wrongOrder.verdict;
+    $('contrastGuardVerdict').dataset.tone = 'refused';
+    $('contrastGuardSource').textContent = source;
+  }
+  function showRecordedVerdict() {
+    showGuardVerdict('Recorded, ledger ' + wrongOrder.ledger + '. No transaction sent.');
+  }
+  for (const [id, row] of [['contrastApprovedHash', approvedOrder], ['contrastSentHash', wrongOrder]]) {
+    $(id).textContent = 'hash ' + shortHash(row.hash);
+    $(id).title = row.hash;
+  }
+  // A cap-only vault sees the price and the merchant. Both are unchanged, so only the limits decide.
+  const orderPriceXLM = evidence.comparison.amountStroops / 1e7;
+  const capAllows = orderPriceXLM <= evidence.vault.perTxCapXLM && orderPriceXLM <= evidence.mandate.maxAmountXLM;
+  $('contrastCapVerdict').textContent = capAllows ? '✓ Allowed · pays 1.5 XLM' : '× Refused · over the cap';
+  $('contrastCapVerdict').dataset.tone = capAllows ? 'paid' : 'refused';
+  showRecordedVerdict();
+  $('runContrast').onclick = () => {
+    showRecordedVerdict();
+    return runButton('runContrast', 'contrastStatus', 'Asking the Testnet vault…', async () => {
+      const [approved, wrong] = await simulateOrders();
+      const live = [[approved, approvedOrder], [wrong, wrongOrder]].every(([row, expected]) =>
+        row?.hash === expected.hash && row.verdict === expected.verdict && Number.isSafeInteger(row.ledger) && row.ledger > 0);
+      if (!live) {
+        throw new Error('No live answer this time, so the recorded result is shown. ' +
+          (approved?.detail || wrong?.detail || 'The live verdicts differed from the recording.'));
+      }
+      showGuardVerdict('Live Testnet simulation, ledger ' + wrong.ledger + '. No transaction sent, no funds moved.');
+      $('contrastStatus').textContent = 'The vault accepted the approved order and refused the wrong one.';
+    });
+  };
   const drillDefs = [
     ['direct-spend', 'Direct spend', 21, 'InvoiceOnlyMode'],
     ['query-tamper', 'Changed URL query', 16, 'MandateMismatch'],
