@@ -86,4 +86,4 @@ SpendGuard applies daily and per-payment caps, a merchant allowlist and an emerg
 
 ## Pilot and limits
 
-As of December 18, 2026, the project had recorded zero external developer pilots. AI coding agents contributed to development and internal testing. The sample merchant serves demo data, and delivery still depends on the merchant. The contract has yet to receive an independent security audit.
+As of December 23, 2026, one external developer has self-reported a browser trial in [issue 1](https://github.com/coby245/agentpay-guard/issues/1). They passed all 31 checks and rated the wrong-product refusal 5 out of 5 for clarity, but left no detailed critique. We have not independently verified the report. AI coding agents contributed to development and internal testing. The sample merchant serves demo data, and delivery still depends on the merchant. The contract has yet to receive an independent security audit.

@@ -28,7 +28,7 @@ test('judge --offline --json verifies local artifacts and counts only the 12 exe
   assert.equal(report.ledger, null);
   assert.ok(Number.isFinite(Date.parse(report.timestampIso)));
   assert.match(report.headline, /12 \/ 12 Offline Chaos Checks Held.*19 Live Testnet Checks Skipped/);
-  assert.match(report.pilotDisclosure, /^0 external human developers have participated/);
+  assert.match(report.pilotDisclosure, /^1 external developer has self-reported a pilot run \(not independently verified\)/);
   assert.equal(report.web.command, 'npm run live');
   for (const [name, total] of Object.entries({ vault: 1, comparison: 3, capabilities: 5, drills: 10 })) {
     const group = report.stages[name];

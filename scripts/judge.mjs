@@ -23,7 +23,7 @@ const WASM_SHA256 = EXPECTED_WASM_SHA256;
 const EVIDENCE_CHECKS = 17;
 const WEB_COMMAND = 'npm run live';
 const WEB_URL = 'http://127.0.0.1:4021';
-const PILOT_DISCLOSURE = '0 external human developers have participated in the pilot';
+const PILOT_DISCLOSURE = '1 external developer has self-reported a pilot run (not independently verified)';
 const USAGE = `Usage: node scripts/judge.mjs [--offline] [--json]
 
 Default: verify 31 Cockpit checks (19 live Testnet + 12 offline Chaos), 17 on-chain evidence checks,

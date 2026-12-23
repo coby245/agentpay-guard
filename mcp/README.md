@@ -138,5 +138,5 @@ Install repository dependencies with `npm run setup:all` from the root on Node.j
 `node mcp/server.mjs` and send newline-delimited JSON-RPC
 (`initialize`, `tools/list`, `tools/call`).
 
-**0 external human developers** have participated and there are **0 external pilot results**. The
+**1 external developer** has self-reported a browser trial ([issue 1](https://github.com/coby245/agentpay-guard/issues/1)). It has not been independently verified. The
 10-agent AI team performs internal development and verification. [Pilot protocol](../docs/pilot.md)

@@ -5,8 +5,9 @@ data, or other digital goods. It measures whether a first-time developer can
 run three checks independently, interpret the results, and find a place for
 buyer approval in an existing workflow.
 
-**0 external human developers** have participated and there are
-**0 external pilot results**. The 10-agent team develops and tests the project internally.
+**1 external developer** has self-reported a browser trial in
+[issue 1](https://github.com/coby245/agentpay-guard/issues/1) (31/31 at ledger 6308368, December 18, 2026).
+It has not been independently verified. The 10-agent team develops and tests the project internally.
 The v6.6 pilot uses the same deployed WASM on both Testnet vaults, pinned
 to SHA-256 `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`.
 v6.6 gives trial participants a one-click Judge Cockpit and a visual Tamper Ticket.

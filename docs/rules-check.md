@@ -53,7 +53,7 @@ Mirror/aggregator sources used:
 
 - All code and Soroban contracts written during the Stellar Hacks: Full Orbit hackathon window (started 16 Dec 2026, after submissions opened 14 Dec 2026).
 - MIT open-source license (`LICENSE`).
-- External human developer pilot participants: 0 (`docs/pilot.md`).
+- External human developer pilot participants: 1, self-reported and not independently verified (`docs/pilot.md`).
 
 ## Deployment evidence (2026-12-16)
 
