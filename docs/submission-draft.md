@@ -25,7 +25,7 @@ Your agent paid the right price to the right merchant, for the wrong product. A 
 
 AgentPay Guard is a Stellar vault for developers building agents that buy API access or data. In our demo, changing the query to `?tier=pro` changes the order while the price stays at 1.5 XLM.
 
-The buyer chooses the product before the agent spends. They set a budget and expiry and approve a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. The payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. At payment it requires a matching, unused invoice and an active mandate with enough budget.
+The buyer chooses the product before the agent spends. They set a budget and expiry and approve a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. By default, the payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. At payment it requires a matching, unused invoice and an active mandate with enough budget.
 
 The vault holds the funds. In the recorded x402 and MPP Testnet payments, the agent signed with an unfunded key and a sponsor paid network fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid only once.
 
@@ -68,17 +68,18 @@ If StellarExpert is rate-limited, check the same Mainnet records on Horizon: [Pa
 
 Spending limits, pre-approved invoices and request-bound payments already exist on Stellar. AgentPay Guard combines two records on-chain: the buyer approves a hash of the product, and the merchant must register an invoice with the same hash. An invoice for another product at the same merchant and price is refused, even when it fits every cap. The vault compares hashes and cannot see the HTTP request, so the client must check that the request matches.
 
-We compared the contract code of the four closest projects we found, as of December 22, 2026.
+We compared the contract code of the five closest projects we found, as of December 23, 2026.
 
 | | What is approved or locked | What the contract checks | After approval |
 | --- | --- | --- | --- |
 | **AgentPay Guard** | The owner approves a merchant, budget and product hash | The merchant's registered invoice must carry the approved hash | Owner or merchant cancels an unpaid invoice. The merchant can refund a paid one |
 | **[Orbit Allowance](https://github.com/receh0910/orbit-allowance/blob/eaf66bbccc742a8d6736fad6e3263ae0f30b0ea8/contracts/orbit-vault-v2/src/lib.rs)** | The owner approves an invoice ID with a supplier, maximum amount and expiry | The agent's payment must use that ID and supplier, once and within the caps. The merchant does not register a product hash | Owner cancels an unpaid invoice or closes the vault |
 | **[OrbitToll](https://github.com/crypto-mma/orbittoll/blob/6515d17ee2314ad310516c0fd582680aa0826fa7/contracts/receipt_escrow/src/lib.rs)** | The payer locks funds against a request hash when it pays | The payee's receipt must match the locked request hash. There is no separate owner approval | Anyone can return the funds to the payer if the lock expires unsettled |
+| **[SegelAI](https://github.com/fachruz/segelai-stellar/blob/11e4f26576e1d40a6660b53c4a12c2893a1bc146/contracts/mandate-registry/src/lib.rs)** | The owner seals a purchase hash with a recipient, maximum amount and expiry | The hash the agent passes when it pays must match, and the mandate pays once. The merchant registers nothing | Owner freezes or replaces the mandate, or withdraws |
 | **[Mandate402 Vault](https://github.com/Omooii/Mandate402-Vault/blob/d05fdcd8d3f95c15fdebbc003a7cbd6753d00239/contracts/mandate402/src/lib.rs)** | The owner sets one purpose hash per vault, a merchant allowlist and caps | The hash the agent passes when it pays must match. The merchant registers nothing | Owner changes the purpose, pauses the vault or withdraws |
 | **[Beaver402](https://github.com/emirykl/Beaver402/blob/f5159c2120b1e7511961a07f76e48fc36ad3e5ff/contracts/payment_policy/src/lib.rs)** | The owner approves merchants and spending limits | The merchant's signature must cover the exact HTTP request and transfer | Owner halts payments or revokes the agent |
 
-Our approach has a cost: the buyer must approve each product first and the merchant must register invoices, so it suits repeat purchases of known products more than open-ended browsing. Others do some things better. OrbitToll returns funds after a missed delivery without the merchant's help, while our refunds depend on the merchant. Orbit Allowance enforces a rolling spending window. Beaver402 has passkey ownership and reports a merchant setup by an independent developer.
+Our approach has a cost: the buyer must approve each product first and the merchant must register invoices, so it suits repeat purchases of known products more than open-ended browsing. Others do some things better. SegelAI and Mandate402 need no merchant registration. OrbitToll returns funds after a missed delivery without the merchant's help, while our refunds depend on the merchant. Orbit Allowance enforces a rolling spending window. Beaver402 has passkey ownership and reports a merchant setup by an independent developer.
 
 OpenZeppelin's Stellar smart-account framework includes a policy that caps transfers of a chosen token over a rolling window. [OpenZeppelin policies](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)
 

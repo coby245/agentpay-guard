@@ -282,8 +282,14 @@ test('Codex 4: full Soroban error enum mapping, strict RFC 3339 MPP calendar bou
 });
 
 test('Codex 5: createApp serves Cockpit live ES modules & problem docs without 404, and Mainnet probe verifies SAC ledger keys', async () => {
+  // Explicit wallets keep the test offline: null would create and fund real Testnet accounts.
   const { server } = await createApp({
-    wallets: null,
+    wallets: {
+      ownerPublic: sdk.Keypair.random().publicKey(),
+      agent: sdk.Keypair.random(),
+      merchant: sdk.Keypair.random(),
+      port: 0,
+    },
     deployment: { network: 'testnet', vaultContractId: makeContractAddress() },
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));

@@ -503,7 +503,7 @@ async function checkPreset(page) {
   await poll(async () => {
     const hash = (await content(page, '#tamperHash'))?.match(/\b[a-f0-9]{64}\b/)?.[0];
     const verdict = await content(page, '#layer2Verdict');
-    return hash && hash !== approved && /MandateMismatch|#16/.test(verdict ?? '');
+    return hash && hash !== approved && /^Predicted BLOCKED .*(MandateMismatch|#16)/.test(verdict ?? '');
   }, 'tampered-query commitment and Soroban verdict');
 }
 
@@ -527,6 +527,7 @@ async function checkOrderFix(page) {
 }
 
 async function checkOfflineCockpit(page) {
+  assert.match(await content(page, '#rpcStatusText') ?? '', /^Offline/, 'Footer claims a connection while offline');
   await page.click('#runJudgeSuite');
   await poll(async () => {
     const score = await content(page, '#judgeScore');

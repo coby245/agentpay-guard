@@ -173,6 +173,18 @@ async function runStage(total, run) {
   return result.ok === false ? stage(0, total, result) : result;
 }
 
+// Live stages are unsigned reads, so one slow RPC reply is worth asking again. A real mismatch fails every attempt.
+async function runLiveStage(total, run) {
+  let result;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    if (attempt > 1) await new Promise((resolve) => setTimeout(resolve, 2_000 * (attempt - 1)));
+    result = await runStage(total, run);
+    if (attempt > 1) result = { ...result, attempts: attempt };
+    if (result.status === 'pass') break;
+  }
+  return result;
+}
+
 async function runJudge(offline) {
   const [evidence, wasm, pqEvidence, pqWasm, mainnetEvidence] = await Promise.all([
     readJson('../docs/evidence-v64-flagship.json'),
@@ -221,15 +233,15 @@ async function runJudge(offline) {
   let mainnetProof = skipped(18, offline ? 'Requires Stellar Public Mainnet network access.' : reason);
   let ledger = null;
   if (!offline && commitments.ok && pqOwnerFips204.ok && mainnetCommitment.ok) {
-    stages.comparison = await runStage(3, liveComparison);
-    stages.capabilities = await runStage(5, liveCapabilities);
-    stages.drills = await runStage(10, liveDrills);
-    onChainEvidence = await runStage(EVIDENCE_CHECKS, async () => {
+    stages.comparison = await runLiveStage(3, liveComparison);
+    stages.capabilities = await runLiveStage(5, liveCapabilities);
+    stages.drills = await runLiveStage(10, liveDrills);
+    onChainEvidence = await runLiveStage(EVIDENCE_CHECKS, async () => {
       const checks = await verifyOnChain(evidence, wasm);
       assert.equal(checks.length, EVIDENCE_CHECKS);
       return stage(checks.filter(({ ok, skipped }) => ok === true && !skipped).length, EVIDENCE_CHECKS, checks);
     });
-    postQuantumOwner = await runStage(1, async () => {
+    postQuantumOwner = await runLiveStage(1, async () => {
       const livePq = await verifyPqEvidenceLiveOnChain(pqEvidence, {
         expectedVaultWasmSha: WASM_SHA256,
         expectedPqWasmSha: sha256(pqWasm),
@@ -237,7 +249,7 @@ async function runJudge(offline) {
       });
       return stage(livePq.liveVerified ? 1 : 0, 1, livePq);
     });
-    mainnetProof = await runStage(18, async () => {
+    mainnetProof = await runLiveStage(18, async () => {
       const liveMainnet = await checkMainnetReadiness({ offline: false, skipBurnerProbe: true });
       const verifiedCount = liveMainnet.verifiedMainnetProof?.verifiedChecksCount ?? 0;
       return stage(
@@ -284,7 +296,7 @@ function printHuman(report) {
   };
   console.log(`AgentPay Guard v${VERSION} · ${report.mode}\n${report.headline}`);
   for (const [name, result] of Object.entries(report.stages)) {
-    console.log(`  ${labels[name]} · ${result.status === 'skipped' ? 'SKIPPED' : `${result.passed} / ${result.total}`}`);
+    console.log(`  ${labels[name]} · ${result.status === 'skipped' ? 'SKIPPED' : `${result.passed} / ${result.total}`}${result.attempts ? ` (attempt ${result.attempts})` : ''}`);
     if (result.status === 'fail') console.log(`    ${serialize(result.details)}`);
   }
   for (const [name, result] of Object.entries(report.local)) {

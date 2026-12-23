@@ -204,6 +204,16 @@ export async function payHttp402FromVault({
   const normalizedCommitment = commitment
     ? assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash)
     : null;
+  if (normalizedCommitment) {
+    for (const [option, value, approved] of [
+      ['expectedPayTo', expectedPayTo, normalizedCommitment.merchant],
+      ['expectedAsset', expectedAsset, normalizedCommitment.asset],
+    ]) {
+      if (value !== null && value !== undefined && value !== approved) {
+        throw new Error(`Pre-sign MandateMismatch: ${option} (${value}) conflicts with the approved order (${approved})`);
+      }
+    }
+  }
   const commitmentCaip2 = normalizedCommitment ? resolveX402Network(normalizedCommitment.network).caip2 : null;
   const explicitCaip2 = expectedNetwork !== undefined && expectedNetwork !== null
     ? resolveX402Network(expectedNetwork).caip2
@@ -276,10 +286,27 @@ export async function payHttp402FromVault({
     throw err;
   }
   const headers = httpClient.encodePaymentSignatureHeader(normalizeSponsoredPayloadFee(payload, passphrase));
-  const paid = await fetchImpl(target.href, { ...request, headers });
+  let paid;
+  try {
+    paid = await fetchImpl(target.href, { ...request, headers });
+  } catch (error) {
+    // The signature already left this process, so the merchant may still settle it.
+    throw Object.assign(new Error(
+      `No response after the signed x402 payment was sent: ${error?.message || error}`,
+      { cause: error },
+    ), { paymentUncertain: true, payer: vaultContractId, headers, paymentRequired });
+  }
   let settle = null;
   if (paid.headers.get('PAYMENT-RESPONSE')) {
-    settle = httpClient.getPaymentSettleResponse((name) => paid.headers.get(name));
+    try {
+      settle = httpClient.getPaymentSettleResponse((name) => paid.headers.get(name));
+    } catch (error) {
+      await paid.body?.cancel().catch(() => {});
+      throw Object.assign(new Error(
+        `Malformed PAYMENT-RESPONSE header after HTTP ${paid.status}: ${error?.message || error}`,
+        { cause: error },
+      ), { paymentUncertain: true, status: paid.status, payer: vaultContractId, headers, paymentRequired });
+    }
   }
   let body;
   try {
@@ -290,6 +317,7 @@ export async function payHttp402FromVault({
       { cause: error },
     );
     deliveryError.status = paid.status;
+    deliveryError.paymentUncertain = paid.status !== 402 || Boolean(settle);
     deliveryError.payer = vaultContractId;
     deliveryError.settle = settle;
     deliveryError.receipt = settle;

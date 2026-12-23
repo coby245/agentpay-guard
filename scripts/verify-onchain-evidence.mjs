@@ -17,6 +17,8 @@ const V63_WASM = { sha256: '606dc7d965d04d107312b8e1c569d1aa6ea431c9f01c4e6477c5
 const RPC_URL = 'https://soroban-testnet.stellar.org';
 const HORIZON_URL = 'https://horizon-testnet.stellar.org';
 const TIMEOUT_MS = 10_000;
+const RETRY_DELAYS_MS = [1_000, 3_000];
+const RETRY_STATUSES = new Set([429, 502, 503, 504]);
 const SECRET_PATTERN = /S[A-Z2-7]{55}/;
 const REQUIRED_TXS = [
   'registerMandate', 'spendKeptInvoice', 'merchantRefundInvoice', 'x402SmartAccountTransfer',
@@ -174,7 +176,19 @@ export function validateEvidenceStructure(doc, expectedWasmSha) {
   return { ok: errors.length === 0, errors };
 }
 
+// Every request here is read-only, so a slow or overloaded endpoint is safe to ask again.
 async function fetchWithTimeout(url, options) {
+  for (const delay of RETRY_DELAYS_MS) {
+    try {
+      const result = await fetchOnce(url, options);
+      if (!RETRY_STATUSES.has(result.status)) return result;
+    } catch { /* retried below; the last attempt reports its own error */ }
+    await new Promise((resolve) => setTimeout(resolve, delay));
+  }
+  return fetchOnce(url, options);
+}
+
+async function fetchOnce(url, options) {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
     const response = await fetch(url, { ...options, signal, redirect: 'error' });

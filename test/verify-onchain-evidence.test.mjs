@@ -294,6 +294,29 @@ test('on-chain verification checks both executables, transaction results, live s
   assert.equal(checks.find(({ name }) => name === 'unauthorizedRefundAttempt').rpcStatus, 'FAILED');
 });
 
+test('on-chain verification asks again after a timeout or an overloaded endpoint, and gives up after three tries', async (t) => {
+  mockOnChain(t, false);
+  const healthy = globalThis.fetch;
+  t.mock.method(globalThis, 'setTimeout', (callback) => setImmediate(callback));
+  const seen = new Map();
+  let dead = false;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const key = url + (options.body ?? '');
+    const tries = (seen.get(key) ?? 0) + 1;
+    seen.set(key, tries);
+    if (dead || tries === 1) throw new Error('timed out');
+    if (tries === 2) return new Response(null, { status: 503 });
+    return healthy(url, options);
+  });
+  assert.deepEqual((await verifyOnChain(doc, wasm)).filter(({ ok }) => !ok), []);
+
+  dead = true;
+  seen.clear();
+  const failed = await verifyOnChain(doc, wasm);
+  assert.ok(failed.every(({ ok }) => !ok));
+  assert.ok([...seen.values()].every((tries) => tries % 3 === 0));
+});
+
 test('on-chain verification reports mismatched bytes, missing failure evidence, incorrect states and settlement', async (t) => {
   mockOnChain(t, true);
   const checks = await verifyOnChain(doc, wasm);

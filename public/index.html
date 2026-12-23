@@ -214,7 +214,10 @@ summary::before {content:"+";color:var(--accent);font:700 15px var(--mono)}
 details[open]>summary::before {content:"−"}
 details {border:1px solid var(--line);border-radius:4px;padding:2px 14px;margin-top:10px;background:var(--panel)}
 footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--muted);font:500 11.5px var(--mono);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
-.foot-status {display:inline-flex;align-items:center;gap:7px;color:var(--good)}
+.foot-status {display:inline-flex;align-items:center;gap:7px;color:var(--muted)}
+.foot-status .dot-live {background:currentColor}
+.foot-status[data-state="ok"] {color:var(--good)}
+.foot-status[data-state="failed"],.foot-status[data-state="offline"] {color:var(--bad)}
 #offline {background:var(--bad-bg);color:var(--bad);border:1px solid var(--bad-line);padding:9px 12px;margin-bottom:8px;border-radius:4px;font-weight:600}
 #legacy .rail,#legacy .grid {margin-bottom:10px}
 #legacy button {margin-top:8px}
@@ -421,7 +424,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         <div class="decision-console">
           <div class="layer-group">
             <div class="layer-card"><h4>Layer 1 · SDK / MCP Pre-Sign Gate</h4><output id="layer1Verdict" class="state" aria-live="polite">Checking…</output></div>
-            <div class="layer-card"><h4>Layer 2 · Soroban Vault (__check_auth)</h4><output id="layer2Verdict" class="state" aria-live="polite">Checking…</output></div>
+            <div class="layer-card"><h4>Layer 2 · Vault Rule (local prediction)</h4><output id="layer2Verdict" class="state" aria-live="polite">Checking…</output></div>
           </div>
           <div class="actions">
             <button id="simulateCustomOrder" type="button" disabled>Simulate Order on Stellar Testnet</button>
@@ -499,7 +502,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
           <h2 id="pilotTrialTitle" tabindex="-1">60-Second Guided Developer Pilot · Zero-Install Browser Trial</h2>
           <p class="sub" style="margin:0">Runs the 3 protocol checks from <code>docs/pilot.md</code> directly in your browser (no repo clone, wallet, or private keys) and exports a strict <code>agentpay-guard/pilot-session@1</code> JSON report.</p>
         </div>
-        <span class="state">External human pilots: 0</span>
+        <span class="state">External pilots: 1 self-reported · 0 independently verified</span>
       </div>
       <div class="pilot-checks">
         <label class="check-opt" for="pilotConsentResearch"><input id="pilotConsentResearch" type="checkbox">Allow private research analysis of this report</label>
@@ -676,7 +679,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
           <li><a href="https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba" target="_blank" rel="noopener">FIPS 204 ML-DSA-65 Mandate Registration (Epoch 0) · c932f90b…38fba ↗</a></li>
           <li><a href="https://stellar.expert/explorer/testnet/tx/dcca7c77e04b543bad37d6170dcb04dcbb9940c17a043ed57d22a7cc50d65c89" target="_blank" rel="noopener">0-XLM Agent MPP Settlement Under PQ Mandate (1.50 XLM) · dcca7c77…65c89 ↗</a></li>
           <li><a href="https://stellar.expert/explorer/testnet/tx/773bd8a565d98537e30276cebdd0115479c298c13c6e06d87f8212291d5d47a3" target="_blank" rel="noopener">Post-Quantum Key Rotation (Epoch 0 → 1 + FIPS 204 Rotate PoP) · 773bd8a5…d47a3 ↗</a></li>
-          <li><a href="https://stellar.expert/explorer/testnet/tx/36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e" target="_blank" rel="noopener">Authorized Cold-Treasury Withdrawal Settlement (1.00 XLM to recovery_recipient, 23,790 stroops resource fee; attacker hijack blocked #8) · 36568f7b…f934e ↗</a></li>
+          <li><a href="https://stellar.expert/explorer/testnet/tx/36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e" target="_blank" rel="noopener">Authorized Cold-Treasury Withdrawal Settlement (1.00 XLM to recovery_recipient, 18,521 stroops charged; attacker hijack blocked #8) · 36568f7b…f934e ↗</a></li>
         </ul>
         <output id="pqOwnerProbeResult" aria-live="polite">Ready · PQ Owner CCF3OY…CUNP (WASM 09e668ab…e0ac53, 16,842B) → Vault CDKVJT…3XJF (WASM 11843f09…712aba, 28,638B) · Epoch 1</output>
       </article>
@@ -694,11 +697,11 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   </section>
   <details id="legacy"><summary>More tests · Direct spending and replay on the earlier v1 mandate</summary>
 <p class="sub">Separate reference vault · v4 contract · v1 purchase commitment. The comparison above uses a different vault and a v2 commitment.</p>
-<div class="rail"><span id="railRefresh">Reading chain…</span><span><a href="https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2">Paid invoice · 0.5 XLM ↗</a></span></div>
+<div class="rail"><span id="railRefresh">Not read yet</span><span><a href="https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2">Paid invoice · 0.5 XLM ↗</a></span></div>
 
   <div class="grid">
     <section class="card">
-      <div class="label"><span class="live">● Live</span> vault balance</div>
+      <div class="label"><span class="live" id="legacyLive" hidden>● Live</span> vault balance</div>
       <div class="big" id="balance">…</div>
       <div class="mono" id="contractId"></div>
       <div class="bar"><i id="bar" style="width:0%"></i></div>
@@ -717,15 +720,15 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <button onclick="sim(2,MERCHANT,'direct spend() 2 XLM — the reference vault')">Simulate direct spend() → expect InvoiceOnlyMode</button>
       <button class="ghost" onclick="simReplay()">Simulate replay of paid mandate invoice → expect InvoiceAlreadyUsed</button>
       <button class="ghost" onclick="sim(1,STRANGER,'direct spend() 1 XLM to stranger')">Simulate stranger spend() → expect InvoiceOnlyMode</button>
-      <div id="out" style="margin-top:14px">Loading live contract state…</div>
+      <div id="out" style="margin-top:14px">Contract state not read yet.</div>
     </section>
   </div>
   <p class="sub" style="margin-top:20px">Contract, agent and merchant addresses are public testnet
   addresses from <code>deployment.json</code>. Testnet funds have no value.</p>
 </details>
   <footer>
-    <span class="foot-status"><span class="dot-live" aria-hidden="true"></span> Soroban RPC Connected · WASM 11843f09…712aba (28,638B)</span>
-    <span>AGENTPAY GUARD v6.6 · External pilot participants: 1 (self-reported) · 10-Agent Internal QA</span>
+    <span class="foot-status" id="rpcStatus"><span class="dot-live" aria-hidden="true"></span> <span id="rpcStatusText">Testnet RPC not checked yet</span> · WASM 11843f09…712aba (28,638B)</span>
+    <span>AGENTPAY GUARD v6.6 · External pilots: 1 self-reported · 0 independently verified · 10-Agent Internal QA</span>
   </footer>
 </main>
 <script src="stellar-sdk.min.js"></script>
@@ -740,8 +743,37 @@ const PAID_INVOICE_ID = 'a4253efd75defae32b582f8b94754334bb24de011d2fed8552b9d6c
 const hexBytes = h => Uint8Array.from(h.match(/../g).map(x => parseInt(x, 16)));
 const ERRORS = {1:'AlreadyInitialized',2:'NotInitialized',3:'Paused',4:'InvalidAmount',
   5:'MerchantNotAllowed',6:'PerTxCapExceeded',7:'DailyCapExceeded',8:'InsufficientBalance',9:'MerchantCapExceeded',10:'InvoiceAlreadyUsed',11:'InvoiceExpired',12:'InvoiceMismatch',13:'InvoiceAlreadyRegistered',14:'InvoiceNotFound',15:'MandateNotFound',16:'MandateMismatch',17:'MandateExpired',18:'MandateExceeded',19:'MandateRevoked',20:'MandateAlreadyRegistered',21:'InvoiceOnlyMode',22:'InvoiceUnpaid',23:'InvoiceAlreadyRefunded',24:'AgentSignerNotSet',25:'UnsupportedAuthContext',26:'InvoiceCancelled',27:'UnauthorizedCancel'};
-const rpc = window.StellarSdk ? new StellarSdk.rpc.Server('https://soroban-testnet.stellar.org') : null;
 const $ = id => document.getElementById(id);
+function setRpcStatus(state, ledger) {
+  $('rpcStatus').dataset.state = state;
+  $('rpcStatusText').textContent = {
+    ok: 'Testnet RPC answered' + (ledger ? ' · Ledger ' + ledger : ''),
+    failed: 'Testnet RPC did not answer the last check',
+    offline: 'Offline · Testnet RPC not reachable',
+  }[state] ?? 'Testnet RPC not checked yet';
+}
+// The footer reports the last real RPC reply, never an assumed connection.
+function trackRpc(server) {
+  if (!server) return server;
+  for (const method of ['simulateTransaction', 'getLatestLedger']) {
+    const call = server[method].bind(server);
+    server[method] = async (...args) => {
+      try {
+        const reply = await call(...args);
+        setRpcStatus('ok', reply?.latestLedger ?? reply?.sequence);
+        return reply;
+      } catch (error) {
+        setRpcStatus(navigator.onLine ? 'failed' : 'offline');
+        throw error;
+      }
+    };
+  }
+  return server;
+}
+window.addEventListener('offline', () => setRpcStatus('offline'));
+window.addEventListener('online', () => setRpcStatus('unchecked'));
+if (!navigator.onLine) setRpcStatus('offline');
+const rpc = trackRpc(window.StellarSdk ? new StellarSdk.rpc.Server('https://soroban-testnet.stellar.org') : null);
 const fromStroops = v => Number(BigInt(v)) / 1e7;
 $('contractId').innerHTML = 'contract <a target="_blank" href="https://stellar.expert/explorer/testnet/contract/'
   + CONTRACT_ID + '">' + CONTRACT_ID + '</a>';
@@ -756,6 +788,7 @@ async function simulate(op) {
 }
 async function load() {
   $('railRefresh').textContent = 'reading chain…';
+  $('legacyLive').hidden = true;
   for (const id of ['balance','remaining','caps','paused','invoiceOnly','mandate','subcap']) $(id).textContent = '…';
   $('bar').style.width = '0%';
   $('out').textContent = 'Reading vault state…';
@@ -765,6 +798,7 @@ async function load() {
     if (StellarSdk.rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
     const s = StellarSdk.scValToNative(sim.result.retval);
     $('balance').textContent = fromStroops(s.balance) + ' XLM';
+    $('legacyLive').hidden = false;
     $('remaining').textContent = fromStroops(s.remaining_today) + ' / ' + fromStroops(s.daily_cap) + ' XLM';
     $('caps').textContent = fromStroops(s.per_tx_cap) + ' / ' + fromStroops(s.daily_cap) + ' XLM';
     $('paused').textContent = s.paused ? 'YES' : 'no';
@@ -1182,7 +1216,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   ]);
 
   const network = sdk?.Networks.TESTNET;
-  const server = sdk ? new sdk.rpc.Server(evidence.rpcUrl, { timeout: 12000 }) : null;
+  const server = trackRpc(sdk ? new sdk.rpc.Server(evidence.rpcUrl, { timeout: 12000 }) : null);
   const val = (value, type) => sdk.nativeToScVal(value, { type });
   const addr = (value) => val(value, 'address');
   const bytes = (hex) => val(hexBytes(hex), 'bytes');
@@ -1815,7 +1849,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       $('tamperHash').textContent = result.hash;
       $('tamperHash').title = result.hash;
       setVerdict('layer1Verdict', result.layer1Sdk.verdict, result.layer1Sdk.allowed, result.layer1Sdk.detail);
-      setVerdict('layer2Verdict', result.layer2Soroban.verdict, result.layer2Soroban.expectedAllowed, result.layer2Soroban.detail);
+      setVerdict('layer2Verdict', 'Predicted ' + result.layer2Soroban.verdict, result.layer2Soroban.expectedAllowed, result.layer2Soroban.detail);
       const problem = cockpit.formatOrderProblemDetails?.(result) ?? null;
       problemDetailsJson = problem ? JSON.stringify(problem, null, 2) : '';
       $('copyProblemJson').disabled = !problemDetailsJson;

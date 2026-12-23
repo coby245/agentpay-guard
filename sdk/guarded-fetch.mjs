@@ -422,13 +422,30 @@ export async function guardedFetch(url, {
   const effectivePayTimeout = payTimeoutMs ?? timeoutMs;
   const log = (e) => { try { audit?.(e); } catch {} };
 
+  // This client only sends GET without a body, so it cannot buy any other approved request.
+  if (normalizedCommitment && (normalizedCommitment.method !== 'GET' || normalizedCommitment.bodyHash)) {
+    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'commitment-method-mismatch' });
+    return {
+      decision: 'reject',
+      code: 'MandateMismatch',
+      enforcementLayer: 'layer1_sdk_presign',
+      amount: null,
+      purpose,
+      commitmentHash,
+      receipt: null,
+      data: null,
+      status: 402,
+      reason: 'Pre-sign MandateMismatch: the approved order is not a GET request without a body, which is all this client sends.',
+    };
+  }
+
   if (enforceCommitmentUrl && normalizedCommitment) {
     const actualOrigin = `${target.protocol}//${target.host}`.toLowerCase();
     const actualQuery = canonicalizeQuery(target.search);
     if (
       actualOrigin !== normalizedCommitment.origin
       || target.pathname !== normalizedCommitment.path
-      || actualQuery !== normalizedCommitment.query
+      || actualQuery !== (normalizedCommitment.query ?? '')
     ) {
       log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'commitment-url-mismatch' });
       return {

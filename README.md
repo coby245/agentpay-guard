@@ -7,7 +7,7 @@ An AI agent can pay the right price to the right merchant and still buy the wron
 | Vault with a spending cap and a merchant allowlist | Pays. The price and the merchant are both allowed. |
 | AgentPay Guard | Refuses with `MandateMismatch (#16)`. The product hash is not the one the buyer approved. |
 
-The buyer approves a product before the agent spends, and the vault stores its hash. The merchant must register an invoice carrying the same hash. The vault compares the two and refuses anything else, even at the same price. The bundled x402 and MPP payment helpers also stop before signing unless they are given both the order and the approved hash.
+The buyer approves a product before the agent spends, and the vault stores its hash. The merchant must register an invoice carrying the same hash. The vault compares the two and refuses anything else, even at the same price. By default, the bundled x402 and MPP payment helpers also stop before signing unless they are given both the order and the approved hash. A caller can turn that check off; the vault still compares the invoice hash.
 
 It is for developers building agents that buy API access or data.
 
@@ -54,10 +54,10 @@ At ledger **6282076**, three unsigned `register_invoice` simulations held the ma
 | [Sponsored XLM transfer](https://stellar.expert/explorer/testnet/tx/99b153e7fed7df5deea945f98ecef37e0d74162a51c4873f0692ca8c09790f86) | The vault paid 1.5 XLM. The signed simulation measured **20,489 stroops** of minimum resource fee, **40.98%** of the 50,000-stroop Stellar Exact ceiling. |
 | [Circle Testnet USDC settlement (`x402 v2`)](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) | The hosted x402.org facilitator sponsored payment of **0.01 USDC** from the vault. The HTTP capture shows **402 → 200**, replay **402**, vault balance **1.00 → 0.99 USDC**, and the agent key at **0 XLM / 0 USDC**. |
 | [Stellar MPP Smart-Account settlement (`draft-stellar-charge-00`)](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703) | [MPP Vault `CCXAMQLQ…TPO6`](https://stellar.expert/explorer/testnet/contract/CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6) settled **1.50 XLM** over `WWW-Authenticate: Payment` → `Authorization: Payment` (`did:pkh:stellar:testnet:CCXA…TPO6`) → `HTTP 200` + `Payment-Receipt`, while zero-balance agent `GAI2BF…M23O` stayed `404` on Horizon before and after. [MPP evidence](docs/evidence-v66-mpp.json) |
-| [Post-Quantum Cold Owner Governance (`CAP-0071-02` + `CAP-0087 ML-DSA-65`)](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) | [`PqOwnerAccount` `CCF3OY3B…CUNP`](https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP) (`16,842`-byte WASM `09e668ab…e0ac53`, `0 XLM` balance) governs unmodified [`AllowanceGuard` Vault `CDKVJTJ6…3XJF`](https://stellar.expert/explorer/testnet/contract/CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF) (`28,638`-byte WASM) using NIST FIPS 204 `ML-DSA-65` (`1,952`B pubkey, `3,309`B signature): verified bidirectional ownership & `invoice_only=true` at `bind_vault`, registered a v2 mandate, settled **1.50 XLM** over `MPP` via a `0 XLM` Ed25519 agent ([`tx dcca7c77…`](https://stellar.expert/explorer/testnet/tx/dcca7c77e04b543bad37d6170dcb04dcbb9940c17a043ed57d22a7cc50d65c89)), rotated the PQ key (`key_epoch: 0 → 1`, [`tx 773bd8a5…`](https://stellar.expert/explorer/testnet/tx/773bd8a565d98537e30276cebdd0115479c298c13c6e06d87f8212291d5d47a3)), blocked 5 live RPC Red-Team attacks (`#6 StaleKeyEpoch`, `CAP-0087` retired-key trap, `#8 WithdrawRecipientMismatch`, `#9` `invoice_only` downgrade, `#5` direct SAC transfer — `npm run verify:pq` reports how many recorded envelopes it re-simulated live), rotated/froze the compromised agent, and withdrew **1.00 XLM** (`23,790` stroops resource fee, [`tx 36568f7b…`](https://stellar.expert/explorer/testnet/tx/36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e)) to the immutable cold treasury. [PQ Owner evidence](docs/evidence-v66-pq.json) |
+| [Post-Quantum Cold Owner Governance (`CAP-0071-02` + `CAP-0087 ML-DSA-65`)](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) | [`PqOwnerAccount` `CCF3OY3B…CUNP`](https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP) (`16,842`-byte WASM `09e668ab…e0ac53`, `0 XLM` balance) governs unmodified [`AllowanceGuard` Vault `CDKVJTJ6…3XJF`](https://stellar.expert/explorer/testnet/contract/CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF) (`28,638`-byte WASM) using NIST FIPS 204 `ML-DSA-65` (`1,952`B pubkey, `3,309`B signature): verified bidirectional ownership & `invoice_only=true` at `bind_vault`, registered a v2 mandate, settled **1.50 XLM** over `MPP` via a `0 XLM` Ed25519 agent ([`tx dcca7c77…`](https://stellar.expert/explorer/testnet/tx/dcca7c77e04b543bad37d6170dcb04dcbb9940c17a043ed57d22a7cc50d65c89)), rotated the PQ key (`key_epoch: 0 → 1`, [`tx 773bd8a5…`](https://stellar.expert/explorer/testnet/tx/773bd8a565d98537e30276cebdd0115479c298c13c6e06d87f8212291d5d47a3)), blocked 5 live RPC Red-Team attacks (`#6 StaleKeyEpoch`, `CAP-0087` retired-key trap, `#8 WithdrawRecipientMismatch`, `#9` `invoice_only` downgrade, `#5` direct SAC transfer — `npm run verify:pq` reports how many recorded envelopes it re-simulated live), rotated/froze the compromised agent, and withdrew **1.00 XLM** (`18,521` stroops charged; simulation estimated a `23,790`-stroop minimum resource fee, [`tx 36568f7b…`](https://stellar.expert/explorer/testnet/tx/36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e)) to the immutable cold treasury. [PQ Owner evidence](docs/evidence-v66-pq.json) |
 | [**Stellar Public Mainnet Lifecycle (`Protocol 30`)**](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2) | Deployed unmodified `28,638`-byte WASM (`11843f09…712aba`, [`upload tx 9a957de5…`](https://stellar.expert/explorer/public/tx/9a957de5cc9165241e25956ad49d819f67c6c3003c49d09fe8bf77be3cc2fa7d)) to [**Mainnet Vault `CC3PEUCL…EBD2`**](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2) (`liveUntilLedgerSeq: 68,126,888–68,126,907` across instance, code, Mandate, Invoices & Refunded, ~mid-April 2027 at ~5s/ledger) across **14 live Mainnet transactions** at Ledgers `66,053,289–66,053,312`: deposited **0.5 XLM**, recorded same-price query & SKU `MandateMismatch (#16)` simulations at Mainnet Ledger `66,053,299`, settled **0.1 XLM** via CAP-71 Smart-Account `__check_auth` ([`tx 9b387488…`](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa)) using unfunded `0 XLM` agent `GD4FOSIW…E3LJ` (current `Horizon 404`), cancelled Invoice B ([`tx 28c66a85…`](https://stellar.expert/explorer/public/tx/28c66a858962cbccbb1c65f79c09bdb2dc1afaa67a0d8b260b9034f866895004), post-cancel spend simulation `#26`), refunded Invoice A ([`tx f19cb068…`](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0), duplicate refund simulation `#23`), recovered **100% of the 0.5000000 XLM Vault deposit (final Vault balance `0` stroops; historical 14-tx Mainnet network & WASM upload rent fees totaled `31.2501418 XLM`)** ([`tx 1b58b3c2…`](https://stellar.expert/explorer/public/tx/1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b)), and merged the temporary merchant back ([`tx 095c4b96…`](https://stellar.expert/explorer/public/tx/095c4b96250a1b4bfca9317387a89b77b049fb790b83a76c358ae88016c11efa), absorbing an unsolicited `1,000`-stroop external dust spam tx `63d444b8…`). [Mainnet evidence](docs/evidence-v66-mainnet.json) |
 
-The XLM vault finished with **47 XLM** and **4.5 / 20 XLM** of gross mandate spending. Across all 7 deployed Testnet contracts, instance, WASM code, and persistent Mandate/Invoice/Refunded entries have Soroban TTL extended past **February 2027** (`liveUntilLedgerSeq ≥ 7,556,096` observed at ledger `6,306,102` via `npm run extend-ttl`). The older v6.3 and v6.1 snapshots remain available for historical verification. [Historical v6.3](docs/evidence-v63-flagship.json) · [Historical v6.1](docs/evidence-v61.json)
+The XLM vault finished with **47 XLM** and **4.5 / 20 XLM** of gross mandate spending. Across all 7 deployed Testnet contracts, instance, WASM code, and persistent Mandate/Invoice/Refunded entries have Soroban TTL extended to about **the end of February 2027** (`liveUntilLedgerSeq ≥ 7,556,096` observed at ledger `6,306,102` via `npm run extend-ttl`). The older v6.3 and v6.1 snapshots remain available for historical verification. [Historical v6.3](docs/evidence-v63-flagship.json) · [Historical v6.1](docs/evidence-v61.json)
 
 ### Try v6.6
 
@@ -257,8 +257,8 @@ Soroban vault contract plus a human-in-the-loop policy layer:
   by default, LLM-pluggable via env (`LLM_API_KEY`/`LLM_API_URL`); the
   dashboard shows which planner is active, and the pay/reject decision is
   always deterministic — an LLM cannot widen the budget.
-- **Injection containment demo** — poisoned merchant data fools the agent into
-  attempting a 50 XLM payment to a stranger; the contract rejects it
+- **Injection containment demo** — a scripted agent acts as if poisoned merchant data
+  had fooled it and attempts a 50 XLM payment to a stranger; the contract rejects it
   (`InvoiceOnlyMode` — direct spend no longer exists as a path). To be
   precise: this does not "prevent prompt injection" — it **limits the
   financial damage of a compromised or injected agent** to what the buyer
@@ -297,6 +297,14 @@ Spending limits, pre-approved invoices and request-bound payments for agents on 
   The hash is an argument of the agent's own `pay` call, and the merchant
   registers nothing. In AgentPay Guard the merchant registers the invoice that
   carries the hash, and one vault can hold mandates for several products.
+- **SegelAI** (Stellar Hacks: Full Orbit, Testnet) targets the same failure: the
+  right merchant paid for the wrong invoice. The owner seals an intent hash with
+  the recipient, maximum amount and expiry, and the contract pays only once and
+  only if the hash passed by the agent matches
+  ([contract](https://github.com/fachruz/segelai-stellar/blob/11e4f26576e1d40a6660b53c4a12c2893a1bc146/contracts/mandate-registry/src/lib.rs)).
+  The merchant registers nothing, which makes setup simpler. In AgentPay Guard
+  the merchant commits to the product hash by registering the invoice, and one
+  mandate can cover several invoices within its budget.
 - **Orbit Allowance** (Stellar Hacks: Full Orbit, Testnet) lets an owner
   pre-approve a one-time invoice ID tied to a supplier, maximum amount and
   expiry, and cancel it before payment
@@ -325,7 +333,7 @@ AgentPay Guard deliberately extends that base in three ways:
    direct-spend path entirely. The agent key alone cannot change the buyer mandate.
 2. **Per-merchant sub-caps** nested inside global caps, enforced on-chain.
 3. **Containment demonstrated, not asserted** — direct-spend, outside-mandate,
-   tamper, replay and injection attempts all run against the live contract
+   tamper, replay and scripted injection attempts all run against the live contract
    with simulation codes for rejects and transaction hashes for payments, plus a
    judge-verifiable live page.
 
@@ -425,7 +433,7 @@ Approving the pending payment can submit a Testnet transaction.
 
 | Endpoint | Expected result |
 |---|---|
-| `POST /api/agent/injection-demo` | Poisoned data fools the agent into trying to send 50 XLM; the contract rejects it with `InvoiceOnlyMode` |
+| `POST /api/agent/injection-demo` | A scripted agent, standing in for one fooled by poisoned data, tries to send 50 XLM; the contract rejects it with `InvoiceOnlyMode` |
 | `POST /api/demo/contract-oversized` · `POST /api/demo/contract-stranger` | The contract rejects the direct spend with `InvoiceOnlyMode` |
 | `POST /api/demo/oversized` | The local policy blocks 50 XLM |
 | `POST /api/demo/large` | 8 XLM waits for human approval |
@@ -521,7 +529,7 @@ The root dependency is `@stellar/stellar-sdk` `^17.5.0`. The x402 package is ver
 | `GET /` | Judge Cockpit page |
 | `GET /api/state` · `GET /api/contract/state` | Balances, policy, live contract state, audit log |
 | `POST /api/agent/task` | Natural-language task → quote → invoice → pay → data |
-| `POST /api/agent/injection-demo` | Poisoned data; contract blocks the stranger payment |
+| `POST /api/agent/injection-demo` | Scripted response to poisoned data; contract blocks the stranger payment |
 | `POST /api/demo/invoice-flow` | Direct spend ✗ → outside-mandate ✗ → register → tamper ✗ → pay ✓ → replay ✗ |
 | `POST /api/demo/contract-oversized` · `POST /api/demo/contract-stranger` | Contract rejection demos |
 | `POST /api/policy` · `POST /api/approvals/:id/approve` | Policy update · human approval |
@@ -549,9 +557,10 @@ The internal review on 2026-12-16 led to regression tests (`test/security-fixes.
   use the expected agent source account. For a sponsored SAC transfer the
   vault is the asset sender and the facilitator can supply the envelope.
   A local settled-transaction claim binds the receipt to one invoice.
-- **Owner/agent key separation** — the server holds only the agent secret
-  plus the owner's public address; the owner secret lives in gitignored
-  `.env.owner`, read only by deploy/owner scripts. Env files are written
+- **Owner/agent key separation** — the server never loads the owner secret, only
+  the owner's public address; the owner secret lives in gitignored
+  `.env.owner`, read only by deploy/owner scripts. This demo server also holds
+  the agent and merchant secrets (see Limitations). Env files are written
   preserving unknown keys and set to POSIX mode 600 where supported.
 - **Race-safe caps, fail-closed store** — daily-cap spend is reserved
   synchronously before signing (no check-then-spend race), pending

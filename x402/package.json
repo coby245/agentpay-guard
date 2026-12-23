@@ -10,6 +10,9 @@
     "demo": "node demo.mjs",
     "test": "node --test policy-gate.test.mjs"
   },
+  "overrides": {
+    "axios": "1.21.1"
+  },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
     "@x402/core": "^2.34.0",

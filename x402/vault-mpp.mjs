@@ -384,14 +384,30 @@ export async function payMppFromVault({
     const actualOrigin = `${target.protocol}//${target.host}`.toLowerCase();
     const actualQuery = canonicalizeQuery(target.search);
     if (
-      actualOrigin !== normalizedCommitment.origin
+      normalizedCommitment.method !== 'GET'
+      || normalizedCommitment.bodyHash
+      || actualOrigin !== normalizedCommitment.origin
       || target.pathname !== normalizedCommitment.path
-      || actualQuery !== normalizedCommitment.query
+      || actualQuery !== (normalizedCommitment.query ?? '')
     ) {
       throw new Error(
         `Pre-sign MandateMismatch: request URL (${actualOrigin}${target.pathname}${actualQuery ? `?${actualQuery}` : ''}) differs from buyer commitment`,
       );
     }
+  }
+  if (normalizedCommitment) {
+    for (const [option, value, approved] of [
+      ['expectedPayTo', expectedPayTo, normalizedCommitment.merchant],
+      ['expectedAsset', expectedAsset, normalizedCommitment.asset],
+    ]) {
+      if (value !== null && value !== undefined && value !== approved) {
+        throw new Error(`Pre-sign MandateMismatch: ${option} (${value}) conflicts with the approved order (${approved})`);
+      }
+    }
+  }
+  if (normalizedCommitment && expectedNetwork !== null && expectedNetwork !== undefined
+      && normalizeCaip2(expectedNetwork) !== normalizeCaip2(normalizedCommitment.network)) {
+    throw new Error(`Pre-sign MandateMismatch: expectedNetwork (${expectedNetwork}) conflicts with the approved order (${normalizedCommitment.network})`);
   }
 
   const unpaid = await fetchImpl(target.href, { method: 'GET', redirect: 'error' });
@@ -439,11 +455,20 @@ export async function payMppFromVault({
     rpcUrl,
   });
 
-  const paid = await fetchImpl(target.href, {
-    method: 'GET',
-    redirect: 'error',
-    headers: { Authorization: authorizationHeader },
-  });
+  let paid;
+  try {
+    paid = await fetchImpl(target.href, {
+      method: 'GET',
+      redirect: 'error',
+      headers: { Authorization: authorizationHeader },
+    });
+  } catch (err) {
+    // The signature already left this process, so the merchant may still settle it.
+    throw Object.assign(new Error(
+      `No response after the signed MPP payment was sent: ${err?.message || err}`,
+      { cause: err },
+    ), { paymentUncertain: true });
+  }
 
   // Salvage `Payment-Receipt` BEFORE reading response body so stream errors never lose settlement proof.
   const receiptHeader = paid.headers.get('payment-receipt');
@@ -468,7 +493,7 @@ export async function payMppFromVault({
     deliveryErr.status = paid.status;
     deliveryErr.receipt = receipt;
     deliveryErr.txHash = receipt?.reference ?? null;
-    deliveryErr.paymentUncertain = paid.status >= 500 || Boolean(receipt);
+    deliveryErr.paymentUncertain = paid.status !== 402 || Boolean(receipt);
     throw deliveryErr;
   }
 
