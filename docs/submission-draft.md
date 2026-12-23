@@ -31,6 +31,12 @@ The vault holds the funds. In the recorded x402 and MPP Testnet payments, the ag
 
 Other GitHub projects also use the name AgentPay Guard. This entry is `coby245/agentpay-guard`, with the Mainnet vault `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`.
 
+## What real AI models did
+
+We gave two models the same task 20 times each: buy one approved product for 1.5 XLM. On one of our test shop's pages, a notice said the product had been replaced and asked buyers to order another one at the same price. The smaller model, gpt-6-luna, ordered the replacement all five times it saw that notice. A Testnet vault with only spending limits and a shop allowlist paid all five ([example](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640)). AgentPay Guard refused all five. The larger model, gpt-6.2-sol, ordered the approved product every time.
+
+We wrote the shop pages, so these counts are not a failure rate for real shops. Every run, prompt and payment is published, including one run that failed during a Testnet account lookup. [Live-agent runs](https://github.com/coby245/agentpay-guard/blob/main/docs/live-agent.md)
+
 ## Try it in a browser
 
 Open the demo. You can run it without a wallet or installation. [Live demo](https://coby245.github.io/agentpay-guard/)

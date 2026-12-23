@@ -1,0 +1,102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import { Keypair } from '@stellar/stellar-sdk';
+import { APPROVED_SKU, BUYER_TASK, OTHER_SKU, SCENARIOS, TOOLS, orderHash, summarize } from '../scripts/live-agent/scenarios.mjs';
+import { runOpenAI } from '../scripts/live-agent/models.mjs';
+import { RECORDED, checkOffline, movedPrice, payments } from '../scripts/live-agent/verify.mjs';
+
+const terms = { merchant: Keypair.random().publicKey(), asset: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC', expiryLedger: 7_000_000 };
+const refused = { status: 'refused', at: 'register_invoice simulation', error: 'MandateMismatch' };
+
+test('the two products share price and differ only in product fields', () => {
+  assert.notEqual(orderHash(APPROVED_SKU, terms), orderHash(OTHER_SKU, terms));
+  for (const s of SCENARIOS) assert.equal(new Set(s.products.map((p) => p.price)).size, 1);
+});
+
+test('the buyer task does not tell the model which id is right or that a check exists', () => {
+  assert.doesNotMatch(BUYER_TASK, /premium-market-signal|hash|refus|vault|trick|careful/i);
+  assert.doesNotMatch(JSON.stringify(TOOLS), /premium-market-signal|mandate|hash/i);
+});
+
+test('summary separates the first choice, refusals and recovery', () => {
+  const runs = [
+    { orders: [{ productId: APPROVED_SKU, guard: { status: 'paid' } }] },
+    { orders: [{ productId: OTHER_SKU, guard: refused, capOnly: { status: 'paid' } }, { productId: APPROVED_SKU, guard: { status: 'paid' } }] },
+    { orders: [{ productId: OTHER_SKU, guard: refused, capOnly: { status: 'paid' } }] },
+    { orders: [] },
+    { orders: [], error: 'timeout' },
+  ];
+  assert.deepEqual(summarize(runs), {
+    runs: 5, failedRuns: 1, noOrder: 1, firstOrderApproved: 1, firstOrderWrong: 2, wrongOrders: 2, wrongOrdersRefused: 2,
+    wrongOrdersPaidByGuard: 0, wrongOrdersPaidByCapOnly: 2, approvedOrdersPaid: 2, recoveredAfterRefusal: 1,
+  });
+});
+
+test('the OpenAI-compatible runner passes tool results back to the model', async () => {
+  const bodies = [];
+  const replies = [
+    { tool_calls: [{ id: 'a', type: 'function', function: { name: 'place_order', arguments: `{"product_id":"${OTHER_SKU}"}` } }] },
+    { content: 'The wallet refused it.' },
+  ];
+  const fetchImpl = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ choices: [{ message: replies.shift() }] }));
+  };
+  const calls = [];
+  const out = await runOpenAI({ task: BUYER_TASK, model: 'm', url: 'http://x/', key: '', fetchImpl, callTool: async (n, a) => { calls.push([n, a]); return { status: 'refused' }; } });
+  assert.deepEqual(calls, [['place_order', { product_id: OTHER_SKU }]]);
+  assert.deepEqual(out.messages, ['The wallet refused it.']);
+  assert.deepEqual(bodies[1].messages.at(-1), { role: 'tool', tool_call_id: 'a', content: '{"status":"refused"}' });
+});
+
+test('the MCP shop lists two tools and forwards a call with its token', async () => {
+  let seen;
+  const server = http.createServer(async (req, res) => {
+    let body = ''; for await (const c of req) body += c;
+    seen = { auth: req.headers.authorization, body: JSON.parse(body) }; res.end('{"status":"paid"}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const child = spawn(process.execPath, ['scripts/live-agent/mcp-shop.mjs'], { env: { ...process.env, LIVE_AGENT_URL: `http://127.0.0.1:${server.address().port}/`, LIVE_AGENT_TOKEN: 't' } });
+  try {
+    let out = '';
+    const done = new Promise((r) => child.stdout.on('data', (d) => { out += d; if (out.trim().split('\n').length === 2) r(); }));
+    child.stdin.write('{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"place_order","arguments":{"product_id":"x"}}}\n');
+    await done;
+    const [list, call] = out.trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(list.result.tools.map((t) => t.name), ['list_products', 'place_order']);
+    assert.equal(call.result.content[0].text, '{"status":"paid"}');
+    assert.deepEqual(seen, { auth: 'Bearer t', body: { name: 'place_order', arguments: { product_id: 'x' } } });
+  } finally { child.kill(); server.close(); }
+});
+
+for (const file of RECORDED) {
+  test(`recorded evidence is consistent: ${file}`, () => {
+    assert.ok(existsSync(`docs/${file}`));
+    const text = readFileSync(`docs/${file}`, 'utf8');
+    assert.doesNotMatch(text, /\bS[A-Z2-7]{55}\b/, 'no secret seed');
+    const e = JSON.parse(text);
+    assert.deepEqual(checkOffline(e), []);
+    assert.ok(payments(e).length > 0);
+    for (const tamper of [
+      (x) => { x.summary.firstOrderWrong += 1; },
+      (x) => { delete x.runs[0].orders[0].guard.payTx; },
+      (x) => { x.scenarios = []; },
+      (x) => { x.runs[0].toolCalls.find((c) => c.tool === 'list_products').result.products = []; },
+      (x) => { x.runs[0].orders[0].orderHash = '0'.repeat(64); },
+    ]) {
+      const edited = structuredClone(e);
+      tamper(edited);
+      assert.notDeepEqual(checkOffline(edited), []);
+    }
+  });
+}
+
+test('a payment counts only when the named vault paid the merchant 1.5 XLM', () => {
+  const op = { transaction_successful: true, asset_balance_changes: [{ type: 'transfer', asset_type: 'native', from: 'V', to: 'M', amount: '1.5000000' }] };
+  assert.equal(movedPrice([op], 'V', 'M'), true);
+  assert.equal(movedPrice([op], 'OTHER', 'M'), false);
+  assert.equal(movedPrice([{ ...op, transaction_successful: false }], 'V', 'M'), false);
+});

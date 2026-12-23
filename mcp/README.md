@@ -10,7 +10,7 @@ In **Ledger Explorer & MCP RPC**, select a walkthrough scenario and click
 receipt recovery after HTTP 503, and a quote mismatch blocked before signing.
 It shows example tool requests, responses and links to recorded Testnet
 transactions. Run the stdio server below when integrating a real checkout.
-[Judge Cockpit](../README.md#judge-quick-start-60-seconds--zero-wallet-extension-required)
+[Check it in 3 minutes](../JUDGE.md)
 
 - `catalog_list()` returns three sample pay-per-call service templates and
   instructions for setting up a separate mandate and daily sub-cap per merchant.

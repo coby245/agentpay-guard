@@ -22,6 +22,8 @@
     "extend-ttl": "node scripts/extend-ttl.mjs",
     "demo:mandate": "node scripts/demo-mandate.mjs",
     "judge": "node scripts/judge.mjs",
+    "agent:live": "node scripts/live-agent/run.mjs",
+    "agent:verify": "node scripts/live-agent/verify.mjs",
     "verify:refund": "node scripts/verify-refund-testnet.mjs",
     "verify:flagship": "node scripts/verify-flagship-v64.mjs",
     "verify:drills": "node scripts/compare.mjs --capabilities --drills",

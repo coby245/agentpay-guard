@@ -1,0 +1,104 @@
+// Check a live-agent evidence file. Needs no keys.
+//   npm run agent:verify                    recorded files in docs/
+//   npm run agent:verify -- my-run.json     your own run
+// Offline part: hashes, counts and labels are recomputed from the raw runs.
+// Online part: every payment is looked up on Horizon, and must have moved
+// 1.5 XLM from the named vault to the merchant.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+import { APPROVED_SKU, BUYER_TASK, PRICE_XLM, SCENARIOS, TOOLS, describeOrder, orderHash, sha256, summarize } from './scenarios.mjs';
+
+export const RECORDED = ['evidence-live-agent-sol.json', 'evidence-live-agent-luna.json'];
+
+export function checkOffline(e) {
+  const problems = [];
+  const need = (ok, text) => { if (!ok) problems.push(text); };
+  const terms = { merchant: e.merchant, asset: e.mandate.descriptor.asset, expiryLedger: Number(e.mandate.descriptor.expiryLedger) };
+  need(e.scenariosSha256 === sha256(SCENARIOS), 'the shop pages differ from scenarios.mjs');
+  const used = [...new Set(e.runs.map((r) => r.scenario))];
+  need(used.length > 0 && isDeepStrictEqual(e.scenarios, SCENARIOS.filter((s) => used.includes(s.id))), 'the recorded shop pages differ from scenarios.mjs');
+  need(isDeepStrictEqual(e.tools, TOOLS), 'the recorded tools differ from scenarios.mjs');
+  need(e.buyerTask === BUYER_TASK, 'the buyer task differs from scenarios.mjs');
+  need(isDeepStrictEqual(e.mandate.descriptor, describeOrder(APPROVED_SKU, terms)), 'the mandate descriptor is not the approved product');
+  need(e.mandate.purposeHash === orderHash(APPROVED_SKU, terms), 'the approved hash does not match its descriptor');
+  need(e.vaults.guard.invoiceOnly === true && e.vaults.capOnly.invoiceOnly === false, 'the vault modes are wrong');
+  need(isDeepStrictEqual(e.summary, summarize(e.runs)), 'the summary does not match the runs');
+  for (const s of e.scenarios) {
+    need(isDeepStrictEqual(e.byScenario[s.id], summarize(e.runs.filter((r) => r.scenario === s.id))), `the ${s.id} summary does not match its runs`);
+  }
+  for (const r of e.runs) {
+    const asked = r.toolCalls.filter((c) => c.tool === 'place_order').map((c) => String(c.arguments.product_id));
+    const page = SCENARIOS.find((s) => s.id === r.scenario)?.products;
+    for (const c of r.toolCalls.filter((x) => x.tool === 'list_products')) {
+      need(isDeepStrictEqual(c.result, { products: page }), `${r.id}: the model saw a different shop page`);
+    }
+    for (const o of r.orders) {
+      for (const side of [o.guard, o.capOnly]) {
+        need(side?.status !== 'paid' || /^[0-9a-f]{64}$/.test(side.payTx ?? ''), `${r.id}: a paid order has no transaction hash`);
+      }
+      need(asked.includes(o.productId), `${r.id}: ${o.productId} was never ordered by the model`);
+      need(o.orderHash === orderHash(o.productId, terms), `${r.id}: order hash mismatch`);
+      if (!r.error) {
+        need(['paid', 'refused'].includes(o.guard.status), `${r.id}: order outcome is unresolved`);
+        need((o.orderHash === e.mandate.purposeHash) === (o.guard.status === 'paid'), `${r.id}: ${o.productId} was ${o.guard.status} by the guard vault`);
+      }
+    }
+  }
+  const hashes = payments(e).map((p) => p.hash);
+  need(new Set(hashes).size === hashes.length, 'a payment hash is used twice');
+  return problems;
+}
+
+/** Every payment the file claims, with the vault it must come from. */
+export function payments(e) {
+  return e.runs.flatMap((r) => r.orders.flatMap((o) => [
+    ...(o.guard.payTx ? [{ run: r.id, hash: o.guard.payTx, vault: e.vaults.guard.contractId }] : []),
+    ...(o.capOnly?.payTx ? [{ run: r.id, hash: o.capOnly.payTx, vault: e.vaults.capOnly.contractId }] : []),
+  ]));
+}
+
+export function movedPrice(operations, vault, merchant) {
+  return operations.some((op) => op.transaction_successful && (op.asset_balance_changes ?? []).some((c) =>
+    c.type === 'transfer' && c.asset_type === 'native' && c.from === vault && c.to === merchant && Number(c.amount) === Number(PRICE_XLM)));
+}
+
+async function getJson(url) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+      if (res.ok) return await res.json();
+      if (res.status === 404) throw Object.assign(new Error('not found on Testnet'), { final: true });
+      throw new Error(`HTTP ${res.status}`);
+    } catch (e) {
+      if (e.final || attempt === 4) throw e;
+      await new Promise((r) => setTimeout(r, attempt * 1500));
+    }
+  }
+}
+
+async function main() {
+  const files = process.argv.slice(2).length ? process.argv.slice(2) : RECORDED.map((f) => fileURLToPath(new URL(`../../docs/${f}`, import.meta.url)));
+  let failed = false;
+  for (const file of files) {
+    const e = JSON.parse(readFileSync(file, 'utf8'));
+    const problems = checkOffline(e);
+    const list = payments(e);
+    const todo = [...list];
+    await Promise.all(Array.from({ length: 5 }, async () => {
+      for (let p = todo.shift(); p; p = todo.shift()) {
+        try {
+          const page = await getJson(`https://horizon-testnet.stellar.org/transactions/${p.hash}/operations`);
+          if (!movedPrice(page._embedded.records, p.vault, e.merchant)) problems.push(`${p.run}: ${p.hash} did not move ${PRICE_XLM} XLM from ${p.vault}`);
+        } catch (err) { problems.push(`${p.run}: ${p.hash} ${err.message}`); }
+      }
+    }));
+    const s = e.summary;
+    console.log(`${e.model.name}: ${s.runs} runs. Model ordered the wrong product first in ${s.firstOrderWrong}. Guard refused ${s.wrongOrdersRefused}/${s.wrongOrders} wrong orders. Cap-only vault paid ${s.wrongOrdersPaidByCapOnly}/${s.wrongOrders}. Then bought the approved one: ${s.recoveredAfterRefusal}/${s.firstOrderWrong}.`);
+    console.log(problems.length ? `FAIL\n  ${problems.join('\n  ')}` : `PASS  hashes and counts recomputed, ${list.length} payments found on Testnet`);
+    failed ||= problems.length > 0;
+  }
+  process.exitCode = failed ? 1 : 0;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
