@@ -372,6 +372,8 @@ export async function readBody(res, timeoutMs, maxBodyBytes = DEFAULT_MAX_BODY_B
  * @param {string} [opts.expectedAsset] expected quote asset, overriding commitment.asset
  * @param {string} [opts.expectedNetwork] expected quote network, overriding commitment.network
  * @param {string} opts.purpose    buyer purpose, e.g. 'premium-market-signal'
+ * @param {object} [opts.commitment] the approved order. The URL must match its origin, path and query.
+ * @param {boolean} [opts.enforceCommitmentUrl] default true; false skips that URL check
  * @param {function} opts.pay      async ({url, amount, atomic, purpose, quote, verifyFinalQuote}) =>
  *                                 { receipt, headers? } — performs payment
  *                                 Use atomic for exact amounts; amount can be a decimal string.
@@ -387,7 +389,7 @@ export async function guardedFetch(url, {
   purpose,
   pay,
   commitment,
-  enforceCommitmentUrl = false,
+  enforceCommitmentUrl = true,
   expectedMerchant,
   expectedAsset,
   expectedNetwork,

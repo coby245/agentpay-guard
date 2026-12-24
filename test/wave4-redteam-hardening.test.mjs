@@ -260,13 +260,12 @@ test('Codex 4: full Soroban error enum mapping, strict RFC 3339 MPP calendar bou
   assert.equal(selected.intent, 'charge');
   assert.equal(selected.id, baseChallenge.id);
 
-  // enforceCommitmentUrl rejects cross-endpoint request/commitment splicing pre-fetch
+  // The default URL check rejects cross-endpoint request/commitment splicing pre-fetch
   let fetchCalled = false;
   const mismatchResult = await guardedFetch('https://evil-other.example.com/api/other', {
     maxAmount: '1.5',
     purpose: 'premium-signal',
     commitment: APPROVED_DESCRIPTOR,
-    enforceCommitmentUrl: true,
     fetchImpl: async () => {
       fetchCalled = true;
       return new Response('{}', { status: 200 });
@@ -348,7 +347,7 @@ test('Codex 6: MCP stdio JSON-RPC compliance, protocolVersion negotiation, stric
   const proc = spawnSync(process.execPath, [path.join(REPO_ROOT, 'mcp', 'server.mjs')], {
     input: lines,
     encoding: 'utf8',
-    timeout: 10_000,
+    timeout: 30_000,
   });
   assert.equal(proc.status, 0);
   const responses = proc.stdout

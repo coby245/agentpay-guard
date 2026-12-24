@@ -78,6 +78,7 @@ test('guardedFetch: policy gate blocking pay -> reject with reason', async () =>
 });
 test('invalid prices and quotes above the committed limit stop before pay', async () => {
   const commitment = premiumSignalCommitment({
+    origin: 'https://m.example', path: '/data',
     merchant: 'test', asset: 'XLM', amountBoundStroops: '30000000', expiryLedger: 100,
   });
   let payments = 0;
@@ -203,6 +204,7 @@ test('hung delivery body after payment times out and preserves receipt without d
 
 test('last-second quote change before signing is blocked via refreshQuote and verifyFinalQuote', async () => {
   const commitment = premiumSignalCommitment({
+    origin: 'https://m.example', path: '/data',
     merchant: 'G' + 'A'.repeat(55),
     asset: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
     amountBoundStroops: '30000000',
@@ -292,4 +294,31 @@ test('truncated delivery JSON, array receipts, and hung pay callbacks reject saf
   });
   assert.equal(r3.decision, 'reject');
   assert.equal(r3.paymentUncertain, true);
+});
+
+test('an approved order cannot pay for another URL, unless the caller turns the check off', async () => {
+  const commitment = premiumSignalCommitment({
+    origin: 'https://m.example', path: '/data',
+    merchant: 'approved-merchant', asset: 'XLM', amountBoundStroops: '30000000', expiryLedger: 100,
+  });
+  for (const [url, options, paid] of [
+    ['https://m.example/data', {}, 1],
+    ['https://m.example/data-pro', {}, 0],
+    ['https://m.example/data?tier=pro', {}, 0],
+    ['https://other.example/data', {}, 0],
+    ['https://m.example/data-pro', { enforceCommitmentUrl: false }, 1],
+  ]) {
+    let payments = 0;
+    let requests = 0;
+    const r = await guardedFetch(url, {
+      maxAmount: 3, purpose: 'signal', commitment, ...options,
+      fetchImpl: async () => { requests++; return payments ? res(200, { ok: true }) : res(402, { priceXLM: 1.5 }); },
+      pay: async () => { payments++; return { receipt: 'tx' }; },
+    });
+    assert.equal(payments, paid, url);
+    if (!paid) {
+      assert.equal(requests, 0);
+      assert.equal(r.code, 'MandateMismatch');
+    }
+  }
 });

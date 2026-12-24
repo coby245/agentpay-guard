@@ -313,6 +313,9 @@ export async function createVaultMppCredential({
     }
     throw err;
   }
+  if (expiresMs !== null && Date.now() >= expiresMs) {
+    throw new Error('MPP challenge expired during simulation; refusing to sign');
+  }
   const remainingSec = expiresSec !== null ? Math.max(5, expiresSec - Math.floor(Date.now() / 1000)) : timeoutSeconds;
   const approxLedgers = Math.min(60, Math.max(6, Math.ceil(remainingSec / 5) + 4));
   const validUntilLedger = latest.sequence + approxLedgers;
@@ -493,7 +496,7 @@ export async function payMppFromVault({
     deliveryErr.status = paid.status;
     deliveryErr.receipt = receipt;
     deliveryErr.txHash = receipt?.reference ?? null;
-    deliveryErr.paymentUncertain = paid.status !== 402 || Boolean(receipt);
+    deliveryErr.paymentUncertain = true; // the signed payment was sent and its answer is unreadable
     throw deliveryErr;
   }
 
@@ -506,13 +509,16 @@ export async function payMppFromVault({
 
   let body = text;
   try { body = JSON.parse(text); } catch { /* plain text */ }
+  const paymentUncertain = !receipt && body?.paymentUncertain === true;
+  const uncertainHash = paymentUncertain && /^[0-9a-f]{64}$/.test(body.txHash) ? body.txHash : null;
 
   return {
     status: paid.status,
     protocol: 'mpp',
     challengeId: challenge.id,
     receipt,
-    txHash: receipt?.reference ?? null,
+    txHash: receipt?.reference ?? uncertainHash,
+    ...(paymentUncertain ? { paymentUncertain } : {}),
     body,
   };
 }
@@ -574,6 +580,7 @@ export async function startLocalMppChargeServer({
       amountStroops: String(amountStroops),
       currency,
       recipient,
+      externalId: crypto.randomUUID(), // two quotes in one millisecond must not share an id
       network: caip2,
       feePayer: true,
       description: 'AgentPay Guard MPP Sponsored Smart-Account Charge',
@@ -701,7 +708,7 @@ export async function startLocalMppChargeServer({
       }
     }
 
-    if (expiresMs !== null && Date.now() > expiresMs) {
+    if (expiresMs !== null && Date.now() >= expiresMs) {
       return sendProblem(res, 402, realm, 'mpp-challenge-expired', 'MPP Challenge Expired', 'MPP challenge expired; retry with the fresh WWW-Authenticate challenge.', {
         reasonCode: 'challenge_expired',
       });

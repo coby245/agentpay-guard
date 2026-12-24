@@ -317,7 +317,7 @@ export async function payHttp402FromVault({
       { cause: error },
     );
     deliveryError.status = paid.status;
-    deliveryError.paymentUncertain = paid.status !== 402 || Boolean(settle);
+    deliveryError.paymentUncertain = true; // the signed payment was sent and its answer is unreadable
     deliveryError.payer = vaultContractId;
     deliveryError.settle = settle;
     deliveryError.receipt = settle;

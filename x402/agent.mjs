@@ -92,7 +92,14 @@ export async function payOnce(baseUrl) {
     throw e;
   }
   markReservationSubmitted(policy.reservationId);
-  const response = await fetch(url, { ...request, headers });
+  // The signature leaves this process here, so any later failure needs reconciliation.
+  const uncertain = (error, settle = null) => Object.assign(
+    new Error(`Payment outcome uncertain: ${error?.message || error}`, { cause: error }),
+    { paymentUncertain: true, reservationId: policy.reservationId, receipt: settle },
+  );
+  let response;
+  try { response = await fetch(url, { ...request, headers }); }
+  catch (error) { throw uncertain(error); }
   let settle = null;
   try {
     settle = httpClient.getPaymentSettleResponse((name) => response.headers.get(name));
@@ -100,7 +107,9 @@ export async function payOnce(baseUrl) {
   if (settle?.success === true && settle.network === NETWORK && /^[0-9a-f]{64}$/i.test(settle.transaction)) {
     confirmReservation(policy.reservationId);
   }
-  const body = await response.text();
+  let body;
+  try { body = await response.text(); }
+  catch (error) { throw uncertain(error, settle); }
   return {
     payer: signer.address,
     unpaidStatus: firstTry.status,

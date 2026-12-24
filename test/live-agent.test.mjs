@@ -86,9 +86,21 @@ for (const file of RECORDED) {
       (x) => { x.scenarios = []; },
       (x) => { x.runs[0].toolCalls.find((c) => c.tool === 'list_products').result.products = []; },
       (x) => { x.runs[0].orders[0].orderHash = '0'.repeat(64); },
+      (x) => { x.runs[0].orders = []; },
+      (x) => { x.runs.pop(); },
+      (x) => { x.mandate.after.spent -= 1.5; },
+      (x) => { x.runs[0].orders[0].capOnly = { status: 'refused' }; },
+      (x) => { x.runs[0].toolCalls.find((c) => c.tool === 'place_order').result.price = '9 XLM'; },
+      (x) => { x.runs[1].id = x.runs[0].id; },
+      (x) => { x.runs[0].toolCalls.find((c) => c.tool === 'place_order').result.transaction = '0'.repeat(64); },
     ]) {
       const edited = structuredClone(e);
       tamper(edited);
+      // Recount, so that only the check on the changed field can catch it.
+      if (edited.summary.firstOrderWrong === e.summary.firstOrderWrong) {
+        edited.summary = summarize(edited.runs);
+        for (const s of edited.scenarios) edited.byScenario[s.id] = summarize(edited.runs.filter((r) => r.scenario === s.id));
+      }
       assert.notDeepEqual(checkOffline(edited), []);
     }
   });

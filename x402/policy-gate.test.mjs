@@ -189,3 +189,11 @@ test("lockfile: second process blocked, stale lock stolen, release frees", async
   release3();
   assert.equal(existsSync(`${path}.lock`), false);
 });
+
+test("a commitment for another network is blocked even when its hash matches the mandate", () => {
+  const other = { ...commitment, network: "stellar:pubnet" };
+  const r = evaluatePolicy(policy, req(100_000n, {
+    commitment: other, mandate: { ...mandate, purposeHashHex: computePurchaseCommitment(other) },
+  }));
+  assert.match(r.reasons.join(), /commitment network/);
+});

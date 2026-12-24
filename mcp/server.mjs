@@ -134,7 +134,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         url: { type: 'string' },
-        maxAmount: { type: 'number', description: 'hard per-purchase budget in token units' },
+        maxAmount: { type: ['number', 'string'], description: 'hard per-purchase budget in token units' },
         purpose: { type: 'string', description: 'buyer purpose label, e.g. premium-market-signal' },
         mandateId: { type: 'string', description: 'hex buyer-mandate id registered on the vault (required)' },
         commitment: { type: 'object', description: 'canonical purchase commitment descriptor (see docs/purchase-commitment.md); its hash must equal the mandate purpose_hash' },
@@ -215,6 +215,13 @@ function assertStrictToolInput(name, args) {
       if (!Object.hasOwn(allowedProps, key)) {
         throw new InvalidToolParamsError(`Unexpected property "${key}" for tool "${name}"`);
       }
+    }
+  }
+  for (const [key, value] of Object.entries(args)) {
+    const types = [allowedProps[key]?.type ?? []].flat();
+    const actual = Array.isArray(value) ? 'array' : typeof value;
+    if (value != null && types.length && !types.includes(actual)) {
+      throw new InvalidToolParamsError(`Property "${key}" for tool "${name}" must be ${types.join(' or ')}`);
     }
   }
 }
@@ -489,7 +496,7 @@ export function createCallTool({
       if (localReceipt && !found) reasons.push(`local receipt lookup returned HTTP ${localReceipt.status}`);
       if (found && !identityMatches) reasons.push('local response does not match the requested receipt identifiers');
       const locallySettled = found && identityMatches && (
-        (localReceipt.status === 200 && body.delivery === 'released' && HEX_ID.test(body.txHash ?? '')) ||
+        (localReceipt.status === 200 && body.delivery === 'released' && typeof body.txHash === 'string' && HEX_ID.test(body.txHash)) ||
         body.paymentState === 'confirmed' ||
         ['pending', 'manual_review', 'refunded'].includes(body.refund?.status)
       );
@@ -822,7 +829,7 @@ function main() {
               },
             });
           }
-        } else if (method === 'notifications/initialized' || method.startsWith('notifications/')) {
+        } else if (!hasId && method.startsWith('notifications/')) {
           // Notification: no response
         } else if (method === 'tools/list') {
           if (hasId) send({ jsonrpc: '2.0', id, result: { tools: TOOLS } });

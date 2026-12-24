@@ -835,7 +835,7 @@ async function load() {
           + fromStroops(StellarSdk.scValToNative(cap.result.retval)) + ' XLM today';
     } catch { $('subcap').textContent = '—'; }
     try { const ll = await rpc.getLatestLedger();
-      $('railRefresh').innerHTML = 'ledger <b>' + ll.sequence + '</b> · refreshed ' + new Date().toLocaleTimeString();
+      $('railRefresh').innerHTML = 'ledger <b>' + Number(ll.sequence) + '</b> · refreshed ' + new Date().toLocaleTimeString();
     } catch { $('railRefresh').textContent = 'ledger unavailable'; }
     $('out').textContent = 'Live state read from Soroban RPC at ' + new Date().toLocaleTimeString()
       + '\nowner ' + s.owner + '\nagent ' + s.agent + '\ntoken ' + s.token;

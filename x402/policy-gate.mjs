@@ -320,6 +320,9 @@ export function evaluatePolicy(policy, {
       if (commitment.merchant && commitment.merchant !== payTo) {
         reasons.push(`commitment merchant ${commitment.merchant} != payTo ${payTo}`);
       }
+      if (commitment.network && commitment.network !== network) {
+        reasons.push(`commitment network ${commitment.network} != payment network ${network}`);
+      }
       if (commitment.asset && commitment.asset !== asset) {
         reasons.push(`commitment asset ${commitment.asset} != payment asset ${asset}`);
       }

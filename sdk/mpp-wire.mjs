@@ -127,6 +127,9 @@ export function createMppStellarChargeChallenge({
   id,
   secretKey,
 } = {}) {
+  if (typeof amountStroops === 'number' && !Number.isSafeInteger(amountStroops)) {
+    throw new TypeError('MPP amountStroops above 2^53 must be a string or bigint');
+  }
   if (!/^\d+$/.test(String(amountStroops)) || BigInt(amountStroops) <= 0n) {
     throw new TypeError('MPP amountStroops must be a positive integer string');
   }

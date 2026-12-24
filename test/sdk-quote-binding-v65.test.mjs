@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { assertFinalQuote, guardedFetch } from '../sdk/guarded-fetch.mjs';
 import { premiumSignalCommitment } from '../sdk/purchase-commitment.mjs';
 
-const url = 'https://m.example/data';
+const url = 'http://127.0.0.1:4020/api/merchant/data'; // the URL in the approved order
 const commitment = premiumSignalCommitment({
   merchant: 'approved-merchant', asset: 'XLM', amountBoundStroops: '30000000', expiryLedger: 100,
 });

@@ -59,6 +59,13 @@ function hasUnexpectedKeys(obj, allowedSet) {
   return Object.keys(obj).some((k) => !allowedSet.has(k));
 }
 
+// Reports that differ only in key order are the same report.
+function sortKeys(value) {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortKeys(value[key])]));
+}
+
 export function validatePilotReport(report) {
   const errors = [];
   if (!isPlainObject(report)) {
@@ -108,6 +115,8 @@ export function validatePilotReport(report) {
       }
       if (!ALLOWED_DIAGNOSTICS.has(step.diagnostic ?? null)) {
         errors.push(`Invalid diagnostic on step ${expectedId}`);
+      } else if (step.exitCode === 0 && step.diagnostic) {
+        errors.push(`Step ${expectedId} reports success and a failure diagnostic`);
       }
       if (expectedId === 'request_check') {
         if (!isPlainObject(step.commandExitCodes) || hasUnexpectedKeys(step.commandExitCodes, COMMAND_EXIT_KEYS)) {
@@ -304,7 +313,7 @@ export function summarizePilotDirectory(
       }
       const check = validatePilotReport(parsed);
       if (check.valid) {
-        const digest = crypto.createHash('sha256').update(JSON.stringify(parsed)).digest('hex');
+        const digest = crypto.createHash('sha256').update(JSON.stringify(sortKeys(parsed))).digest('hex');
         verified.push({ file: path.basename(file), digest, ...check, consentToQuote: parsed.consentToQuote });
         if (!check.isSelfTest && check.recomputedEligible) uniqueDigests.add(digest);
       } else {
@@ -328,7 +337,7 @@ export function summarizePilotDirectory(
     eligibleExternalTractionCount: uniqueDigests.size,
     uniqueEligibleSelfReportedCount: uniqueDigests.size,
     independentlyVerifiedExternalHumanCount: 0,
-    quotableExternalCount: eligibleExternal.filter((r) => r.consentToQuote).length,
+    quotableExternalCount: new Set(eligibleExternal.filter((r) => r.consentToQuote).map((r) => r.digest)).size,
     internalSelfTestsIgnored: internalSelfTests.length,
     invalidReports: invalid,
   };

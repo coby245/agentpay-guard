@@ -44,7 +44,7 @@ Always follow the 5-step MCP sequence:
 
 ## Self-Contained SDK Quick-Start (`sdk/guarded-fetch.mjs`)
 
-`guardedFetch` handles quote parsing (`PAYMENT-REQUIRED` for `x402 v2`, `WWW-Authenticate: Payment` for `MPP`, or JSON `402`), enforces `maxAmount` and `commitment` bounds before invoking `pay`, and retries the resource request once with `{ headers }` returned by `pay`:
+`guardedFetch` refuses a URL that differs from the approved order, handles quote parsing (`PAYMENT-REQUIRED` for `x402 v2`, `WWW-Authenticate: Payment` for `MPP`, or JSON `402`), enforces `maxAmount` and `commitment` bounds before invoking `pay`, and retries the resource request once with `{ headers }` returned by `pay`:
 
 ```js
 import { guardedFetch, toProblemDetails } from './sdk/guarded-fetch.mjs';

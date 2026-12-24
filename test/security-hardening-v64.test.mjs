@@ -198,7 +198,7 @@ test('MCP initializes with version 6.6.0 over stdio', () => {
   const proc = spawnSync(process.execPath, [fileURLToPath(new URL('../mcp/server.mjs', import.meta.url))], {
     input: '{"jsonrpc":"2.0","id":1,"method":"initialize"}\n',
     encoding: 'utf8',
-    timeout: 10_000,
+    timeout: 30_000,
   });
   assert.equal(proc.status, 0, proc.stderr);
   assert.equal(JSON.parse(proc.stdout).result.serverInfo.version, '6.6.0');

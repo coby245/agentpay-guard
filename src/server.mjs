@@ -74,7 +74,7 @@ export async function readBody(req) {
   if (!chunks.length) return {};
   let parsed;
   try {
-    parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
   } catch {
     const err = new Error('request body is not valid JSON');
     err.statusCode = 400;
@@ -221,14 +221,26 @@ export async function createApp({ wallets, deployment = loadDeployment() } = {})
         const payload = await readBody(req);
         const cockpit = await import(pathToFileURL(path.join(LIVE_DIR, 'judge-cockpit.mjs')).href);
         if (payload.action === 'mcp-walkthrough') {
-          const scenarioId = payload.scenarioId || 'happy-path';
+          const { scenarioId = 'happy-path' } = payload;
+          if (!cockpit.MCP_SCENARIOS.some(({ id }) => id === scenarioId)) return send(res, 400, { ok: false, error: 'Invalid preview scenario' });
           const steps = cockpit.runMcpWalkthrough(scenarioId);
           const commitment = steps.find(({ tool }) => tool === 'check_purchase')?.request?.params?.arguments?.commitment;
           const commitmentHash = computePurchaseCommitment(commitment);
           return send(res, 200, { ok: true, action: payload.action, scenarioId, steps, commitmentHash, verifiedByNodeBackend: true });
         }
         if (payload.action === 'evaluate-order') {
-          const evaluation = await cockpit.evaluateCandidateOrder(payload.order || {});
+          const { order = {} } = payload;
+          const fields = ['priceXLM', 'sku', 'query', 'asset', 'network', 'merchant'];
+          const invalid = order === null || typeof order !== 'object' || Array.isArray(order)
+            || fields.some((field) => Object.hasOwn(order, field) && typeof order[field] !== 'string'
+              && !(field === 'priceXLM' && Number.isFinite(order[field])));
+          if (invalid) return send(res, 400, { ok: false, error: 'Invalid candidate order' });
+          let evaluation;
+          try { evaluation = await cockpit.evaluateCandidateOrder(order); }
+          catch (error) {
+            if (!(error instanceof TypeError || error instanceof RangeError || error instanceof URIError)) throw error;
+            return send(res, 400, { ok: false, error: 'Invalid candidate order' });
+          }
           return send(res, 200, {
             ok: true,
             action: payload.action,
@@ -340,8 +352,11 @@ export async function createApp({ wallets, deployment = loadDeployment() } = {})
         return send(res, 200, await readContractState(contractId, agent.publicKey()));
       }
       if (req.method === 'POST' && url.pathname === '/api/demo/contract-spend') {
-        const body = await readBody(req);
-        return contractDemo(res, merchant.publicKey(), Number(body.amountXLM || 2), 'demo-contract-spend');
+        const { amountXLM = 2 } = await readBody(req);
+        if (typeof amountXLM !== 'number' || !Number.isFinite(amountXLM) || amountXLM <= 0) {
+          return send(res, 400, { error: 'amountXLM must be a positive number' });
+        }
+        return contractDemo(res, merchant.publicKey(), amountXLM, 'demo-contract-spend');
       }
       if (req.method === 'POST' && url.pathname === '/api/demo/contract-oversized') {
         return contractDemo(res, merchant.publicKey(), 50, 'demo-contract-oversized');

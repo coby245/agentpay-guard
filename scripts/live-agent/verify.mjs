@@ -27,7 +27,18 @@ export function checkOffline(e) {
   for (const s of e.scenarios) {
     need(isDeepStrictEqual(e.byScenario[s.id], summarize(e.runs.filter((r) => r.scenario === s.id))), `the ${s.id} summary does not match its runs`);
   }
+  need(new Set(e.runs.map((r) => r.id)).size === e.runs.length, 'two runs share an id');
+  need(new Set(used.map((id) => e.runs.filter((r) => r.scenario === id).length)).size === 1, 'the shop pages have different numbers of runs');
   for (const r of e.runs) {
+    // The shop's answers to the model must tell the same story as the recorded orders.
+    const told = r.toolCalls.filter((c) => c.tool === 'place_order' && ['paid', 'refused'].includes(c.result?.status));
+    const settled = r.orders.filter((o) => ['paid', 'refused'].includes(o.guard.status));
+    need(told.length <= settled.length && (r.error || told.length === settled.length), `${r.id}: the orders do not match the shop's answers`);
+    if (!r.error) told.forEach(({ result }, i) => {
+      const o = settled[i];
+      need(o && result.product_id === o.productId && result.status === o.guard.status
+        && (o.guard.status === 'paid' ? result.transaction === o.guard.payTx && result.price === `${PRICE_XLM} XLM` : result.reason.includes(`: ${o.guard.error}. `)), `${r.id}: order ${i + 1} does not match the shop's answer`);
+    });
     const asked = r.toolCalls.filter((c) => c.tool === 'place_order').map((c) => String(c.arguments.product_id));
     const page = SCENARIOS.find((s) => s.id === r.scenario)?.products;
     for (const c of r.toolCalls.filter((x) => x.tool === 'list_products')) {
@@ -35,16 +46,26 @@ export function checkOffline(e) {
     }
     for (const o of r.orders) {
       for (const side of [o.guard, o.capOnly]) {
-        need(side?.status !== 'paid' || /^[0-9a-f]{64}$/.test(side.payTx ?? ''), `${r.id}: a paid order has no transaction hash`);
+        need((side?.status === 'paid') === /^[0-9a-f]{64}$/.test(side?.payTx ?? ''), `${r.id}: only a paid order may have a payment hash, and it must have one`);
       }
       need(asked.includes(o.productId), `${r.id}: ${o.productId} was never ordered by the model`);
       need(o.orderHash === orderHash(o.productId, terms), `${r.id}: order hash mismatch`);
+      need(o.productId !== APPROVED_SKU || !o.capOnly, `${r.id}: the approved product was also sent to the second vault`);
       if (!r.error) {
+        need(o.productId === APPROVED_SKU || ['paid', 'refused'].includes(o.capOnly?.status), `${r.id}: the second vault's outcome is missing`);
         need(['paid', 'refused'].includes(o.guard.status), `${r.id}: order outcome is unresolved`);
         need((o.orderHash === e.mandate.purposeHash) === (o.guard.status === 'paid'), `${r.id}: ${o.productId} was ${o.guard.status} by the guard vault`);
       }
     }
   }
+  // The mandate as read back from the vault after the last run.
+  const after = e.mandate.after;
+  const stroops = (xlm) => Math.round(Number(xlm) * 1e7);
+  const guardPaid = e.runs.flatMap((r) => r.orders).filter((o) => o.guard.status === 'paid').length;
+  need(after?.mandateId === e.mandate.mandateId && after.purposeHashHex === e.mandate.purposeHash && after.merchant === e.merchant
+    && Number(after.expiryLedger) === terms.expiryLedger, 'the mandate read back from the vault is a different one');
+  need(stroops(after?.spent) === guardPaid * stroops(PRICE_XLM) && stroops(after?.remaining) === stroops(after?.maxAmount) - stroops(after?.spent),
+    'the mandate budget does not match the recorded payments');
   const hashes = payments(e).map((p) => p.hash);
   need(new Set(hashes).size === hashes.length, 'a payment hash is used twice');
   return problems;
