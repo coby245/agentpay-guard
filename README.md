@@ -66,6 +66,17 @@ if (!payment.ok) throw new Error(payment.error);
 
 These helpers are in [`src/contract.mjs`](src/contract.mjs) and [`sdk/purchase-commitment.mjs`](sdk/purchase-commitment.mjs). There is also an [MCP server](mcp/README.md) with five tools, and [x402 and MPP payment helpers](x402/README.md) that check the order before signing.
 
+### From the Stellar CLI
+
+With [Stellar CLI](https://developers.stellar.org/docs/tools/cli) installed, the plugin approves one product and pays for it over x402 or MPP on Testnet:
+
+```sh
+npm run setup:all && npm link
+stellar agentpay demo
+```
+
+The demo approves a product, has the vault refuse a different one at the same price, pays, then has a second payment refused. `stellar agentpay quote <url>` reads the price of any x402 or MPP endpoint. Paying needs a shop that registers invoices with the vault. [Plugin guide](docs/stellar-cli.md)
+
 ## What has run on Stellar
 
 | | Evidence |
@@ -73,6 +84,7 @@ These helpers are in [`src/contract.mjs`](src/contract.mjs) and [`sdk/purchase-c
 | **Mainnet**: approve, pay, refund, cancel, withdraw | [Payment](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa) · [Refund](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0) · [All 14 transactions](docs/evidence-v66-mainnet.json) |
 | **Testnet**: x402 payment in USDC, agent key holding no funds | [0.01 USDC](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) |
 | **Testnet**: Stellar MPP payment | [1.5 XLM](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703) |
+| **Testnet**: MPP payment made with the Stellar CLI plugin | [1.5 XLM](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1) |
 | **Testnet**: vault owned by a post-quantum (ML-DSA-65) account | [Approval](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) |
 
 The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allowance-guard/src/lib.rs#L409). The deployed code matches the WASM file in this repository.

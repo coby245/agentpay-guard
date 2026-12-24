@@ -59,6 +59,8 @@ npm run judge
 
 The judge command runs the 31 checks (19 on Testnet, 12 local models), then verifies the recorded Testnet, post-quantum owner and Mainnet evidence. It needs internet access and runs without keys. The repository includes a JavaScript SDK and an MCP server with five tools.
 
+There is also a Stellar CLI plugin for Testnet. `stellar agentpay` reads x402 and MPP prices, approves one product and pays for it from the vault. `stellar agentpay demo` runs the whole purchase with temporary accounts ([example payment](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1)). Paying needs a shop that registers invoices with the vault. [Plugin guide](https://github.com/coby245/agentpay-guard/blob/main/docs/stellar-cli.md)
+
 ## Check the Stellar transactions
 
 | Network | Result | Evidence |

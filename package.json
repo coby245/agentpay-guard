@@ -5,7 +5,8 @@
   "type": "module",
   "license": "MIT",
   "bin": {
-    "agentpay-guard": "./bin/agentpay-guard.mjs"
+    "agentpay-guard": "./bin/agentpay-guard.mjs",
+    "stellar-agentpay": "./cli/stellar-agentpay.mjs"
   },
   "scripts": {
     "start": "node src/server.mjs",

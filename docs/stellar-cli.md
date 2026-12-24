@@ -1,0 +1,129 @@
+# AgentPay Guard for the Stellar CLI
+
+The buyer approves a GET request for a specific item. The shop registers an invoice against that approval. The agent can then pay from a Stellar Testnet vault using x402 or MPP.
+
+**This plugin is limited to Stellar Testnet and has not been audited.** Use disposable Testnet identities. A public HTTP 402 quote does not mean the shop supports vault payments.
+
+## Install
+
+You need Node.js 24.8 or newer and [Stellar CLI](https://developers.stellar.org/docs/tools/cli). From a clone of this repository:
+
+```sh
+npm run setup:all
+npm link
+stellar agentpay --help
+```
+
+`npm link` puts `stellar-agentpay` on your PATH, where Stellar CLI finds it. On Windows, Stellar CLI runs the plugin but `stellar plugin ls` lists only `.exe` files. To try it without linking, replace `stellar agentpay` with `node cli/stellar-agentpay.mjs`. `quote`, `check` and `demo` do not need Stellar CLI at all.
+
+## Read a quote
+
+```sh
+stellar agentpay quote https://stellar.org/x402-demo/api/protected/testnet
+```
+
+Look for HTTP 402, the protocol, network, asset, amount and recipient. This GET uses no keys, follows no redirects and makes no payment. Add `--json` for integer amounts in atomic units. Use this public endpoint to inspect offers. The payment walkthrough below uses a shop that can register invoices.
+
+## Try the live demo
+
+```sh
+stellar agentpay demo
+```
+
+The demo needs internet access to Friendbot and Stellar Testnet. It creates temporary keys in memory, funds the buyer and shop, deploys a vault and runs a local MPP shop. It uses no saved identities. Expect four results.
+
+1. The buyer approves `daily-signal` for 1.5 XLM.
+2. The vault rejects `weekly-signal` at the same price with `MandateMismatch`.
+3. The agent pays for `daily-signal`. Follow the printed Stellar Expert link to inspect the transaction.
+4. A second attempt with the same invoice fails with `InvoiceAlreadyUsed`.
+
+## Run the purchase yourself
+
+Create three identities. The buyer owns the vault, the shop gets paid, and the agent signs payments.
+
+```sh
+stellar keys generate buyer --network testnet --fund
+stellar keys generate shop --network testnet --fund
+stellar keys generate agent
+```
+
+The agent can be unfunded. **Use the agent identity for `pay --source`.** The plugin reads that identity's secret from Stellar CLI through a pipe for signing in memory. A secure store or Ledger may prevent export. Keep the buyer and shop identities out of the agent's configuration. Never pass secret keys or recovery phrases as arguments.
+
+### Start a shop
+
+In a separate terminal, start the example shop with the address printed by `stellar keys address shop`. Keep it open through payment.
+
+```sh
+node examples/mpp-shop.mjs SHOP_ADDRESS
+```
+
+The shop charges 1.5 XLM, or 15,000,000 stroops. For another shop, substitute its URL, recipient, token, SKU and price throughout. The shop must support the vault as payer and sponsor fees through MPP `stellar/charge` with `feePayer: true` or x402 v2 `exact` with `extra.areFeesSponsored: true` and a string amount.
+
+### Buyer and agent setup
+
+In the buyer's terminal, check that the quote pays the shop's public address. Use the agent's public address in place of `agent` if its identity lives in a separate configuration. You can also replace `shop` in `--merchant` with its public address.
+
+```sh
+stellar agentpay quote http://127.0.0.1:4022/mpp/signal
+stellar agentpay vault create --source buyer --agent agent --merchant shop --token native --deposit 5 --per-payment 2 --per-day 10
+stellar agentpay vault show VAULT_ID --source buyer
+```
+
+Replace `VAULT_ID` with the printed contract address starting with `C`. Check the owner, agent, token, balance, limits and `Invoices required` flag. If setup stops after deployment, inspect that vault before doing anything else. Running `create` again deploys a new one.
+
+`--token` also accepts `usdc` or a token contract address. Use tokens with seven decimal places. The daily limit applies to the vault and the shop.
+
+### Buyer approval
+
+Preview the order. Verify the merchant, URL, SKU and limits before running the second command. It reads a fresh quote and registers the mandate without a confirmation prompt.
+
+```sh
+stellar agentpay approve http://127.0.0.1:4022/mpp/signal --vault VAULT_ID --source buyer --sku daily-signal --max-price 1.5 --max-total 1.5 --dry-run
+stellar agentpay approve http://127.0.0.1:4022/mpp/signal --vault VAULT_ID --source buyer --sku daily-signal --max-price 1.5 --max-total 1.5 --out order.json
+```
+
+The dry run creates no mandate or file. The default lifetime is 17,280 ledgers. The [purchase commitment](purchase-commitment.md) binds the network, token, merchant, GET origin, path, canonical query, SKU, price ceiling and expiry. The vault tracks the total separately. Each invoice can be paid once. Several invoices for the same item can fit within a single total.
+
+Share the generated `order.json` with the shop and agent through a trusted channel. It contains no signing key, but it includes the URL and query. Keep credentials out of both. Keep the buyer's original copy.
+
+### Agent check
+
+```sh
+stellar agentpay check http://127.0.0.1:4022/mpp/signal --order order.json
+```
+
+This compares a fresh quote with the saved order without signing. It does not query the vault, verify a live mandate or guarantee delivery.
+
+### Shop invoice
+
+The shop must register the item actually sold. Supply its SKU and URL explicitly. Omitting either uses the value from the order.
+
+```sh
+stellar agentpay invoice --order order.json --source shop --amount 1.5 --sku daily-signal --url http://127.0.0.1:4022/mpp/signal --expires-in 720
+```
+
+Send the printed 64-character hexadecimal invoice ID to the buyer. An invoice cannot outlive the mandate. Changing the SKU to `weekly-signal` changes the hash, so the vault rejects that request even at 1.5 XLM.
+
+### Agent payment
+
+From the folder containing the approved order, replace `INVOICE_ID` with the shop's ID.
+
+```sh
+stellar agentpay pay http://127.0.0.1:4022/mpp/signal --order order.json --invoice INVOICE_ID --source agent
+```
+
+On success, inspect the returned content and follow the transaction link. The receipt comes from the shop. The contract checks the invoice against the approval. It cannot verify the content the shop delivers.
+
+## Automation and recovery
+
+Use `--config-dir <dir>` to select a Stellar CLI configuration and `--help` for command options. With `--json`, stdout contains one JSON object and progress goes to stderr. Inspect `ok` and the exit code.
+
+| Exit | Meaning | Next step |
+| --- | --- | --- |
+| 0 | Command completed | Save the order, invoice ID or receipt as appropriate. |
+| 1 | Command error, possibly after payment | Read the error. A delivery failure can include a payment receipt. |
+| 2 | Invalid arguments | Check the command's help. |
+| 3 | Refused before payment | Review the URL, quote, invoice and approval. |
+| 4 | Signed transaction outcome unknown | Do not pay again. Check the transaction and vault on Testnet. |
+
+An HTTP 402 after signing is insufficient evidence that no money moved. Never automatically retry a signed payment.
