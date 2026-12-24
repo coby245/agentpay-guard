@@ -229,6 +229,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 .check-opt input[type="checkbox"] {width:18px;height:18px;min-height:18px;margin:0;accent-color:#f0b90b;flex:0 0 auto}
 .pilot-steps {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0;padding:0;list-style:none}
 .pilot-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin:10px 0}
+.pilot-picked {display:none}
 .span-full {grid-column:1 / -1}
 
 @media(max-width:1060px) {.compare{grid-template-columns:1fr}.drills,.chaos-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -247,6 +248,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   .cockpit-ctas,.primary-action{width:100%}
   .layer-group,.tamper-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pilot-steps,.pilot-grid{grid-template-columns:1fr}
+  .pilot-picked:not(:empty){display:block;margin-top:4px;color:var(--ink-soft);font-weight:500}
   #judgeProgress,#walletStepper,.mcp-architecture{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:540px) {
@@ -1122,7 +1124,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   tabs.forEach((tab, index) => {
     tab.onclick = () => {
       selectTab(tab);
-      if (/^https?:$/.test(location.protocol)) history.replaceState(null, '', '#' + tab.getAttribute('aria-controls'));
+      if (/^(?:https?|file):$/.test(location.protocol)) history.replaceState(null, '', '#' + tab.getAttribute('aria-controls'));
     };
     tab.onkeydown = (event) => {
       const next = { ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
@@ -2178,6 +2180,15 @@ window.addEventListener('online', loadLegacyIfOpen);
                 ? 'Select all 4 feedback dropdowns above to mark report complete.'
                 : 'Complete all checks and 4 answers for eligibility.')
           : 'Internal self-test mode (check "external human developer" if you are outside the project team).');
+  }
+  // A narrow select cuts long answers off, so repeat the chosen one in full below it.
+  for (const key of pilotFeedbackIds) {
+    const select = $('pilotQ_' + key);
+    const picked = document.createElement('span');
+    picked.className = 'pilot-picked';
+    picked.setAttribute('aria-hidden', 'true');
+    select.after(picked);
+    select.addEventListener('change', () => { picked.textContent = select.value ? select.selectedOptions[0].textContent : ''; });
   }
   for (const id of ['pilotConsentResearch', 'pilotConfirmExternal', 'pilotConsentQuote', ...pilotFeedbackIds.map(k => 'pilotQ_' + k)]) {
     $(id).addEventListener('change', refreshPilotExport);

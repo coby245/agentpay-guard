@@ -662,11 +662,20 @@ async function checkStandalone(browser, directory, features) {
         !document.getElementById('devTools').open), 'Offline score must show while the developer tools stay closed');
       await openTools(page);
       await checkPreset(page);
+      const picked = await page.evaluate(() => {
+        const select = document.getElementById('pilotQ_interpretation');
+        select.value = 'request_details';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        const note = select.nextElementSibling;
+        return note.getClientRects().length > 0 && note.textContent === select.selectedOptions[0].textContent;
+      });
+      assert.ok(picked, 'A long pilot answer must be readable in full on a narrow screen');
       cockpitVerified = true;
     }
     if (features.expectsChaos) {
       await openTools(page);
       await page.click('[role="tab"][aria-controls="safetyDrills"]');
+      assert.equal(await page.evaluate(() => location.hash), '#safetyDrills', 'A local file must remember the open tab');
       await checkChaos(page);
       chaosScenarios = 12;
       await checkLayout(page, layouts, 'standalone Chaos results', viewport);
