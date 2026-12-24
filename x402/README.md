@@ -1,6 +1,6 @@
 # AgentPay Guard v6.6 and x402 Exact on Stellar Testnet
 
-The x402 package is version `0.5.0` and uses `@stellar/stellar-sdk` `^17.5.0`, aligned with the repository root. In the v6.6 Judge Cockpit, select **HTTP 503 Drop · Receipt Recovery** under **Ledger Explorer & MCP RPC** and click **Inspect 5-Tool Agent Flow**, or select **USDC Bait** in the Tamper Ticket to inspect pre-sign rejection. [Judge Cockpit](../README.md#judge-quick-start-60-seconds--zero-wallet-extension-required)
+The x402 package is version `0.5.0` and uses `@stellar/stellar-sdk` `^17.5.0`, aligned with the repository root. On the demo page, open **All developer tools**, select **HTTP 503 Drop · Receipt Recovery** under **Ledger Explorer & MCP RPC** and click **Inspect 5-Tool Agent Flow**, or select **USDC Bait** in the Tamper Ticket to inspect pre-sign rejection. [Judge guide](../JUDGE.md)
 
 | Payment path | Asset payer and fee sponsor | Evidence |
 | --- | --- | --- |

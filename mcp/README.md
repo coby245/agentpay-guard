@@ -3,7 +3,7 @@
 The stdio server reads Soroban Testnet mandates by simulation and delegates
 payments to a configured checkout. The MCP server requires no signing keys.
 
-In **Ledger Explorer & MCP RPC**, select a walkthrough scenario and click
+On the page, open **All developer tools**. In **Ledger Explorer & MCP RPC**, select a walkthrough scenario and click
 **Inspect 5-Tool Agent Flow** to trace
 `catalog_list` → `mandate_status` → `check_purchase` → `guarded_fetch` →
 `verify_receipt`. The walkthrough models a successful HTTP 402 → 200 purchase,

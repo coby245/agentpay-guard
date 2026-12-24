@@ -43,7 +43,7 @@ Open the demo. You can run it without a wallet or installation. [Live demo](http
 
 1. Click **Test the wrong order on Testnet**. The page compares a cap-only model with the live vault, which returns `MandateMismatch (#16)`. No transaction is sent.
 2. Click **Run 31-Check Live Audit**. It runs 19 live Testnet checks and 12 local fault simulations.
-3. In the **Tamper Ticket**, change the product, price or payee yourself and click **Simulate Order on Stellar Testnet**.
+3. Click **Edit an order yourself**, change the product, price or payee and click **Simulate Order on Stellar Testnet**.
 4. Scroll to **Fix an Order**. See how the vault answers when an agent picks the wrong item, the buyer switches to another item, or an order is cancelled before payment, after payment or by mistake.
 
 Each step in **Fix an Order** is a separate unsigned check against the Testnet vault. Switching items takes two buyer approvals: withdraw the old item and approve the new one. A paid order needs a refund from the merchant.

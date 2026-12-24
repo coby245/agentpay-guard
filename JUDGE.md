@@ -6,7 +6,7 @@
 
 Open the [live demo](https://coby245.github.io/agentpay-guard/) and click **Test the wrong order on Testnet**. The live vault answers `MandateMismatch (#16)`. The order is simulated on Testnet, so no transaction is signed or submitted.
 
-To choose the wrong order yourself, use the **Tamper Ticket** below it. Change the product, price or shop and click **Simulate Order on Stellar Testnet**.
+To choose the wrong order yourself, click **Edit an order yourself**. Change the product, price or shop and click **Simulate Order on Stellar Testnet**.
 
 ## 2. See what a real model did (1 minute)
 

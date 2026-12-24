@@ -535,6 +535,12 @@ async function checkOfflineCockpit(page) {
   }, 'offline Judge Cockpit score (12 Chaos checks and 19 live checks pending)');
 }
 
+async function openTools(page) {
+  if (await page.evaluate(() => document.getElementById('devTools').open)) return;
+  await page.click('#devTools > summary');
+  await poll(() => page.evaluate(() => document.getElementById('devTools').open), 'developer tools');
+}
+
 async function checkViewport(browser, url, viewport, features) {
   const layouts = [];
   let signingVerified = false;
@@ -546,18 +552,14 @@ async function checkViewport(browser, url, viewport, features) {
     await layout('initial');
     const aboveFold = await page.evaluate((maxY) => {
       const btn = document.getElementById('runJudgeSuite');
-      const link = document.getElementById('flagshipLink');
       const rect = btn?.getBoundingClientRect();
-      const linkRect = link?.getBoundingClientRect();
       return {
         cockpitTop: rect ? Math.round(rect.top) : null,
         cockpitBottom: rect ? Math.round(rect.bottom) : null,
         aboveFold: Boolean(rect && rect.top >= 0 && rect.top < maxY),
-        linkHeight: linkRect ? Math.round(linkRect.height) : null,
       };
     }, viewport.height);
     assert.equal(aboveFold.aboveFold, true, `#runJudgeSuite not above the fold at ${viewport.width}x${viewport.height}: top=${aboveFold.cockpitTop}`);
-    assert.ok(aboveFold.linkHeight >= 44, `Expected #flagshipLink touch target >= 44px, got ${aboveFold.linkHeight}`);
     const missing = await page.evaluate((ids) => ids.filter((id) => !document.getElementById(id)), coreIds);
     assert.deepEqual(missing, [], 'Missing core IDs in rendered page');
     const initialized = await page.evaluate(async () => {
@@ -587,6 +589,13 @@ async function checkViewport(browser, url, viewport, features) {
     assert.equal(await theme(page), secondTheme, 'Theme switch did not update the document');
     await layout(secondTheme);
 
+    await checkOrderFix(page);
+    await layout('order fix');
+    await openTools(page);
+    const linkHeight = await page.evaluate(() => Math.round(document.getElementById('flagshipLink').getBoundingClientRect().height));
+    assert.ok(linkHeight >= 44, `Expected #flagshipLink touch target >= 44px, got ${linkHeight}`);
+    await layout('developer tools');
+
     const tabs = await page.evaluate(() => Array.from(document.querySelectorAll('[role="tablist"] [role="tab"]'))
       .map((tab) => tab.getAttribute('aria-controls')));
     assert.deepEqual(tabs, panels);
@@ -601,10 +610,6 @@ async function checkViewport(browser, url, viewport, features) {
         await checkPreset(page);
         presetsVerified = true;
         await layout('tampered order');
-        if (await exists(page, '#orderFixCard')) {
-          await checkOrderFix(page);
-          await layout('order fix');
-        }
       }
       if (panel === 'safetyDrills' && (features.expectsChaos || await exists(page, '#runChaos'))) {
         await checkChaos(page);
@@ -652,11 +657,15 @@ async function checkStandalone(browser, directory, features) {
       Boolean(window.StellarSdk && crypto.subtle)), 'Standalone SDK or offline WebCrypto unavailable');
     await checkLayout(page, layouts, 'standalone offline', viewport);
     if (features.expectsCockpit || await exists(page, '#runJudgeSuite')) {
-      await checkPreset(page);
       await checkOfflineCockpit(page);
+      assert.ok(await page.evaluate(() => document.getElementById('judgeScore').getClientRects().length > 0 &&
+        !document.getElementById('devTools').open), 'Offline score must show while the developer tools stay closed');
+      await openTools(page);
+      await checkPreset(page);
       cockpitVerified = true;
     }
     if (features.expectsChaos) {
+      await openTools(page);
       await page.click('[role="tab"][aria-controls="safetyDrills"]');
       await checkChaos(page);
       chaosScenarios = 12;
@@ -688,6 +697,12 @@ async function checkPublicServer(browser, directory) {
     if (!browser?.driver) return { ok: true, mode: 'static' };
     const report = await checkPage(browser, pubUrl, viewports[1], async (page) => {
       assert.ok(await page.evaluate(() => Boolean(window.StellarSdk)), 'Public server failed to load StellarSdk');
+      await page.evaluate(() => { location.hash = '#safetyDrills'; });
+      await page.reload();
+      assert.ok(await page.evaluate(() => document.getElementById('devTools').open &&
+        document.getElementById('safetyDrills').getClientRects().length > 0), 'Deep link did not open its panel');
+      await page.click('#jumpTamperBtn');
+      assert.ok(await exists(page, '#devTools[open]'), 'Order editor button did not open the developer tools');
       await checkPreset(page);
     });
     return report;

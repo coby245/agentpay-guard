@@ -71,9 +71,9 @@ Without it, the CLI writes JSON to standard output and displays prompts on
 standard error.
 
 For the v6.6 browser route, open `AgentPay-Guard-v6.6.html` or the live site in Chrome or Edge and
-either use the **60-Second Guided Developer Pilot** card under **Order Firewall & 402 Terminal**
+either use the **60-Second Guided Developer Pilot** card (click **60s Browser Pilot**)
 (which runs the three checks in-browser and exports a strict `agentpay-guard/pilot-session@1` JSON report
-with zero repository setup) or click **▶ Run 31-Check Live Audit** and use **Approved 1.5 XLM**,
+with zero repository setup) or click **▶ Run 31-Check Live Audit** and then **Edit an order yourself** to use **Approved 1.5 XLM**,
 **Query ?tier=pro**, and **SKU Swap** in the Tamper Ticket. Offline, record
 the local hash checks and 12 Chaos outcomes as offline observations (`eligibleAsExternalTraction: false`). Build the file with `node scripts/standalone.mjs` if
 needed. You can also run `npm run live` and open the local verifier at

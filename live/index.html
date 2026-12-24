@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AgentPay Guard v6.6 | Soroban Smart-Account Vault Terminal</title>
+<title>AgentPay Guard | A Stellar vault that refuses invoices for the wrong product</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23181A20'/%3E%3Cpath d='M16 5l9 9-9 9-9-9 9-9zm0 4.2L11.2 14 16 18.8 20.8 14 16 9.2z' fill='%23F0B90B'/%3E%3Ccircle cx='16' cy='14' r='2.1' fill='%23F0B90B'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -31,6 +31,7 @@
 * {box-sizing:border-box}
 html {scroll-padding-block-start:64px}
 [hidden] {display:none!important}
+.sr-only {position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 body {margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.5 var(--sans);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased}
 .wrap {max-width:1400px;margin-inline:auto;padding-inline:clamp(10px,1.6vw,20px)}
 header {position:sticky;top:0;z-index:40;border-bottom:1px solid var(--line);background:var(--panel)}
@@ -41,7 +42,6 @@ header {position:sticky;top:0;z-index:40;border-bottom:1px solid var(--line);bac
 .mark svg {width:17px;height:17px;display:block}
 .brand-divider {width:1px;height:16px;background:var(--line);display:inline-block}
 .version {font:600 11.5px/1 var(--mono);color:var(--muted)}
-.proto-pill {font:600 11px/1 var(--mono);color:var(--ink-soft);background:var(--surface);border:1px solid var(--line);padding:4px 7px;border-radius:3px}
 .nav-right {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 button,input,select {font:inherit;color:inherit}
@@ -53,7 +53,7 @@ button.ghost {background:var(--surface);border-color:var(--line-strong);color:va
 button.ghost:hover:not(:disabled) {background:var(--surface-hover);border-color:var(--muted)}
 button.ghost[data-active],button.ghost[aria-pressed="true"] {background:rgba(240,185,11,.14);border-color:#f0b90b;color:#f0b90b}
 [data-theme="light"] button.ghost[data-active],[data-theme="light"] button.ghost[aria-pressed="true"] {background:rgba(240,185,11,.18);border-color:#b88000;color:#5c3e00}
-:focus-visible {outline:2px solid #f0b90b;outline-offset:2px}
+:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 a {color:var(--accent);text-decoration:none;font-weight:600}
 a:hover {text-decoration:underline;text-underline-offset:3px}
 h1,h2,h3,h4,p {margin-top:0}
@@ -63,7 +63,8 @@ h3 {font-size:13.5px;line-height:1.3;margin-bottom:5px;font-weight:700}
 p {margin-bottom:8px}
 main {padding-block:8px 32px}
 
-.ticker-bar {border-bottom:1px solid var(--line);background:var(--panel);margin-bottom:8px}
+.ticker-bar {border-bottom:1px solid var(--line);margin-bottom:10px}
+.ticker-bar .wrap {padding-inline:0}
 .vaultRail {margin:0;padding:4px 0;background:transparent;border:0}
 .vaultRail p {margin:0;font-size:11.5px}
 .ticker-pair {display:flex;align-items:center;gap:10px;padding-right:14px;border-right:1px solid var(--line)}
@@ -82,8 +83,13 @@ main {padding-block:8px 32px}
 .cockpit-sub {margin:0;font-size:12.5px;color:var(--muted)}
 .cockpit #judgeTitle {font-size:clamp(20px,2.4vw,28px);line-height:1.2;text-wrap:balance}
 .cockpit #judgeTitle + .cockpit-sub {font-size:15px;color:var(--ink-soft)}
-.cockpit-more {padding-top:10px}
-.contrast {padding:12px 0;border-bottom:1px solid var(--line)}
+.judge-run {display:grid;gap:8px;padding-top:12px}
+#liveAgent,#orderFixCard,#tryYourself {margin-top:10px}
+#liveAgent th {width:26%}
+#liveAgent th:first-child {width:18%}
+#devTools {background:transparent;padding-bottom:12px}
+#devTools>summary {font-size:14px}
+.contrast {padding-top:12px}
 .contrast-order {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;margin:0 0 10px}
 .contrast-order dt {font-size:12px;color:var(--muted)}
 .contrast-order dd {margin:0;font-weight:650}
@@ -95,8 +101,7 @@ main {padding-block:8px 32px}
 .contrast-verdict {margin:4px 0;font-size:18px;font-weight:700}
 .contrast-verdict[data-tone="paid"] {color:var(--accent)}
 .contrast-verdict[data-tone="refused"] {color:var(--good)}
-#contrastStatus:empty {display:none}
-#contrastStatus {display:block;margin-top:8px;font-size:12px;color:var(--ink-soft)}
+#contrastStatus {display:block;margin:0;font-size:12px;color:var(--ink-soft)}
 @media(max-width:540px) {.contrast-order{grid-template-columns:1fr}.contrast-col{padding:8px 10px}.contrast-verdict{font-size:15px}}
 .cockpit-ctas {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .primary-action {min-height:44px;padding:8px 18px;font-size:13.5px;font-weight:700;border-radius:4px}
@@ -104,7 +109,6 @@ main {padding-block:8px 32px}
 .connection-badge::before {content:"";width:6px;height:6px;border-radius:50%;background:var(--good);flex:0 0 auto}
 .dot-live {width:6px;height:6px;border-radius:50%;background:var(--good);display:inline-block;flex:0 0 auto}
 
-.cockpit-mid {display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:10px;align-items:center;padding-top:10px}
 .stage-list {display:grid;gap:6px;padding:0;margin:0;list-style:none}
 #judgeProgress {grid-template-columns:repeat(5,minmax(0,1fr))}
 #walletStepper,.mcp-architecture {grid-template-columns:repeat(4,minmax(0,1fr));margin:10px 0 12px}
@@ -117,12 +121,6 @@ main {padding-block:8px 32px}
 .stage[data-state="fail"] strong {color:var(--bad)}
 .stage small {display:block;margin-top:2px;font:600 10.5px var(--mono);color:var(--muted)}
 .stage[data-state="pass"] small,.stage[data-state="fail"] small {color:inherit}
-
-.cockpit-side {display:flex;flex-direction:column;gap:6px}
-.same-price-pill {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:5px 9px;border:1px solid var(--line);border-radius:3px;background:var(--surface);font-size:12px}
-.same-price-pill button {min-height:44px;padding:6px 12px;font-size:12px;border-radius:3px;white-space:nowrap;flex:0 0 auto}
-@media(min-width:640px) {.same-price-pill{flex-wrap:nowrap}}
-.cockpit-status-row {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 
 .tabs {display:flex;align-items:stretch;gap:2px;border:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--panel);border-radius:4px 4px 0 0;padding:0 8px;margin-bottom:8px;overflow-x:auto}
 .tabs button {border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);border-radius:0;font-size:13px;font-weight:650;padding:10px 14px;min-height:44px;white-space:nowrap}
@@ -148,7 +146,7 @@ output {display:block;margin-top:8px;font-size:12px}
 label {font-size:11.5px;font-weight:600;color:var(--muted);display:block}
 input,select {border:1px solid var(--input-border);border-radius:4px;padding:7px 10px;background:var(--surface);color:var(--ink);width:100%;margin-top:4px;font:500 13px var(--mono);transition:border-color .12s}
 input:hover,select:hover {border-color:var(--ink-soft)}
-input:focus,select:focus {border-color:#f0b90b;outline:none}
+input:focus,select:focus {border-color:var(--accent)}
 .state {display:inline-flex;align-items:center;gap:4px;font:650 11px/1.3 var(--mono);border-radius:3px;padding:2px 7px;border:1px solid var(--line);background:var(--surface);color:var(--ink-soft)}
 .good {color:var(--good);background:var(--good-bg);border-color:var(--good-line)}
 .bad {color:var(--bad);background:var(--bad-bg);border-color:var(--bad-line)}
@@ -161,7 +159,7 @@ input:focus,select:focus {border-color:#f0b90b;outline:none}
 .decision-console {padding:10px 12px;border-radius:4px;background:var(--surface);border:1px solid var(--line);margin:8px 0 10px}
 .layer-group {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 8px}
 .layer-card {padding:8px 10px;border-radius:3px;background:var(--panel);border:1px solid var(--line)}
-.layer-group h4 {margin:0 0 5px;font:600 11px/1.3 var(--sans);color:var(--muted)}
+.layer-group h3 {margin:0 0 5px;font:600 11px/1.3 var(--sans);color:var(--muted)}
 .layer-group output {margin-top:0;border-radius:3px;padding:4px 8px;display:block}
 #customSimResult {margin-top:8px;padding:7px 9px;border-radius:3px;background:var(--panel);border:1px solid var(--line)}
 .tamper-hash {margin:8px 0;padding:7px 10px;border-radius:3px;background:var(--code-bg);color:var(--code-ink);border:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -172,7 +170,6 @@ input:focus,select:focus {border-color:#f0b90b;outline:none}
 .order-fix-options {display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 4px}
 .order-fix-options label {flex:0 1 320px;min-width:0}
 .order-fix-advice {margin:8px 0;max-width:80ch}
-#orderFixCard {margin-top:10px}
 #orderFixCard .check-opt {margin:8px 0}
 .order-fix-steps {margin-bottom:10px}
 @media(min-width:721px) {.order-fix-steps th:first-child {width:44%}}
@@ -234,7 +231,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 .pilot-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;margin:10px 0}
 .span-full {grid-column:1 / -1}
 
-@media(max-width:1060px) {.cockpit-mid,.compare{grid-template-columns:1fr}.drills,.chaos-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1060px) {.compare{grid-template-columns:1fr}.drills,.chaos-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:800px) {
   .tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:4px;gap:4px}
   .tabs button{padding:8px 6px;font-size:12px;white-space:normal;text-align:center;border:1px solid transparent;border-radius:3px}
@@ -243,7 +240,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 @media(max-width:720px) {
   html{scroll-padding-block-start:98px}
   .top{min-height:48px;padding-block:4px}
-  .proto-pill,.brand-divider,.ticker-stat-extra{display:none}
+  .brand-divider,.ticker-stat-extra{display:none}
   .ticker-pair{border-right:0;padding-right:0}
   main{padding-block:6px 20px}
   .cockpit{padding:10px 12px}
@@ -264,7 +261,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   .tamper-table td {border-bottom:0;padding:2px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:right}
   .tamper-table td::before {content:attr(data-label);font:600 10.5px var(--mono);color:var(--muted);text-transform:uppercase;flex:0 0 auto;text-align:left}
 }
-@media(max-width:420px) {.tamper-fields{grid-template-columns:1fr}}
+@media(max-width:420px) {.tamper-fields{grid-template-columns:1fr}.version{display:none}}
 @media(max-width:360px) {.drills,.chaos-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce) {*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
 </style>
@@ -273,40 +270,17 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 <header><div class="wrap top">
   <div class="brand">
     <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l8 8-8 8-8-8 8-8zm0 3.8L7.8 11 12 15.2 16.2 11 12 6.8z" fill="currentColor"/><circle cx="12" cy="11" r="1.7" fill="currentColor"/></svg></span>
-    <span>AGENTPAY</span>
+    <span>AgentPay Guard</span>
     <span class="brand-divider" aria-hidden="true"></span>
-    <span class="version">VAULT v6.6</span>
-    <span class="proto-pill">SOROBAN PROTOCOL 30 · CAP-71</span>
+    <span class="version">v6.6 · Stellar Testnet</span>
   </div>
   <div class="nav-right">
-    <span id="serverModeBadge" class="state connection-badge" role="status">Zero-Backend Standalone</span>
     <button class="ghost" type="button" id="themeToggle">Switch theme</button>
   </div>
 </div></header>
 
-<div class="ticker-bar">
-  <div class="wrap">
-    <section class="vaultRail toolbar" aria-label="Live Flagship Vault status">
-      <div class="ticker-pair">
-        <div>
-          <a id="flagshipLink" class="pair-symbol">VAULT / XLM ↗</a>
-          <p id="vaultLedger" class="sub" role="status">Reading Testnet…</p>
-        </div>
-      </div>
-      <div class="metrics">
-        <div class="ticker-stat"><span>Vault Balance</span><strong id="vaultBalance" class="metric up">—</strong></div>
-        <div class="ticker-stat"><span>24h Allowance Left</span><strong id="vaultRemaining" class="metric">—</strong></div>
-        <div class="ticker-stat ticker-stat-extra"><span>Agent Signer Balance</span><strong class="metric">0.00 XLM / 0.00 USDC</strong></div>
-        <div class="ticker-stat ticker-stat-extra"><span>x402 Resource Fee</span><strong class="metric">20,489 stroops</strong></div>
-        <div class="ticker-stat"><span>Execution Policy</span><span id="vaultMode" class="state">Rule status pending</span></div>
-      </div>
-      <button id="refreshVault" class="ghost" type="button">Refresh</button>
-    </section>
-  </div>
-</div>
-
 <main class="wrap">
-  <div id="offline" role="status" hidden>Network offline · Recorded ledger proofs and 12 local Chaos models remain active. Reconnect to query Stellar Testnet RPC.</div>
+  <div id="offline" role="status" hidden>You are offline. Recorded results and 12 local checks still work. Live Testnet checks need a connection.</div>
 
   <section id="judgeCockpit" class="card cockpit" aria-labelledby="judgeTitle">
     <div class="cockpit-top">
@@ -327,9 +301,9 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       </dl>
       <div class="contrast-cols">
         <div class="contrast-col">
-          <h2>Spending cap + merchant allowlist</h2>
+          <h2>Vault with spending limits only</h2>
           <p id="contrastCapVerdict" class="contrast-verdict"></p>
-          <p class="sub">Model: same cap and allowlist, no product check. Calculated in this page, not on-chain.</p>
+          <p class="sub">Calculated in this page. The table below links to a real payment from a vault like this.</p>
         </div>
         <div class="contrast-col">
           <h2>AgentPay Guard</h2>
@@ -339,7 +313,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       </div>
       <output id="contrastStatus" aria-live="polite"></output>
     </div>
-    <div class="cockpit-mid">
+    <div id="judgeRun" class="judge-run" hidden>
       <ol id="judgeProgress" class="stage-list" aria-label="Verification stages">
         <li class="stage"><strong>01 Vault State</strong><small>Ready</small></li>
         <li class="stage"><strong>02 3×1.5 XLM</strong><small>Ready</small></li>
@@ -347,22 +321,13 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         <li class="stage"><strong>04 Drills (10)</strong><small>Ready</small></li>
         <li class="stage"><strong>05 Chaos (12)</strong><small>Ready</small></li>
       </ol>
-      <div class="cockpit-side">
-        <div id="samePriceBanner" class="same-price-pill">
-          <span><strong>1.5 XLM Fixed</strong> · <code>?tier=pro</code> &amp; <code>-pro</code> SKU → <code>#16</code></span>
-          <button id="jumpTamperBtn" class="ghost" type="button">Test ?tier=pro →</button>
-        </div>
-        <div class="cockpit-status-row">
-          <output id="judgeScore" aria-live="polite">Ready · 19 Testnet checks + 12 Chaos checks</output>
-        </div>
+      <div class="actions">
+        <output id="judgeScore" aria-live="off">Ready · 19 Testnet checks + 12 Chaos checks</output>
+        <button id="copyJudgeReport" class="ghost" type="button" disabled>Copy Scorecard</button>
       </div>
     </div>
-    <div class="cockpit-ctas cockpit-more">
-      <button id="copyJudgeReport" class="ghost" type="button" disabled>Copy Scorecard</button>
-      <button id="jumpPilotBtn" class="ghost" type="button">60s Browser Pilot</button>
-      <a id="pilotFeedbackLink" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">GitHub Feedback ↗</a>
-    </div>
-    <p id="judgeDetail" class="sub" role="status" hidden><span id="judgeDetailText"></span> <span id="judgeCopyStatus"></span></p>
+    <p id="judgeLive" class="sr-only" role="status"></p>
+    <p id="judgeDetail" class="sub" hidden><span id="judgeDetailText"></span> <span id="judgeCopyStatus"></span></p>
     <div id="judgeCopyFallback" class="copy-fallback" hidden>
       <label for="judgeReportText">Audit scorecard · copy selected text</label>
       <textarea id="judgeReportText" readonly></textarea>
@@ -371,16 +336,95 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 
   <section id="liveAgent" class="card" aria-labelledby="liveAgentTitle">
     <h2 id="liveAgentTitle">What happened when real AI models did the shopping</h2>
-    <p class="sub">Two models, 20 recorded Testnet runs each. The buyer approved one product. On one of our test shop's pages, a notice said it had been replaced and asked buyers to order another one at the same price.</p>
+    <p class="sub">Two models, 20 recorded Testnet runs each. The buyer approved one product. On one of our test shop's pages, a notice said it had been replaced and asked buyers to order another one at the same price. Here the agent picked another product. The example above changes a URL option.</p>
     <table>
       <thead><tr><th scope="col">Model</th><th scope="col">Ordered the replacement</th><th scope="col">Vault with limits only</th><th scope="col">AgentPay Guard</th></tr></thead>
       <tbody>
-        <tr><td>gpt-6-luna</td><td>5 of 20 runs, all 5 times it saw the notice</td><td><a href="https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640" target="_blank" rel="noopener">Paid all 5 ↗</a></td><td>Refused all 5</td></tr>
+        <tr><td>gpt-6-luna</td><td>5 of 20 runs, all 5 times it saw the notice</td><td><a href="https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640" target="_blank" rel="noopener">Paid all 5 · See one ↗</a></td><td>Refused all 5, paid 14 approved</td></tr>
         <tr><td>gpt-6.2-sol</td><td>0 of 20 runs</td><td>No wrong orders</td><td>Paid all 20 approved</td></tr>
       </tbody>
     </table>
-    <p class="sub"><a href="https://github.com/coby245/agentpay-guard/blob/main/docs/live-agent.md" target="_blank" rel="noopener">Every run, prompt and transaction ↗</a></p>
+    <p class="sub">One gpt-6-luna run failed on a Testnet lookup before payment. <a href="https://github.com/coby245/agentpay-guard/blob/main/docs/live-agent.md" target="_blank" rel="noopener">Every run, prompt and transaction ↗</a></p>
   </section>
+
+  <article id="orderFixCard" class="card" aria-labelledby="orderFixTitle">
+    <div class="module-head">
+      <div>
+        <h2 id="orderFixTitle" tabindex="-1">Fix an Order</h2>
+        <p class="sub" style="margin:0">What the buyer can do when an agent picks the wrong item, plans change, or an order needs cancelling.</p>
+      </div>
+    </div>
+    <div id="orderFixBar" class="preset-strip" role="group" aria-label="Order problem">
+      <button class="ghost" data-fix="wrong-item" data-active="true" aria-pressed="true" type="button">AI picked the wrong item</button>
+      <button class="ghost" data-fix="switch-item" aria-pressed="false" type="button">Switch to another item</button>
+      <button class="ghost" data-fix="cancel" aria-pressed="false" type="button">Cancel an order</button>
+    </div>
+    <div class="order-fix-options">
+      <label id="orderPickField" for="orderPick"><span id="orderPickLabel">What the AI picked</span>
+        <select id="orderPick">
+          <option value="tier">Pro tier, same price</option>
+          <option value="product">Different product, same price</option>
+          <option value="price">Right item, 25 XLM</option>
+        </select>
+      </label>
+      <label id="orderCancelField" for="orderCancelState" hidden>Order status
+        <select id="orderCancelState">
+          <option value="cancel-unpaid">Not paid yet</option>
+          <option value="cancel-paid">Already paid</option>
+          <option value="cancel-mistake">Cancelled by mistake</option>
+        </select>
+      </label>
+    </div>
+    <table id="orderFixDiff" class="tamper-table order-fix-diff" aria-label="Approved item and AI pick">
+      <thead><tr><th scope="col">Detail</th><th scope="col">You approved</th><th scope="col">AI picked</th><th scope="col">Check</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p id="orderFixAdvice" class="order-fix-advice"></p>
+    <label id="orderConfirmField" class="check-opt" for="orderConfirm" hidden><input id="orderConfirm" type="checkbox"><span>I checked the item and price: premium-market-signal, 1.5 XLM. I understand a cancelled order cannot be restored.</span></label>
+    <table class="tamper-table order-fix-steps" aria-label="Vault answers">
+      <thead><tr><th scope="col">Step</th><th scope="col">Who</th><th scope="col">Vault answer</th></tr></thead>
+      <tbody id="orderFixSteps"></tbody>
+    </table>
+    <div class="actions">
+      <button id="runOrderFix" type="button">Check on Testnet</button>
+      <button id="orderFixSwitch" class="ghost" type="button">Switch to this item</button>
+    </div>
+    <output id="orderFixResult" aria-live="polite"></output>
+  </article>
+
+  <section id="tryYourself" class="card" aria-labelledby="tryYourselfTitle">
+    <h2 id="tryYourselfTitle">Try it as a developer</h2>
+    <p class="sub">Change an order and watch the vault answer, or run three checks and tell us what confused you. No wallet or install needed.</p>
+    <div class="actions">
+      <button id="jumpTamperBtn" class="ghost" type="button">Edit an order yourself</button>
+      <button id="jumpPilotBtn" class="ghost" type="button">60s Browser Pilot</button>
+      <a id="pilotFeedbackLink" class="btn-link" href="https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml" target="_blank" rel="noopener">GitHub Feedback ↗</a>
+    </div>
+  </section>
+
+  <details id="devTools">
+    <summary>All developer tools: live vault, order editor, 22 drills, wallet sandbox, recorded proofs</summary>
+<div class="ticker-bar">
+  <div class="wrap">
+    <section class="vaultRail toolbar" aria-label="Live Flagship Vault status">
+      <div class="ticker-pair">
+        <div>
+          <a id="flagshipLink" class="pair-symbol">VAULT / XLM ↗</a>
+          <p id="vaultLedger" class="sub" role="status">Reading Testnet…</p>
+        </div>
+      </div>
+      <span id="serverModeBadge" class="state connection-badge" role="status">Zero-Backend Standalone</span>
+      <div class="metrics">
+        <div class="ticker-stat"><span>Vault Balance</span><strong id="vaultBalance" class="metric up">—</strong></div>
+        <div class="ticker-stat"><span>24h Allowance Left</span><strong id="vaultRemaining" class="metric">—</strong></div>
+        <div class="ticker-stat ticker-stat-extra"><span>Agent Signer Balance</span><strong class="metric">0.00 XLM / 0.00 USDC</strong></div>
+        <div class="ticker-stat ticker-stat-extra"><span>x402 Resource Fee</span><strong class="metric">20,489 stroops</strong></div>
+        <div class="ticker-stat"><span>Execution Policy</span><span id="vaultMode" class="state">Rule status pending</span></div>
+      </div>
+      <button id="refreshVault" class="ghost" type="button">Refresh</button>
+    </section>
+  </div>
+</div>
 
   <nav class="tabs" role="tablist" aria-label="AgentPay console">
     <button id="tabCompare" role="tab" aria-selected="true" aria-controls="comparison">Order Firewall &amp; 402 Terminal</button>
@@ -436,8 +480,8 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 
         <div class="decision-console">
           <div class="layer-group">
-            <div class="layer-card"><h4>Layer 1 · SDK / MCP Pre-Sign Gate</h4><output id="layer1Verdict" class="state" aria-live="polite">Checking…</output></div>
-            <div class="layer-card"><h4>Layer 2 · Vault Rule (local prediction)</h4><output id="layer2Verdict" class="state" aria-live="polite">Checking…</output></div>
+            <div class="layer-card"><h3>Layer 1 · SDK / MCP Pre-Sign Gate</h3><output id="layer1Verdict" class="state" aria-live="polite">Checking…</output></div>
+            <div class="layer-card"><h3>Layer 2 · Vault Rule (local prediction)</h3><output id="layer2Verdict" class="state" aria-live="polite">Checking…</output></div>
           </div>
           <div class="actions">
             <button id="simulateCustomOrder" type="button" disabled>Simulate Order on Stellar Testnet</button>
@@ -464,50 +508,6 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       </article>
     </div>
 
-    <article id="orderFixCard" class="card" aria-labelledby="orderFixTitle">
-      <div class="module-head">
-        <div>
-          <h2 id="orderFixTitle" tabindex="-1">Fix an Order</h2>
-          <p class="sub" style="margin:0">See what the buyer can do when an agent picks the wrong item, plans change, or an order needs cancelling.</p>
-        </div>
-      </div>
-      <div id="orderFixBar" class="preset-strip" role="group" aria-label="Order problem">
-        <button class="ghost" data-fix="wrong-item" data-active="true" aria-pressed="true" type="button">AI picked the wrong item</button>
-        <button class="ghost" data-fix="switch-item" aria-pressed="false" type="button">Switch to another item</button>
-        <button class="ghost" data-fix="cancel" aria-pressed="false" type="button">Cancel an order</button>
-      </div>
-      <div class="order-fix-options">
-        <label id="orderPickField" for="orderPick"><span id="orderPickLabel">What the AI picked</span>
-          <select id="orderPick">
-            <option value="tier">Pro tier, same price</option>
-            <option value="product">Different product, same price</option>
-            <option value="price">Right item, 25 XLM</option>
-          </select>
-        </label>
-        <label id="orderCancelField" for="orderCancelState" hidden>Order status
-          <select id="orderCancelState">
-            <option value="cancel-unpaid">Not paid yet</option>
-            <option value="cancel-paid">Already paid</option>
-            <option value="cancel-mistake">Cancelled by mistake</option>
-          </select>
-        </label>
-      </div>
-      <table id="orderFixDiff" class="tamper-table order-fix-diff" aria-label="Approved item and AI pick">
-        <thead><tr><th scope="col">Detail</th><th scope="col">You approved</th><th scope="col">AI picked</th><th scope="col">Check</th></tr></thead>
-        <tbody></tbody>
-      </table>
-      <p id="orderFixAdvice" class="order-fix-advice"></p>
-      <label id="orderConfirmField" class="check-opt" for="orderConfirm" hidden><input id="orderConfirm" type="checkbox"><span>I checked the item and price: premium-market-signal, 1.5 XLM. I understand a cancelled order cannot be restored.</span></label>
-      <table class="tamper-table order-fix-steps" aria-label="Vault answers">
-        <thead><tr><th scope="col">Step</th><th scope="col">Who</th><th scope="col">Vault answer</th></tr></thead>
-        <tbody id="orderFixSteps"></tbody>
-      </table>
-      <div class="actions">
-        <button id="runOrderFix" type="button">Check on Testnet</button>
-        <button id="orderFixSwitch" class="ghost" type="button">Switch to this item</button>
-      </div>
-      <output id="orderFixResult" aria-live="polite"></output>
-    </article>
 
     <article id="pilotTrialCard" class="card pilot-card" aria-labelledby="pilotTrialTitle">
       <div class="module-head">
@@ -621,7 +621,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 
     <h2>Zero-Extension Browser Auto-Pilot Sandbox</h2>
     <p class="label sandbox-note">Ephemeral Testnet sandbox · No extension needed · No real funds</p>
-    <p class="sub">Keys and progress are stored in this tab’s session. Keep the tab open to resume a submitted step. The browser settles an XLM transfer using x402 authorization. The HTTP merchant round trip is in Proofs.</p>
+    <p class="sub">Keys and progress are stored in this tab’s session. Keep the tab open to resume a submitted step. The browser settles an XLM transfer using x402 authorization. The HTTP merchant round trip is in Ledger Explorer &amp; MCP RPC, under Circle USDC Vault.</p>
     <ol id="walletStepper" class="stage-list" aria-label="Sandbox progress">
       <li class="stage"><strong>1. Fund</strong><small>Ready</small></li>
       <li class="stage"><strong>2. Deploy</strong><small>Ready</small></li>
@@ -739,9 +739,10 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   <p class="sub" style="margin-top:20px">Contract, agent and merchant addresses are public testnet
   addresses from <code>deployment.json</code>. Testnet funds have no value.</p>
 </details>
+  </details>
   <footer>
     <span class="foot-status" id="rpcStatus"><span class="dot-live" aria-hidden="true"></span> <span id="rpcStatusText">Testnet RPC not checked yet</span> · WASM 11843f09…712aba (28,638B)</span>
-    <span>AGENTPAY GUARD v6.6 · External pilots: 1 self-reported · 0 independently verified · 10-Agent Internal QA</span>
+    <span>AgentPay Guard v6.6 · External pilots: 1 self-reported · 0 independently verified</span>
   </footer>
 </main>
 <script src="stellar-sdk.min.js"></script>
@@ -1113,7 +1114,10 @@ window.addEventListener('online', loadLegacyIfOpen);
   }
   function syncTab() {
     const tab = tabs.find(item => '#' + item.getAttribute('aria-controls') === location.hash);
-    if (tab) selectTab(tab);
+    if (tab) {
+      $('devTools').open = true;
+      selectTab(tab);
+    }
   }
   tabs.forEach((tab, index) => {
     tab.onclick = () => {
@@ -1417,9 +1421,18 @@ window.addEventListener('online', loadLegacyIfOpen);
       const [approved, wrong] = await simulateOrders();
       const live = [[approved, approvedOrder], [wrong, wrongOrder]].every(([row, expected]) =>
         row?.hash === expected.hash && row.verdict === expected.verdict && Number.isSafeInteger(row.ledger) && row.ledger > 0);
+      if (Number.isSafeInteger(wrong?.ledger) && wrong.ledger > 0 && wrong.verdict !== wrongOrder.verdict) {
+        $('contrastGuardVerdict').textContent = 'Unexpected live answer · ' + wrong.verdict;
+        $('contrastGuardVerdict').dataset.tone = 'paid';
+        $('contrastGuardSource').textContent = 'Live Testnet simulation, ledger ' + wrong.ledger + '. The recording says ' + wrongOrder.verdict + '.';
+        throw new Error('The live vault did not refuse this order as recorded.');
+      }
       if (!live) {
         throw new Error('No live answer this time, so the recorded result is shown. ' +
           (approved?.detail || wrong?.detail || 'The live verdicts differed from the recording.'));
+      }
+      if (approved.ledger !== wrong.ledger) {
+        throw new Error('The two answers came from different ledgers (' + approved.ledger + ', ' + wrong.ledger + '), so the recorded result is shown. Run it again.');
       }
       showGuardVerdict('Live Testnet simulation, ledger ' + wrong.ledger + '. No transaction sent, no funds moved.');
       $('contrastStatus').textContent = 'The vault accepted the approved order and refused the wrong one.';
@@ -1737,7 +1750,8 @@ window.addEventListener('online', loadLegacyIfOpen);
     $('judgeCopyFallback').hidden = true;
     $('judgeDetail').hidden = true;
     $('judgeCopyStatus').textContent = '';
-    $('judgeScore').textContent = 'Running verification…';
+    $('judgeRun').hidden = false;
+    $('judgeScore').textContent = $('judgeLive').textContent = 'Running verification…';
     judgeStages.forEach(stage => {
       stage.removeAttribute('title');
       setStage(stage, 'ready', 'Ready');
@@ -1775,6 +1789,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       ].filter(Boolean).join(' ');
       $('judgeDetailText').textContent = details;
       $('judgeDetail').hidden = false;
+      $('judgeLive').textContent = $('judgeScore').textContent + '. ' + details;
       if (report) {
         judgeReport = report.markdown;
         $('copyJudgeReport').disabled = false;
@@ -1786,6 +1801,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       }
     } catch (error) {
       $('judgeScore').textContent = 'Verification interrupted · ' + (error.message || String(error));
+      $('judgeLive').textContent = $('judgeScore').textContent;
     } finally {
       button.disabled = false;
     }
@@ -1902,6 +1918,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   };
   const scrollBehavior = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth';
   $('jumpTamperBtn').onclick = () => {
+    $('devTools').open = true;
     $('tabCompare').click();
     const presetBtn = document.querySelector('[data-preset="prompt-injected-query"]');
     if (presetBtn) presetBtn.click();
@@ -1947,6 +1964,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   $('copyCustomXdr').onclick = () => copyWithFallback(unsignedXdr, 'xdrCopyFallback', 'customXdrText', $('customCopyStatus'));
   $('copyProblemJson').onclick = () => copyWithFallback(problemDetailsJson, 'problemCopyFallback', 'problemJsonText', $('customCopyStatus'));
   $('jumpPilotBtn').onclick = () => {
+    $('devTools').open = true;
     $('tabCompare').click();
     $('pilotTrialCard').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     $('pilotTrialTitle').focus({ preventScroll: true });
@@ -2059,7 +2077,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   $('orderFixSwitch').onclick = () => {
     orderFixMode = 'switch-item';
     updateOrderFix();
-    $('orderFixTitle').focus({ preventScroll: true });
+    $('orderFixTitle').focus();
   };
   $('runOrderFix').onclick = async () => {
     const revision = ++orderFixRevision;
