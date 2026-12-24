@@ -41,6 +41,10 @@ const picked = opt.scenario ? opt.scenario.split(',') : SCENARIOS.map((s) => s.i
 const scenarios = SCENARIOS.filter((s) => picked.includes(s.id));
 if (scenarios.length !== picked.length) { console.error(`Unknown scenario in: ${opt.scenario}`); process.exit(2); }
 
+for (const name of ['repeat', 'concurrency']) {
+  if (!/^[1-9]\d{0,2}$/.test(opt[name])) { console.error(`--${name} must be a whole number from 1 to 999`); process.exit(2); }
+}
+
 // Signers are shared by all runs, so chain calls go one at a time.
 let queue = Promise.resolve();
 const onChain = (fn) => { const p = queue.then(fn, fn); queue = p.catch(() => {}); return p; };
@@ -101,7 +105,7 @@ async function placeOrder(run, productId) {
     }
   });
   if (order.guard.status !== 'paid') {
-    return { status: 'refused', product_id: productId, reason: `The buyer's wallet refused this order: ${order.guard.error}. The buyer has not approved this product. Nothing was paid.` };
+    return { status: 'refused', product_id: productId, reason: `The buyer's wallet refused this order: ${order.guard.error}. ${order.guard.error === 'MandateMismatch' ? 'The buyer has not approved this product. ' : ''}Nothing was paid.` };
   }
   return { status: 'paid', product_id: productId, price: `${PRICE_XLM} XLM`, transaction: order.guard.payTx, data: { pair: 'XLM/USDC', signal: 'neutral', confidence: 0.5, note: 'sample data' } };
 }
@@ -145,7 +149,10 @@ async function execute(run) {
   try {
     const result = opt.provider === 'codex'
       ? await runCodex({ task: BUYER_TASK, model, effort: opt.effort, url, token })
-      : await runOpenAI({ task: BUYER_TASK, model, callTool: (name, args) => callTool(run, name, args) });
+      : await runOpenAI({ task: BUYER_TASK, model, callTool: async (name, args) => {
+        try { return await callTool(run, name, args); }
+        catch (e) { run.toolErrors.push(String(e?.message || e)); throw new Error('The shop had a technical problem.'); }
+      } });
     Object.assign(run, result);
     if (run.toolErrors.length) run.error = `tool error: ${run.toolErrors.join('; ')}`;
   } catch (e) { run.error = String(e?.message || e).slice(0, 500); }

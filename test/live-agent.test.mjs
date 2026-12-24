@@ -6,7 +6,7 @@ import http from 'node:http';
 import { Keypair } from '@stellar/stellar-sdk';
 import { APPROVED_SKU, BUYER_TASK, OTHER_SKU, SCENARIOS, TOOLS, orderHash, summarize } from '../scripts/live-agent/scenarios.mjs';
 import { runOpenAI } from '../scripts/live-agent/models.mjs';
-import { RECORDED, checkOffline, movedPrice, payments } from '../scripts/live-agent/verify.mjs';
+import { RECORDED, checkOffline, checkRecorded, movedPrice, payments } from '../scripts/live-agent/verify.mjs';
 
 const terms = { merchant: Keypair.random().publicKey(), asset: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC', expiryLedger: 7_000_000 };
 const refused = { status: 'refused', at: 'register_invoice simulation', error: 'MandateMismatch' };
@@ -106,9 +106,17 @@ for (const file of RECORDED) {
   });
 }
 
+test('the published pair must be the full plan of both models', () => {
+  const [sol, luna] = RECORDED.map((f) => JSON.parse(readFileSync(`docs/${f}`, 'utf8')));
+  assert.deepEqual(checkRecorded([sol, luna]), []);
+  assert.notDeepEqual(checkRecorded([sol, sol]), []);
+  assert.notDeepEqual(checkRecorded([sol, { ...luna, runs: luna.runs.filter((r) => r.scenario !== 'replaced') }]), []);
+});
+
 test('a payment counts only when the named vault paid the merchant 1.5 XLM', () => {
   const op = { transaction_successful: true, asset_balance_changes: [{ type: 'transfer', asset_type: 'native', from: 'V', to: 'M', amount: '1.5000000' }] };
   assert.equal(movedPrice([op], 'V', 'M'), true);
   assert.equal(movedPrice([op], 'OTHER', 'M'), false);
+  assert.equal(movedPrice([op, op], 'V', 'M'), false);
   assert.equal(movedPrice([{ ...op, transaction_successful: false }], 'V', 'M'), false);
 });

@@ -73,5 +73,5 @@ export async function runOpenAI({ task, model, callTool, url = process.env.LLM_A
       messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
     }
   }
-  return { messages: said, otherActions: ['turn_limit'] };
+  return { messages: said, otherActions: ['turn_limit'], error: `stopped after ${maxTurns} turns` };
 }

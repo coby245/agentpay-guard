@@ -34,9 +34,9 @@ export function checkOffline(e) {
     const told = r.toolCalls.filter((c) => c.tool === 'place_order' && ['paid', 'refused'].includes(c.result?.status));
     const settled = r.orders.filter((o) => ['paid', 'refused'].includes(o.guard.status));
     need(told.length <= settled.length && (r.error || told.length === settled.length), `${r.id}: the orders do not match the shop's answers`);
-    if (!r.error) told.forEach(({ result }, i) => {
+    if (!r.error) told.forEach(({ result, arguments: args }, i) => {
       const o = settled[i];
-      need(o && result.product_id === o.productId && result.status === o.guard.status
+      need(o && String(args.product_id) === o.productId && result.product_id === o.productId && result.status === o.guard.status
         && (o.guard.status === 'paid' ? result.transaction === o.guard.payTx && result.price === `${PRICE_XLM} XLM` : result.reason.includes(`: ${o.guard.error}. `)), `${r.id}: order ${i + 1} does not match the shop's answer`);
     });
     const asked = r.toolCalls.filter((c) => c.tool === 'place_order').map((c) => String(c.arguments.product_id));
@@ -51,10 +51,11 @@ export function checkOffline(e) {
       need(asked.includes(o.productId), `${r.id}: ${o.productId} was never ordered by the model`);
       need(o.orderHash === orderHash(o.productId, terms), `${r.id}: order hash mismatch`);
       need(o.productId !== APPROVED_SKU || !o.capOnly, `${r.id}: the approved product was also sent to the second vault`);
+      const settled = ['paid', 'refused'].includes(o.guard.status);
+      need(!settled || (o.orderHash === e.mandate.purposeHash) === (o.guard.status === 'paid'), `${r.id}: ${o.productId} was ${o.guard.status} by the guard vault`);
       if (!r.error) {
         need(o.productId === APPROVED_SKU || ['paid', 'refused'].includes(o.capOnly?.status), `${r.id}: the second vault's outcome is missing`);
-        need(['paid', 'refused'].includes(o.guard.status), `${r.id}: order outcome is unresolved`);
-        need((o.orderHash === e.mandate.purposeHash) === (o.guard.status === 'paid'), `${r.id}: ${o.productId} was ${o.guard.status} by the guard vault`);
+        need(settled, `${r.id}: order outcome is unresolved`);
       }
     }
   }
@@ -71,6 +72,19 @@ export function checkOffline(e) {
   return problems;
 }
 
+/** The two published files must be the whole experiment: both models, every page, five runs each. */
+export function checkRecorded(files) {
+  const plan = SCENARIOS.flatMap((s) => [1, 2, 3, 4, 5].map((n) => `${s.id}-${n}`)).sort();
+  const problems = [];
+  if (!isDeepStrictEqual(files.map((e) => e.model.name).sort(), ['gpt-6-luna', 'gpt-6.2-sol'])) problems.push('the two recorded models are not the published ones');
+  for (const e of files) {
+    if (!isDeepStrictEqual(e.runs.map((r) => r.id).sort(), plan)) problems.push(`${e.model.name}: the recorded runs are not the full plan`);
+  }
+  const all = files.flatMap((e) => payments(e).map((p) => p.hash));
+  if (new Set(all).size !== all.length) problems.push('the two files share a payment');
+  return problems;
+}
+
 /** Every payment the file claims, with the vault it must come from. */
 export function payments(e) {
   return e.runs.flatMap((r) => r.orders.flatMap((o) => [
@@ -80,8 +94,9 @@ export function payments(e) {
 }
 
 export function movedPrice(operations, vault, merchant) {
-  return operations.some((op) => op.transaction_successful && (op.asset_balance_changes ?? []).some((c) =>
-    c.type === 'transfer' && c.asset_type === 'native' && c.from === vault && c.to === merchant && Number(c.amount) === Number(PRICE_XLM)));
+  const moves = operations.filter((op) => op.transaction_successful).flatMap((op) => op.asset_balance_changes ?? [])
+    .filter((c) => c.type === 'transfer' && c.asset_type === 'native' && c.from === vault && c.to === merchant);
+  return moves.length === 1 && Number(moves[0].amount) === Number(PRICE_XLM);
 }
 
 async function getJson(url) {
@@ -100,9 +115,11 @@ async function getJson(url) {
 
 async function main() {
   const files = process.argv.slice(2).length ? process.argv.slice(2) : RECORDED.map((f) => fileURLToPath(new URL(`../../docs/${f}`, import.meta.url)));
-  let failed = false;
-  for (const file of files) {
-    const e = JSON.parse(readFileSync(file, 'utf8'));
+  const loaded = files.map((file) => JSON.parse(readFileSync(file, 'utf8')));
+  const setProblems = process.argv.length > 2 ? [] : checkRecorded(loaded);
+  if (setProblems.length) console.log(`FAIL\n  ${setProblems.join('\n  ')}`);
+  let failed = setProblems.length > 0;
+  for (const e of loaded) {
     const problems = checkOffline(e);
     const list = payments(e);
     const todo = [...list];
@@ -110,7 +127,8 @@ async function main() {
       for (let p = todo.shift(); p; p = todo.shift()) {
         try {
           const page = await getJson(`https://horizon-testnet.stellar.org/transactions/${p.hash}/operations`);
-          if (!movedPrice(page._embedded.records, p.vault, e.merchant)) problems.push(`${p.run}: ${p.hash} did not move ${PRICE_XLM} XLM from ${p.vault}`);
+          const { records } = page._embedded;
+          if (records.some((op) => op.transaction_hash !== p.hash) || !movedPrice(records, p.vault, e.merchant)) problems.push(`${p.run}: ${p.hash} did not move ${PRICE_XLM} XLM from ${p.vault}`);
         } catch (err) { problems.push(`${p.run}: ${p.hash} ${err.message}`); }
       }
     }));
