@@ -204,3 +204,13 @@ test('approve refuses a quote or a vault that could not enforce the order', asyn
   await assert.rejects(approve(open.approveArgs), { exitCode: 3, message: /without an invoice/ });
   for (const { calls } of [unsponsored, open]) assert.ok(calls.every(call => call.readOnly));
 });
+
+test('approve finds an unusable file name or lifetime before it touches the vault', async t => {
+  const { approveArgs, calls, out } = fixture(t);
+  const bad = [[{ out: join(out, '..', 'missing', 'o.json') }, 1], [{ out: join(out, '..', 'x'.repeat(300)) }, 1],
+    [{ out: out + '\u200e' }, 2], [{ 'expires-in': '3' }, 2]];
+  for (const [change, exitCode] of bad) {
+    await assert.rejects(approve({ ...approveArgs, values: { ...approveArgs.values, ...change } }), { exitCode });
+  }
+  assert.deepEqual(calls, []);
+});

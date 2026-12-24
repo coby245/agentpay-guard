@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import * as sdk from '../x402/node_modules/@stellar/stellar-sdk/lib/esm/index.js';
+import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import { payOnceFromVault } from '../x402/agent.mjs';
 import { runVaultDemo } from '../x402/demo.mjs';
 import { computeX402SigningDigest, decodeX402AuthProofScVal } from '../x402/vault-signer.mjs';
@@ -272,4 +273,26 @@ test('truncated paid response body preserves decoded PAYMENT-RESPONSE receipt on
   assert.deepEqual(err.receipt, settle);
   assert.equal(err.status, 200);
   assert.equal(err.payer, proof.contractId);
+});
+
+test('an approved order can use its own token and price, beyond the x402 client default of USDC up to $1', async (t) => {
+  const reached = new Error('signing reached');
+  for (const method of ['getLatestLedger', 'getAccount', 'simulateTransaction']) {
+    t.mock.method(sdk.rpc.Server.prototype, method, async () => { throw reached; });
+  }
+  const xlm = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+  for (const [asset, amount] of [[xlm, '15000000'], [proof.tokenSac, '50000000']]) {
+    const commitment = {
+      version: 2, merchant: requirement.payTo, network: requirement.network, asset, method: 'GET',
+      origin: 'http://merchant.invalid', path: '/premium', query: '', sku: 'signal', bodyHash: '',
+      amountBoundStroops: amount, expiryLedger: '7000000',
+    };
+    const pay = (extra, price = amount) => payHttp402FromVault({
+      ...options, fetchImpl: async () => quoted([{ ...requirement, asset, amount: price }]), ...extra,
+    });
+    const approved = { allowUnapprovedOrder: false, commitment, approvedCommitmentHash: computePurchaseCommitment(commitment) };
+    await assert.rejects(pay(approved), (error) => !/spendControls|Quote/.test(error.message) && /signing reached/.test(error.stack + error.cause?.message));
+    await assert.rejects(pay(approved, String(BigInt(amount) + 1n)), /spendControls|exceeds/);
+    await assert.rejects(pay({}), /spendControls/); // Without an approved order the client default still applies.
+  }
 });

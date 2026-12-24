@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { setTimeout } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { SOROBAN_NAME_BY_CODE } from '../../sdk/problem-details.mjs';
 import { CliError, refused, uncertain, usage } from './errors.mjs';
@@ -40,6 +41,8 @@ function secretError() {
   });
 }
 
+const unconfirmed = (message) => uncertain(message, { hint: 'Check the transaction on Testnet before trying again.' });
+
 function failure(action, diagnostic, readOnly) {
   if (action === 'secret') return secretError();
   if (action === 'public-key') return new CliError('Stellar CLI could not find the public key. Check the identity and config directory.');
@@ -49,9 +52,7 @@ function failure(action, diagnostic, readOnly) {
   if (code) return refused(`Contract rejected the request (${code}).`, { code });
   if (!readOnly && /sending transaction|transaction (?:sent|submitted)|waiting for transaction/i.test(text)
       && !/transaction (?:failed|rejected)|tx_failed/i.test(text)) {
-    return uncertain('Stellar CLI did not confirm the transaction.', {
-      hint: 'Check the transaction on Testnet before trying again.',
-    });
+    return unconfirmed('Stellar CLI did not confirm the transaction.');
   }
   return new CliError(`Stellar CLI could not ${action} the contract on Testnet.`, {
     hint: 'Check the source identity, contract settings and Testnet connection.',
@@ -87,6 +88,7 @@ export function createStellar({ bin = process.env.STELLAR_CLI || 'stellar', conf
       });
     } catch {
       throw new CliError('Could not run Stellar CLI.', {
+        code: 'StellarCliUnavailable',
         hint: 'Install Stellar CLI or set STELLAR_CLI to its executable path.',
       });
     }
@@ -119,15 +121,22 @@ export function createStellar({ bin = process.env.STELLAR_CLI || 'stellar', conf
       const StrKey = await loadStrKey();
       if (!StrKey.isValidContract(contractId)) throw usage('Expected a Stellar contract ID (C...).');
       if (typeof fn !== 'string' || !/^[a-zA-Z_]\w*$/.test(fn)) throw usage('Invalid contract function name.');
-      const output = await run('contract', 'invoke', [
+      const call = () => run('contract', 'invoke', [
         '--id', contractId, ...contractArgs(source, readOnly), fn, ...flags(args),
       ], readOnly);
+      const output = await call().catch(async (error) => {
+        // Testnet RPC drops requests now and then. A read is safe to repeat once.
+        if (!readOnly || error.exitCode !== 1 || error.code) throw error;
+        await setTimeout(1_000);
+        return call();
+      });
       if (!output && !readOnly) return null;
       try {
         const value = JSON.parse(output, (_, v, context) =>
           typeof v === 'number' && Number.isInteger(v) && !Number.isSafeInteger(v) ? context.source : v);
         if (!seed.test(JSON.stringify(value))) return value;
       } catch { /* Never include untrusted CLI output in an error. */ }
+      if (!readOnly) throw unconfirmed('Stellar CLI returned an unreadable result for the transaction.');
       throw new CliError('Stellar CLI returned an invalid contract result.');
     },
 
@@ -137,7 +146,9 @@ export function createStellar({ bin = process.env.STELLAR_CLI || 'stellar', conf
       const output = await run('contract', 'deploy', [
         '--wasm-hash', wasmHash, ...contractArgs(source, false), ...flags(args),
       ]);
-      if (!StrKey.isValidContract(output)) throw new CliError('Stellar CLI returned an invalid deployed contract ID.');
+      if (!StrKey.isValidContract(output)) {
+        throw unconfirmed('Stellar CLI did not return the ID of the deployed contract.');
+      }
       return output;
     },
   };

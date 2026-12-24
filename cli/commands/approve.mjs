@@ -1,13 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { accessSync, constants, lstatSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { closeSync, lstatSync, openSync, unlinkSync } from 'node:fs';
 import { StrKey } from '@stellar/stellar-sdk';
 import { computePurchaseCommitment } from '../../sdk/purchase-commitment.mjs';
 import { parseExactStroops } from '../../src/contract.mjs';
 import { CliError, refused, uncertain, usage as usageError } from '../lib/errors.mjs';
 import { currentLedger } from '../lib/ledger.mjs';
 import {
-  buildDescriptor, hasSeed, NETWORK, requestParts, SCHEMA, selectOffer, validStroops, writeOrder,
+  buildDescriptor, hasSeed, hiddenText, NETWORK, requestParts, SCHEMA, selectOffer, validStroops, writeOrder,
 } from '../lib/order.mjs';
 import { formatUnits, readQuote } from '../lib/quote.mjs';
 
@@ -37,8 +36,11 @@ function checkDestination(file, force) {
   let stat;
   try {
     stat = lstatSync(file, { throwIfNoEntry: false });
-    accessSync(dirname(file), constants.W_OK);
-  } catch { throw new CliError('Check the output directory and write permissions for --out.'); }
+    if (!stat) { // Find a bad name or folder now, before the approval goes on chain.
+      closeSync(openSync(file, 'wx'));
+      unlinkSync(file);
+    }
+  } catch { throw new CliError('Cannot create the file for --out. Check its name, folder and write permissions.'); }
   if (stat && !stat.isFile()) throw new CliError('Use a regular file for --out.');
   if (stat && !force) throw new CliError('Order file already exists. Choose another file or use --force.');
 }
@@ -46,14 +48,14 @@ function checkDestination(file, force) {
 export async function run({ values, positionals, io }) {
   const { vault, source, sku, out = 'order.json', force, 'dry-run': dryRun = false } = values;
   if (positionals.length !== 1 || !StrKey.isValidContract(vault) || !source?.trim() || !sku?.trim() ||
-      !out.trim() || [source, sku, out].some(hasSeed)) {
+      !out.trim() || hiddenText(out) || [source, sku, out].some(hasSeed)) {
     throw usageError('Provide one URL, --vault <C...>, --source <owner> and --sku <item>.');
   }
   const [url] = positionals;
   requestParts(url);
   const ledgers = values['expires-in'] ?? '17280';
-  if (!/^[1-9]\d{0,9}$/.test(ledgers) || Number(ledgers) >= 0xffff_ffff) {
-    throw usageError('--expires-in needs a positive number of ledgers.');
+  if (!/^[1-9]\d{0,9}$/.test(ledgers) || Number(ledgers) < 12 || Number(ledgers) >= 0xffff_ffff) {
+    throw usageError('--expires-in needs a number of ledgers. 12 ledgers last about a minute.');
   }
   const price = limit(values, 'max-price');
   const total = limit(values, 'max-total');

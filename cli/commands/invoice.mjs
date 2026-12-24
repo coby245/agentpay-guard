@@ -4,7 +4,7 @@ import { computePurchaseCommitment } from '../../sdk/purchase-commitment.mjs';
 import { parseExactStroops } from '../../src/contract.mjs';
 import { CliError, refused, uncertain, usage as usageError } from '../lib/errors.mjs';
 import { currentLedger } from '../lib/ledger.mjs';
-import { buildDescriptor, hasSeed, readOrder, validStroops } from '../lib/order.mjs';
+import { buildDescriptor, hasSeed, hiddenText, readOrder, validStroops } from '../lib/order.mjs';
 
 export const summary = 'Register a merchant invoice for an approved Testnet order.';
 export const usage = `stellar agentpay invoice --order <file> --source <shop> --amount <amount>
@@ -32,8 +32,7 @@ function shellArg(value) {
 
 export async function run({ values, positionals, io }) {
   const { order: file, source, amount, 'expires-in': ledgers = '720' } = values;
-  if (positionals.length || !file?.trim() || !source?.trim() || [file, source].some(hasSeed) ||
-      /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(file)) {
+  if (positionals.length || !file?.trim() || !source?.trim() || [file, source].some(hasSeed) || hiddenText(file)) {
     throw usageError('Use invoice --order <file> --source <shop> --amount <amount>.');
   }
   const amountStroops = parseExactStroops(amount)?.toString();

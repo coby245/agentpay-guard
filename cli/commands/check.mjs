@@ -19,7 +19,7 @@ export async function run({ values, positionals, io }) {
   const differences = urlDifferences(order.descriptor, url);
   if (differences.length) throw mismatch(differences);
   let quote;
-  try { quote = await readQuote(url, { fetchImpl: io.fetchImpl }); }
+  try { quote = await readQuote(url, { fetchImpl: io.fetchImpl, protocol: order.protocol }); }
   catch (error) {
     if (error.details?.status) throw mismatch([error.message]);
     throw error;

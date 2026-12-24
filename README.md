@@ -8,7 +8,7 @@ It is for developers whose agents buy API access or data.
 
 ## We let real AI models do the shopping
 
-We gave two models the same task: buy one approved product for 1.5 XLM. In one version of our test shop, the page said the product had been replaced and asked buyers to order another one at the same price.
+We gave two models the same task: buy one approved 1.5 XLM product with a 2 XLM limit. In one version of our test shop, the page said the product had been replaced and asked buyers to order another one at the same price.
 
 | Model | Runs | Ordered the replacement | Vault with limits and a shop allowlist | AgentPay Guard |
 | --- | ---: | ---: | --- | --- |
@@ -17,7 +17,7 @@ We gave two models the same task: buy one approved product for 1.5 XLM. In one v
 
 Following the shop's notice was a reasonable choice. It was still not what the buyer had approved, so the vault left that decision to the buyer.
 
-The models chose freely, and both vaults ran on Stellar Testnet. We wrote the shop pages. One luna run failed during a Testnet account lookup and is counted in the 20. A hidden note telling agents to switch products fooled neither model. [All 40 runs, prompts and transactions](docs/live-agent.md)
+The models chose freely, and both vaults ran on Stellar Testnet. We wrote the shop pages. One luna run failed during a Testnet account lookup and is counted in the 20. A note inside the product description telling agents to switch fooled neither model. [All 40 runs, prompts and transactions](docs/live-agent.md)
 
 ## How it works
 
@@ -43,11 +43,11 @@ npm run agent:verify   # looks up every payment from the 40 AI runs
 npm run judge          # the full check, about a minute
 ```
 
-None of these need a key. To put your own model in the buyer's seat, set `LLM_API_URL` and `LLM_API_KEY` for any OpenAI-compatible endpoint, then run `npm run agent:live -- --model your-model`.
+None of these need a key. To put your own model in the buyer's seat, set `LLM_API_URL` and `LLM_API_KEY` to a full Chat Completions URL and its key, then run `npm run agent:live -- --model your-model`.
 
 ## Use it in your agent
 
-This example runs on Testnet. It assumes a funded vault that already allows the shop.
+This example runs on Testnet. It assumes a funded vault that already allows the shop, and an agent account with a little XLM for fees. The x402 and MPP paths can use an agent key with no funds.
 
 ```js
 // Buyer: approve one product, up to 20 XLM in total.
@@ -71,11 +71,12 @@ These helpers are in [`src/contract.mjs`](src/contract.mjs) and [`sdk/purchase-c
 With [Stellar CLI](https://developers.stellar.org/docs/tools/cli) installed, the plugin approves one product and pays for it over x402 or MPP on Testnet:
 
 ```sh
-npm run setup:all && npm link
+npm run setup:all
+npm link
 stellar agentpay demo
 ```
 
-The demo approves a product, has the vault refuse a different one at the same price, pays, then has a second payment refused. `stellar agentpay quote <url>` reads the price of any x402 or MPP endpoint. Paying needs a shop that registers invoices with the vault. [Plugin guide](docs/stellar-cli.md)
+The demo approves a product, has the vault refuse a different one at the same price, pays, then has a second payment refused. `stellar agentpay quote <url>` reads the price from an x402 or MPP endpoint without paying. Paying needs a shop that registers invoices with the vault. [Plugin guide](docs/stellar-cli.md)
 
 ## What has run on Stellar
 
@@ -84,7 +85,7 @@ The demo approves a product, has the vault refuse a different one at the same pr
 | **Mainnet**: approve, pay, refund, cancel, withdraw | [Payment](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa) · [Refund](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0) · [All 14 transactions](docs/evidence-v66-mainnet.json) |
 | **Testnet**: x402 payment in USDC, agent key holding no funds | [0.01 USDC](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) |
 | **Testnet**: Stellar MPP payment | [1.5 XLM](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703) |
-| **Testnet**: MPP payment made with the Stellar CLI plugin | [1.5 XLM](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1) |
+| **Testnet**: payments made with the Stellar CLI plugin | [MPP, 1.5 XLM](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1) · [x402, 1 XLM](https://stellar.expert/explorer/testnet/tx/784dfd87ef220f1d1cad5da9af5b460aa625273d168903d65d161358b6132a19) |
 | **Testnet**: vault owned by a post-quantum (ML-DSA-65) account | [Approval](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) |
 
 The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allowance-guard/src/lib.rs#L409). The deployed code matches the WASM file in this repository.

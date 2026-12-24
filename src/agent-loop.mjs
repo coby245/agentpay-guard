@@ -125,10 +125,12 @@ export async function parseTaskSmart(text, { fetchImpl = globalThis.fetch, env =
     const llmBudget = Number.isFinite(Number(parsed.budgetXLM)) && Number(parsed.budgetXLM) > 0
       ? Number(parsed.budgetXLM)
       : null;
-    const budgets = [llmBudget, rule.budgetXLM].filter((b) => b !== null);
+    // With no budget found in the user's own words, a model may only lower the approval threshold, never raise it.
+    const ceiling = rule.budgetXLM ?? HUMAN_APPROVAL_THRESHOLD_XLM;
+    const budget = llmBudget !== null && llmBudget <= ceiling ? llmBudget : rule.budgetXLM;
     return {
       goal: typeof parsed.goal === 'string' && parsed.goal.trim() ? parsed.goal.trim() : rule.goal,
-      budgetXLM: budgets.length ? Math.min(...budgets) : null,
+      budgetXLM: budget,
       resource: ['price', 'signal', 'data'].includes(parsed.resource) ? parsed.resource : rule.resource,
       language: parsed.language === 'vi' || parsed.language === 'en' ? parsed.language : rule.language,
     };

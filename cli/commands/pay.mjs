@@ -1,5 +1,4 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { deserializeMppChallenge, serializeMppChallenge } from '../../sdk/mpp-wire.mjs';
 import { classifySorobanContractError } from '../../sdk/problem-details.mjs';
 import { CliError, redactSecrets, refused, uncertain, usage as usageError } from '../lib/errors.mjs';
 import { currentLedger } from '../lib/ledger.mjs';
@@ -20,57 +19,25 @@ const hex32 = value => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value
 const explorer = hash => 'https://stellar.expert/explorer/testnet/tx/' + hash;
 const mismatch = reasons => refused(reasons.join(' '), { code: 'MandateMismatch', details: { reasons } });
 
-// Both vault clients expect the original HTTP challenge in a header.
-function challengeHeaders(quote, offer, headers, body) {
-  if (quote.protocol === 'mpp') {
-    const header = body ? serializeMppChallenge(body) : headers.get('www-authenticate');
-    const challenge = deserializeMppChallenge(header, { preferredMethod: 'stellar', preferredIntent: 'charge' });
-    if (challenge.request.methodDetails?.feePayer !== true) {
-      throw refused('The vault needs a merchant-sponsored MPP charge.');
-    }
-    return { 'WWW-Authenticate': header };
-  }
-  const encoded = headers.get('payment-required') ?? headers.get('x-payment-required');
-  const doc = encoded ? JSON.parse(Buffer.from(encoded, 'base64').toString()) : body;
-  const selected = doc.accepts?.[quote.offers.indexOf(offer)];
-  if (doc.x402Version !== 2 || typeof selected?.amount !== 'string') {
-    throw refused('The vault needs an x402 v2 offer with an integer string amount.');
-  }
-  const payload = JSON.stringify({ ...doc, accepts: [selected] });
-  return { 'PAYMENT-REQUIRED': Buffer.from(payload).toString('base64') };
-}
-
 async function checkedQuote(order, url, io) {
   const reasons = urlDifferences(order.descriptor, url);
   if (reasons.length) throw mismatch(reasons);
-  let headers, copy;
   try {
-    const quote = await readQuote(url, {
-      fetchImpl: async (target, init) => {
-        const response = await io.fetchImpl(target, init);
-        headers = response.headers;
-        if (response.status === 402 && !headers.has('payment-required') && !headers.has('x-payment-required')
-            && !/\bPayment\s/i.test(headers.get('www-authenticate'))) copy = response.clone();
-        return response;
-      },
-    });
+    const quote = await readQuote(url, { fetchImpl: io.fetchImpl, protocol: order.protocol });
     const match = checkOrder(order, { url, quote, now: io.now });
     if (!match.ok) throw mismatch(match.reasons);
-    const challenge = challengeHeaders(quote, match.offer, headers, await copy?.json());
-    return { url: quote.url, challenge, offer: match.offer, quote };
+    return quote;
   } catch (error) {
     if (error.details?.status) throw mismatch([error.message]);
-    if (error instanceof CliError) throw error;
-    throw refused('The merchant did not provide a usable payment challenge.');
-  } finally {
-    if (copy && !copy.bodyUsed) void copy.body?.cancel().catch(() => {});
+    throw error;
   }
 }
 
-async function checkInvoice({ stellar, fetchImpl }, agent, order, invoiceId, offer) {
+async function checkInvoice({ stellar, fetchImpl }, agent, order, invoiceId) {
   const agentKey = await stellar.publicKey(agent);
   // A public account can simulate these views even when the agent has no XLM.
-  const source = offer.payTo.startsWith('G') ? offer.payTo : agentKey;
+  const { merchant } = order.descriptor;
+  const source = merchant.startsWith('G') ? merchant : agentKey;
   const view = (fn, args) => stellar.invoke({ contractId: order.vault, source, fn, args, readOnly: true });
   const [signer, invoice, ledger] = await Promise.all([
     view('get_agent_signer', {}), view('get_invoice', { invoice_id: invoiceId }), currentLedger(fetchImpl),
@@ -86,31 +53,35 @@ async function checkInvoice({ stellar, fetchImpl }, agent, order, invoiceId, off
   if (invoice.mandate_id !== order.mandateId || invoice.purpose_hash !== order.purposeHash) {
     throw mismatch(['The invoice does not match the approved mandate and purchase.']);
   }
-  if (invoice.merchant !== offer.payTo || String(invoice.amount) !== offer.amount) {
-    throw refused('The invoice merchant or amount differs from the quote.', { code: 'InvoiceMismatch' });
+  if (invoice.merchant !== merchant) {
+    throw refused('The invoice merchant differs from the order.', { code: 'InvoiceMismatch' });
   }
+  return String(invoice.amount);
 }
 
 function outcome(result, order, invoiceId) {
   const { status, receipt, settle = receipt } = result;
   let body = result.body;
-  if (typeof body === 'string') {
+  if (order.protocol === 'x402' && typeof body === 'string') { // The MPP client has already parsed it.
     try { body = JSON.parse(body); } catch { /* Plain text. */ }
   }
+  const claim = order.protocol === 'mpp' ? body?.mppSettlement : null; // Our example shop repeats its settlement here.
   const receiptHash = order.protocol === 'mpp' ? receipt?.reference : settle?.transaction;
-  const txHash = [receiptHash, result.txHash, body?.txHash, body?.settledTxHash].find(hex32);
+  const txHash = [receiptHash, result.txHash, body?.txHash, body?.settledTxHash, claim?.txHash].find(hex32);
   const http = Number.isInteger(status) ? `HTTP ${status}` : 'no HTTP response';
   const reference = txHash ? ` Transaction ${txHash}.` : '';
   const hint = 'Check the Testnet ledger. Do not pay again.' + (txHash ? ' ' + explorer(txHash) : '');
   const details = { status, txHash };
   const confirmed = hex32(receiptHash) && (order.protocol === 'mpp'
     ? receipt.method === 'stellar' && receipt.status === 'success' && receiptHash === result.txHash
-    : settle.success === true && (settle.network == null || settle.network === NETWORK)
+      && (claim?.txHash ?? receiptHash) === receiptHash && (claim?.payerVault ?? order.vault) === order.vault
+    : settle.success === true && settle.network === NETWORK
       && (settle.payer == null || settle.payer === order.vault));
   const message = status === 402 ? 'The merchant still requires payment (HTTP 402)' : `Received ${http}`;
   const pending = result.paymentUncertain === true || body?.paymentUncertain === true;
   if (!pending && order.protocol === 'x402' && settle?.success === false) {
-    throw new CliError(`${message} after signing. The merchant reported a failed payment.${reference}`, {
+    // The shop still holds a signed payment, so its word alone does not settle the question.
+    throw uncertain(`${message} after signing. The merchant reported a failed payment.${reference}`, {
       code: 'PaymentRejected', hint, details,
     });
   }
@@ -148,21 +119,27 @@ export async function run({ values, positionals, io }) {
   }
   const invoiceId = invoice.toLowerCase();
   const order = readOrder(file);
-  const { url, offer, challenge, quote } = await checkedQuote(order, positionals[0], io);
-  await checkInvoice(io, source, order, invoiceId, offer);
+  const quote = await checkedQuote(order, positionals[0], io);
+  const { url } = quote;
+  const amount = await checkInvoice(io, source, order, invoiceId);
+  // The shop may offer several prices. Pay the one on the invoice, if it is still valid.
+  const invoicedOffer = () => {
+    const { ok, offer, reasons } = checkOrder(order, { url, quote, amount, now: io.now });
+    if (ok) return offer;
+    if (quote.offers.some(o => o.amount === amount)) throw mismatch(reasons);
+    throw refused('The invoice amount differs from the quote.', { code: 'InvoiceMismatch' });
+  };
+  const offer = invoicedOffer();
   const pay = order.protocol === 'mpp'
     ? (await import('../../x402/vault-mpp.mjs')).payMppFromVault
     : (await import('../../x402/vault-x402.mjs')).payHttp402FromVault;
-  if (offer.expires != null) {
-    const fresh = checkOrder(order, { url, quote: { ...quote, offers: [offer] }, now: io.now });
-    if (!fresh.ok) throw mismatch(fresh.reasons);
-  }
   let agentSecret;
   try { agentSecret = await io.stellar.secret(source); }
   catch (error) {
     if (error instanceof CliError) throw error;
     throw new CliError('Could not read the agent key from Stellar CLI.');
   }
+  invoicedOffer(); // Reading the key can take a while.
   let sent = false;
   let result, responseStatus;
   try {
@@ -172,7 +149,7 @@ export async function run({ values, positionals, io }) {
       maxAmountAtomic: offer.amount, expectedPayTo: offer.payTo, expectedAsset: offer.asset, expectedNetwork: NETWORK,
       fetchImpl: async (target, init) => {
         // Reuse the checked challenge, then send the signed request once.
-        if (!init.headers) return new Response(null, { status: 402, headers: challenge });
+        if (!init.headers) return new Response(null, { status: 402, headers: offer.headers });
         if (sent || target !== url) throw new Error('Unexpected payment request.');
         sent = true;
         const response = await io.fetchImpl(target, { ...init, redirect: 'manual', signal: AbortSignal.timeout(60_000) });

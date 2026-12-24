@@ -265,9 +265,15 @@ export async function payHttp402FromVault({
   });
   const bounds = [cap, normalizedCommitment ? BigInt(normalizedCommitment.amountBoundStroops) : null].filter((v) => v !== null);
   const supported = filteredAccepts.filter((offer) => offer?.scheme === 'exact');
+  const maxAtomic = bounds.length ? bounds.reduce((a, b) => (a < b ? a : b)) : null;
+  if (normalizedCommitment) {
+    // The x402 client allows only USDC up to $1 by default. The approved order names the token and the ceiling.
+    client.setSpendControls({ allowedAssets: [{
+      network: chosenNetwork, asset: normalizedCommitment.asset, maxAmountPerPayment: String(maxAtomic),
+    }] });
+  }
   const requirement = client.selectPaymentRequirements(paymentRequired.x402Version, fittingOffers(supported.length ? supported : filteredAccepts, {
-    network: resolvedExpectedNetwork, payTo: resolvedExpectedPayTo, asset: resolvedExpectedAsset,
-    maxAtomic: bounds.length ? bounds.reduce((a, b) => (a < b ? a : b)) : null,
+    network: resolvedExpectedNetwork, payTo: resolvedExpectedPayTo, asset: resolvedExpectedAsset, maxAtomic,
   }));
   for (const [field, expected] of [
     ['network', resolvedExpectedNetwork], ['payTo', resolvedExpectedPayTo], ['asset', resolvedExpectedAsset],

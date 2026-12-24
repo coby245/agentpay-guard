@@ -11,6 +11,7 @@ import { CliError, refused, usage } from './errors.mjs';
 export const SCHEMA = 'agentpay-guard/order/1';
 export const NETWORK = 'stellar:testnet';
 export const hasSeed = (value) => /S[A-Z2-7]{55}/i.test(value);
+export const hiddenText = (value) => /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(value);
 export const validStroops = (value) => typeof value === 'string' && /^\d{1,39}$/.test(value)
   && BigInt(value) > 0n && BigInt(value) < 2n ** 127n;
 const hex32 = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -34,7 +35,7 @@ export function buildDescriptor({ url, offer, sku, amountBoundStroops, expiryLed
   if (offer?.network !== NETWORK || !StrKey.isValidContract(offer.asset) || !merchantAddress(offer.payTo)) {
     throw mismatch('Expected a Stellar Testnet offer with a token contract and a merchant address.');
   }
-  if (typeof sku !== 'string' || !sku.trim() || !sku.isWellFormed() || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(sku) || hasSeed(sku)) {
+  if (typeof sku !== 'string' || !sku.trim() || !sku.isWellFormed() || hiddenText(sku) || hasSeed(sku)) {
     throw usage('Enter a non-empty SKU without control characters or secret keys.');
   }
   if (!validStroops(String(amountBoundStroops)) ||
@@ -116,12 +117,12 @@ function expiryTime(value) {
   return Date.parse(value);
 }
 
-export function selectOffer(quote, { asset, merchant, amountBoundStroops, maxTotalStroops, now = Date.now }) {
+export function selectOffer(quote, { asset, merchant, amountBoundStroops, maxTotalStroops, amount = null, now = Date.now }) {
   if (!['x402', 'mpp'].includes(quote?.protocol) || !Array.isArray(quote.offers) ||
       (quote.status !== undefined && quote.status !== 402)) {
     return { offer: null, reasons: ['Expected an HTTP 402 x402 or MPP quote.'] };
   }
-  let closest;
+  let closest, distance;
   for (const offer of quote.offers) {
     const issues = [];
     if (offer?.network !== NETWORK) issues.push('The network must be stellar:testnet.');
@@ -134,6 +135,7 @@ export function selectOffer(quote, { asset, merchant, amountBoundStroops, maxTot
     if (offer?.vaultPayable === false) issues.push('A vault can only pay an x402 v2 or MPP offer whose shop sponsors the network fee.');
     if (!validStroops(offer?.amount)) issues.push('The quoted amount must be positive integer stroops.');
     else {
+      if (amount !== null && offer.amount !== amount) issues.push('The quoted amount differs from the invoice.');
       for (const [name, limit] of [['max-price', amountBoundStroops], ['max-total', maxTotalStroops]]) {
         if (limit && BigInt(offer.amount) > BigInt(limit)) {
           issues.push(`Price ${offer.amount} stroops exceeds --${name} (${limit} stroops).`);
@@ -142,12 +144,14 @@ export function selectOffer(quote, { asset, merchant, amountBoundStroops, maxTot
     }
     if (offer?.expires != null && !(expiryTime(offer.expires) > now())) issues.push('Quote expiry is invalid or has passed.');
     if (!issues.length) return { offer, reasons: [] };
-    if (!closest || issues.length < closest.length) closest = issues;
+    // An offer in the approved token explains the refusal better than one in another token.
+    const far = issues.length + (offer?.asset === asset ? 0 : 1);
+    if (!closest || far < distance) [closest, distance] = [issues, far];
   }
   return { offer: null, reasons: closest ?? ['The quote has no offers.'] };
 }
 
-export function checkOrder(order, { url, quote, now }) {
+export function checkOrder(order, { url, quote, amount, now }) {
   try { validateOrder(order); }
   catch (err) { return { ok: false, reasons: [err.message], offer: null }; }
   const d = order.descriptor;
@@ -156,7 +160,7 @@ export function checkOrder(order, { url, quote, now }) {
     for (const reason of urlDifferences(d, quote.url)) if (!reasons.includes(reason)) reasons.push(reason);
   }
   if (quote?.protocol !== order.protocol) reasons.push('Payment protocol differs from the order.');
-  const match = selectOffer(quote, { ...d, maxTotalStroops: order.maxTotalStroops, now });
+  const match = selectOffer(quote, { ...d, maxTotalStroops: order.maxTotalStroops, amount, now });
   reasons.push(...match.reasons);
   const ok = reasons.length === 0;
   return { ok, reasons, offer: ok ? match.offer : null };

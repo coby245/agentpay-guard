@@ -43,7 +43,7 @@ At ledger **6282076**, three unsigned `register_invoice` simulations held the ma
 | [Post-Quantum Cold Owner Governance (`CAP-0071-02` + `CAP-0087 ML-DSA-65`)](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) | [`PqOwnerAccount` `CCF3OY3B…CUNP`](https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP) (`16,842`-byte WASM `09e668ab…e0ac53`, `0 XLM` balance) governs unmodified [`AllowanceGuard` Vault `CDKVJTJ6…3XJF`](https://stellar.expert/explorer/testnet/contract/CDKVJTJ6CZ7MQ7J2K3MBV7BMHBM4H56KUJSCGD5MDVK7ATRLE33N3XJF) (`28,638`-byte WASM) using NIST FIPS 204 `ML-DSA-65` (`1,952`B pubkey, `3,309`B signature): verified bidirectional ownership & `invoice_only=true` at `bind_vault`, registered a v2 mandate, settled **1.50 XLM** over `MPP` via a `0 XLM` Ed25519 agent ([`tx dcca7c77…`](https://stellar.expert/explorer/testnet/tx/dcca7c77e04b543bad37d6170dcb04dcbb9940c17a043ed57d22a7cc50d65c89)), rotated the PQ key (`key_epoch: 0 → 1`, [`tx 773bd8a5…`](https://stellar.expert/explorer/testnet/tx/773bd8a565d98537e30276cebdd0115479c298c13c6e06d87f8212291d5d47a3)), blocked 5 live RPC Red-Team attacks (`#6 StaleKeyEpoch`, `CAP-0087` retired-key trap, `#8 WithdrawRecipientMismatch`, `#9` `invoice_only` downgrade, `#5` direct SAC transfer — `npm run verify:pq` reports how many recorded envelopes it re-simulated live), rotated/froze the compromised agent, and withdrew **1.00 XLM** (`18,521` stroops charged; simulation estimated a `23,790`-stroop minimum resource fee, [`tx 36568f7b…`](https://stellar.expert/explorer/testnet/tx/36568f7b41a7931927a4bde102f1732461e78c2852bf4cd54e3543d47d1f934e)) to the immutable cold treasury. [PQ Owner evidence](evidence-v66-pq.json) |
 | [**Stellar Public Mainnet Lifecycle (`Protocol 30`)**](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2) | Deployed unmodified `28,638`-byte WASM (`11843f09…712aba`, [`upload tx 9a957de5…`](https://stellar.expert/explorer/public/tx/9a957de5cc9165241e25956ad49d819f67c6c3003c49d09fe8bf77be3cc2fa7d)) to [**Mainnet Vault `CC3PEUCL…EBD2`**](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2) (`liveUntilLedgerSeq: 68,126,888–68,126,907` across instance, code, Mandate, Invoices & Refunded, ~mid-April 2027 at ~5s/ledger) across **14 live Mainnet transactions** at Ledgers `66,053,289–66,053,312`: deposited **0.5 XLM**, recorded same-price query & SKU `MandateMismatch (#16)` simulations at Mainnet Ledger `66,053,299`, settled **0.1 XLM** via CAP-71 Smart-Account `__check_auth` ([`tx 9b387488…`](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa)) using unfunded `0 XLM` agent `GD4FOSIW…E3LJ` (current `Horizon 404`), cancelled Invoice B ([`tx 28c66a85…`](https://stellar.expert/explorer/public/tx/28c66a858962cbccbb1c65f79c09bdb2dc1afaa67a0d8b260b9034f866895004), post-cancel spend simulation `#26`), refunded Invoice A ([`tx f19cb068…`](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0), duplicate refund simulation `#23`), recovered **100% of the 0.5000000 XLM Vault deposit (final Vault balance `0` stroops; historical 14-tx Mainnet network & WASM upload rent fees totaled `31.2501418 XLM`)** ([`tx 1b58b3c2…`](https://stellar.expert/explorer/public/tx/1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b)), and merged the temporary merchant back ([`tx 095c4b96…`](https://stellar.expert/explorer/public/tx/095c4b96250a1b4bfca9317387a89b77b049fb790b83a76c358ae88016c11efa), absorbing an unsolicited `1,000`-stroop external dust spam tx `63d444b8…`). [Mainnet evidence](evidence-v66-mainnet.json) |
 
-The XLM vault finished with **47 XLM** and **4.5 / 20 XLM** of gross mandate spending. Across all 7 deployed Testnet contracts, instance, WASM code, and persistent Mandate/Invoice/Refunded entries have Soroban TTL extended to about **the end of February 2027** (`liveUntilLedgerSeq ≥ 7,556,096` observed at ledger `6,306,102` via `npm run extend-ttl`). The older v6.3 and v6.1 snapshots remain available for historical verification. [Historical v6.3](evidence-v63-flagship.json) · [Historical v6.1](evidence-v61.json)
+The XLM vault finished with **47 XLM** and **4.5 / 20 XLM** of gross mandate spending. Across the seven Testnet contracts tracked by `npm run extend-ttl`, instance, WASM code, and persistent Mandate/Invoice/Refunded entries have Soroban TTL extended to about **the end of February 2027** (`liveUntilLedgerSeq ≥ 7,556,096` observed at ledger `6,306,102` via `npm run extend-ttl`). The older v6.3 and v6.1 snapshots remain available for historical verification. [Historical v6.3](evidence-v63-flagship.json) · [Historical v6.1](evidence-v61.json)
 
 ### Try v6.6
 
@@ -241,8 +241,8 @@ Soroban vault contract plus a human-in-the-loop policy layer:
   merchant invoices against the buyer mandate on-chain → agent pays the
   exact invoice → merchant verifies on Horizon → data released. Planner is rule-based offline
   by default, LLM-pluggable via env (`LLM_API_KEY`/`LLM_API_URL`); the
-  dashboard shows which planner is active, and the pay/reject decision is
-  always deterministic — an LLM cannot widen the budget.
+  `GET /api/state` response shows which planner is active, and the pay/reject
+  decision is always deterministic. A model cannot widen the budget.
 - **Injection containment demo** — a scripted agent acts as if poisoned merchant data
   had fooled it and attempts a 50 XLM payment to a stranger; the contract rejects it
   (`InvoiceOnlyMode` — direct spend no longer exists as a path). To be
@@ -254,8 +254,9 @@ Soroban vault contract plus a human-in-the-loop policy layer:
 - **Five MCP tools for multi-merchant purchases** — `catalog_list` discovers sample offers, `mandate_status` reads a mandate, and `check_purchase` checks purchase eligibility without calling the merchant or signing. `guarded_fetch` checks the mandate before using a checkout adapter or webhook. `verify_receipt` reconciles available order and settlement evidence before a retry. Issue each merchant its own v2 commitment mandate and sub-cap. [MCP guide](../mcp/README.md) · [Catalog source](../src/catalog.mjs) · [guardedFetch SDK](../sdk/guarded-fetch.mjs)
 
 - **Live contract verifier** — `live/` reads the vault directly from Soroban
-  RPC in the browser and simulates spends against live state. It is a
-  verifier, not a hosted spending demo: no server, no keys, nothing signed.
+  RPC in the browser and simulates spends against live state. These
+  checks use no server and no keys, and sign nothing. The two vault deployers
+  under **All developer tools** do sign and send Testnet transactions.
 - **Evidence-labelled audit log** — every row is tagged `ON-CHAIN`,
   `SIMULATION` (contract rejection evaluated in simulation, nothing
   submitted) or `OFF-CHAIN` (policy/quote), so proof is never overstated.
@@ -368,7 +369,7 @@ The target users are developers integrating paid API calls into agents. Use the 
 | Revoked/expired mandate blocks payment | `revoked_or_expired_mandate_blocks_registration_and_payment` | `npm run test:contract` | reject `MandateRevoked`/`MandateExpired` | — (test only; demo mandate left live) |
 | Invoice pays exactly once; tamper/replay rejected | `invoice_bound_spend_pays_exactly_once`, `invoice_amount_or_merchant_tampering_is_rejected` | `npm run verify:drills` (replay simulation) | reject `InvoiceAlreadyUsed` for a previously paid invoice | paid [`dfcc6644…`](https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2); simulation: `InvoiceAlreadyUsed` for replay and `InvoiceMismatch` for a changed amount |
 | Caps + per-merchant sub-cap still stack on invoice spend | `invoice_spend_still_obeys_caps`, `merchant_sub_cap_*` | live verifier | caps 10/25, sub-cap 5/day shown from chain | live page reads caps from Soroban RPC |
-| x402 payment gated by vault policy + mandate before signing | `x402/policy-gate.test.mjs` (13 tests) | `cd x402 && npm run demo` | over-cap request blocked pre-signing; $0.01 settles; replay rejected | settlement [`74a76c3b…`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
+| x402 payment gated by vault policy + mandate before signing | `x402/policy-gate.test.mjs` (14 tests) | `cd x402 && npm run demo` | over-cap request blocked pre-signing; $0.01 settles; replay rejected | settlement [`74a76c3b…`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |
 
 Rejected-at-simulation evidence (nothing signed/submitted, by design) is
 recorded in [`deployment.json`](../deployment.json) /
@@ -455,7 +456,7 @@ Other commands:
 npm run setup:all      # install locked root + x402 dependencies
 npm test               # Node.js regression tests (cross-platform, Node.js 24.8.0+)
 npm run test:contract  # Soroban contract unit tests
-node --test x402/policy-gate.test.mjs  # 13 x402 policy-gate unit tests
+node --test x402/policy-gate.test.mjs  # 14 x402 policy-gate unit tests
 npm run verify:refund  # isolated testnet vault deployment + refund_invoice E2E proof
 npm run demo           # scripted local checkout demo that submits Testnet transactions
 npm run live           # serve the live contract verifier locally
@@ -601,6 +602,7 @@ The internal review on 2026-12-16 led to regression tests (`test/security-fixes.
 
 ## Docs
 
+- [Stellar CLI plugin](stellar-cli.md): the `stellar agentpay` commands, separate from `bin/agentpay-guard.mjs`
 - [Security and resource audit](SECURITY.md)
 - [Submission draft](submission-draft.md) · [Team workflow](team-workflow.md) · [Developer pilot protocol](pilot.md)
 - [Stellar Agent Skill (`SKILL.md`)](../skills/agentpay-guard/SKILL.md) · [Unified CLI (`bin/agentpay-guard.mjs`)](../bin/agentpay-guard.mjs)

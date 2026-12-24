@@ -233,3 +233,15 @@ test('parseTaskSmart: LLM failure falls back to rule-based parsing', async () =>
   assert.equal(t.budgetXLM, 3);
   assert.equal(t.language, 'vi');
 });
+
+test('parseTaskSmart: a model cannot invent a budget above the approval threshold', async () => {
+  const env = { LLM_API_KEY: 'test-key', LLM_API_URL: 'https://example.invalid/v1/chat/completions' };
+  const parse = (budgetXLM) => parseTaskSmart('Buy the signal', {
+    env,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ budgetXLM }) } }] }) }),
+  });
+  const invented = await parse(5);
+  assert.equal(invented.budgetXLM, null);
+  assert.equal(planTask(invented, { priceXLM: 4, destination: 'GMERCHANT' }).decision, 'needs-approval');
+  assert.equal((await parse(2)).budgetXLM, 2);
+});

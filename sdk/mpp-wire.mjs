@@ -289,13 +289,18 @@ function parseSingleChallengeParams(paramsStr) {
   };
 }
 
+/** Every Payment challenge in the header, in order. */
+export function deserializeMppChallenges(headerValue) {
+  const segments = extractAllPaymentChallenges(headerValue);
+  if (segments.length === 0) throw new Error('Missing Payment scheme in WWW-Authenticate header');
+  return segments.map(parseSingleChallengeParams);
+}
+
 export function deserializeMppChallenge(
   headerValue,
   { preferredMethod = null, preferredIntent = null } = {},
 ) {
-  const segments = extractAllPaymentChallenges(headerValue);
-  if (segments.length === 0) throw new Error('Missing Payment scheme in WWW-Authenticate header');
-  const parsedList = segments.map(parseSingleChallengeParams);
+  const parsedList = deserializeMppChallenges(headerValue);
   if (preferredMethod && preferredIntent) {
     const exactMatch = parsedList.find(
       (c) => c.method === preferredMethod && c.intent === preferredIntent,

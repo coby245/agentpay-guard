@@ -1,7 +1,8 @@
 import { DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_BODY_BYTES, readBody } from '../../sdk/guarded-fetch.mjs';
-import { deserializeMppChallenge } from '../../sdk/mpp-wire.mjs';
+import { deserializeMppChallenge, deserializeMppChallenges, deserializeMppRequest, serializeMppChallenge } from '../../sdk/mpp-wire.mjs';
 import { CliError, usage } from './errors.mjs';
 
+const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 const secret = /S[A-Z2-7]{55}/;
 
 function integer(value) {
@@ -24,8 +25,8 @@ export function formatUnits(amount, decimals = 7) {
   return (value.startsWith('-') ? '-' : '') + digits.slice(0, -decimals) + (fraction ? '.' + fraction : '');
 }
 
-// vaultPayable: the shop pays the network fee, which a vault payment needs.
-function parseOffer({ scheme, network, asset, payTo, amount, description, expires, vaultPayable }) {
+// headers: this offer alone as an HTTP 402 challenge, or null when a vault cannot pay it.
+function parseOffer({ scheme, network, asset, payTo, amount, description, expires, headers }) {
   const fields = [scheme, network, asset, payTo];
   if (!fields.every(v => typeof v === 'string' && v.trim() && !/[\p{Cc}\p{Cf}]/u.test(v))) {
     throw new CliError('The 402 offer needs a scheme, network, asset and recipient.');
@@ -33,11 +34,14 @@ function parseOffer({ scheme, network, asset, payTo, amount, description, expire
   amount = integer(amount);
   if (amount === '0' || amount.startsWith('-')) throw new CliError('The 402 amount must be positive.');
   description = typeof description === 'string' ? description : null;
-  expires = typeof expires === 'string' || Number.isSafeInteger(expires) ? expires : null;
+  // Keep an unreadable expiry visible, so the order check refuses it.
+  expires = expires == null || Number.isSafeInteger(expires) ? expires ?? null : String(expires);
   if ([...fields, description, expires].some(v => secret.test(v))) {
     throw new CliError('The 402 offer contains a possible secret key.');
   }
-  return { scheme, network, asset, payTo, amount, description, expires, vaultPayable };
+  const offer = { scheme, network, asset, payTo, amount, description, expires, vaultPayable: headers !== null };
+  // Hidden so quotes print only the terms.
+  return Object.defineProperty(offer, 'headers', { value: headers });
 }
 
 function x402(doc) {
@@ -50,40 +54,56 @@ function x402(doc) {
       amount: o.amount ?? o.maxAmountRequired,
       description: o.description ?? doc.resource?.description ?? doc.description,
       expires: o.expires ?? o.expiresAt ?? doc.expires ?? doc.expiresAt,
-      vaultPayable: doc.x402Version === 2 && typeof o.amount === 'string' && o.extra?.areFeesSponsored === true,
+      headers: doc.x402Version === 2 && doc.accepts && typeof o.amount === 'string' && o.extra?.areFeesSponsored === true
+        ? { 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ ...doc, accepts: [o] })).toString('base64') } : null,
     })),
   };
 }
 
-function mpp(challenge) {
-  const { method, intent, request } = challenge;
-  if (typeof method !== 'string' || typeof intent !== 'string') throw new CliError('Invalid MPP challenge.');
-  const network = request.methodDetails?.network ?? request.network;
+function mppHeaders(challenge) {
+  if (challenge.request.methodDetails?.feePayer !== true) return null;
+  try {
+    const header = serializeMppChallenge(challenge);
+    deserializeMppChallenge(header); // The payment client must be able to read it back.
+    const headers = { 'WWW-Authenticate': header };
+    new Headers(headers);
+    return headers;
+  } catch { return null; }
+}
+
+function mpp(challenges) {
+  const charges = challenges.filter(c => c.method === 'stellar' && c.intent === 'charge');
+  const shown = charges.length ? charges : [challenges.find(c => c.method === 'stellar') ?? challenges[0]];
   return {
     protocol: 'mpp',
-    offers: [parseOffer({
-      scheme: `${method}/${intent}`,
-      network: method === 'stellar' && network === 'testnet' ? 'stellar:testnet' : network,
-      asset: request.currency, payTo: request.recipient, amount: request.amount,
-      description: challenge.description ?? request.description,
-      expires: challenge.expires ?? request.expires,
-      vaultPayable: request.methodDetails?.feePayer === true,
-    })],
+    offers: shown.map(challenge => {
+      const { method, intent } = challenge;
+      const request = typeof challenge.request === 'string' ? deserializeMppRequest(challenge.request) : challenge.request;
+      if (typeof method !== 'string' || typeof intent !== 'string') throw new CliError('Invalid MPP challenge.');
+      const network = request.methodDetails?.network ?? request.network;
+      return parseOffer({
+        scheme: `${method}/${intent}`,
+        network: method === 'stellar' && ['testnet', TESTNET_PASSPHRASE].includes(network) ? 'stellar:testnet' : network,
+        asset: request.currency, payTo: request.recipient, amount: request.amount,
+        description: challenge.description ?? request.description,
+        expires: challenge.expires ?? request.expires,
+        headers: mppHeaders({ ...challenge, request }),
+      });
+    }),
   };
 }
 
-function parseQuote(headers, body) {
+function parseQuote(headers, body, protocol) {
   const encoded = headers?.get?.('payment-required') ?? headers?.get?.('x-payment-required');
   const auth = headers?.get?.('www-authenticate');
+  const hasMpp = /\bPayment\s/i.test(auth);
   try {
-    if (encoded != null) {
+    if (encoded != null && !(hasMpp && protocol === 'mpp')) {
       if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(encoded)) throw new CliError('Invalid x402 header.');
       return x402(JSON.parse(Buffer.from(encoded, 'base64').toString('utf8')));
     }
-    if (/\bPayment\s/i.test(auth)) {
-      return mpp(deserializeMppChallenge(auth, { preferredMethod: 'stellar', preferredIntent: 'charge' }));
-    }
-    if (body?.method && body.intent && body.request) return mpp(body);
+    if (hasMpp) return mpp(deserializeMppChallenges(auth));
+    if (body?.method && body.intent && body.request) return mpp([body]);
     if (body?.accepts || body?.scheme) return x402(body);
   } catch (error) {
     if (error instanceof CliError) throw error;
@@ -91,7 +111,8 @@ function parseQuote(headers, body) {
   throw new CliError('Expected an x402 or MPP offer in the HTTP 402 response.');
 }
 
-export async function readQuote(url, { fetchImpl = fetch, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS } = {}) {
+/** `protocol` picks one when the shop offers both. */
+export async function readQuote(url, { fetchImpl = fetch, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS, protocol = null } = {}) {
   const target = URL.parse(url);
   if (!target || !['http:', 'https:'].includes(target.protocol)
       || target.username || target.password || secret.test(target.href)) {
@@ -118,7 +139,7 @@ export async function readQuote(url, { fetchImpl = fetch, timeoutMs = DEFAULT_FE
     const result = await Promise.race([timeout, readBody(res, timeoutMs, DEFAULT_MAX_BODY_BYTES, controller.signal)]);
     if (result.tooLarge) throw new CliError('The HTTP 402 response exceeds 1 MiB.');
     if (result.timedOut) throw new CliError('Quote request timed out.', { code: 'ETIMEDOUT' });
-    return { url: target.href, status, ...parseQuote(res.headers, result.body) };
+    return { url: target.href, status, ...parseQuote(res.headers, result.body, protocol) };
   } catch (error) {
     if (error instanceof CliError) throw error;
     throw new CliError('Could not fetch the payment quote.');

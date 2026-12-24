@@ -14,7 +14,7 @@ npm link
 stellar agentpay --help
 ```
 
-`npm link` puts `stellar-agentpay` on your PATH, where Stellar CLI finds it. On Windows, Stellar CLI runs the plugin but `stellar plugin ls` lists only `.exe` files. To try it without linking, replace `stellar agentpay` with `node cli/stellar-agentpay.mjs`. `quote`, `check` and `demo` do not need Stellar CLI at all.
+`npm link` puts `stellar-agentpay` in npm's global folder. Stellar CLI finds it if that folder is on your PATH, which is usual after installing Node.js. On Windows, Stellar CLI runs the plugin but `stellar plugin ls` lists only `.exe` files. To try it without linking, replace `stellar agentpay` with `node cli/stellar-agentpay.mjs`. `quote`, `check` and `demo` do not need Stellar CLI at all.
 
 ## Read a quote
 
@@ -47,7 +47,7 @@ stellar keys generate shop --network testnet --fund
 stellar keys generate agent
 ```
 
-The agent can be unfunded. **Use the agent identity for `pay --source`.** The plugin reads that identity's secret from Stellar CLI through a pipe for signing in memory. A secure store or Ledger may prevent export. Keep the buyer and shop identities out of the agent's configuration. Never pass secret keys or recovery phrases as arguments.
+The agent can be unfunded. **Use the agent identity for `pay --source`.** The plugin reads that identity's secret from Stellar CLI through a pipe for signing in memory. A secure store or Ledger may prevent export. The commands below share one Stellar CLI configuration, which is fine for a trial. In real use, give each role its own folder with `--config-dir <dir>`, written after `agentpay` and its command, and pass the agent and shop as public addresses. Never pass secret keys or recovery phrases as arguments.
 
 ### Start a shop
 
@@ -82,7 +82,7 @@ stellar agentpay approve http://127.0.0.1:4022/mpp/signal --vault VAULT_ID --sou
 stellar agentpay approve http://127.0.0.1:4022/mpp/signal --vault VAULT_ID --source buyer --sku daily-signal --max-price 1.5 --max-total 1.5 --out order.json
 ```
 
-The dry run creates no mandate or file. The default lifetime is 17,280 ledgers. The [purchase commitment](purchase-commitment.md) binds the network, token, merchant, GET origin, path, canonical query, SKU, price ceiling and expiry. The vault tracks the total separately. Each invoice can be paid once. Several invoices for the same item can fit within a single total.
+The dry run creates no mandate or file. Replacing an order with `--force` does not cancel the earlier approval, which stays valid until it expires. The default lifetime is 17,280 ledgers. The [purchase commitment](purchase-commitment.md) binds the network, token, merchant, GET origin, path, canonical query, SKU, price ceiling and expiry. The vault tracks the total separately. Each invoice can be paid once. Several invoices for the same item can fit within a single total.
 
 Share the generated `order.json` with the shop and agent through a trusted channel. It contains no signing key, but it includes the URL and query. Keep credentials out of both. Keep the buyer's original copy.
 
@@ -120,8 +120,8 @@ Use `--config-dir <dir>` to select a Stellar CLI configuration and `--help` for 
 
 | Exit | Meaning | Next step |
 | --- | --- | --- |
-| 0 | Command completed | Save the order, invoice ID or receipt as appropriate. |
-| 1 | Command error, possibly after payment | Read the error. A delivery failure can include a payment receipt. |
+| 0 | Command completed | Save the order, invoice ID or payment summary with its transaction link. |
+| 1 | Command error, possibly after payment | Read the error. After a delivery failure, check the transaction hash in the message. |
 | 2 | Invalid arguments | Check the command's help. |
 | 3 | Refused before payment | Review the URL, quote, invoice and approval. |
 | 4 | Signed transaction outcome unknown | Do not pay again. Check the transaction and vault on Testnet. |

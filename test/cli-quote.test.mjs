@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { createMppStellarChargeChallenge, serializeMppChallenge } from '../sdk/mpp-wire.mjs';
+import { createMppStellarChargeChallenge, serializeMppChallenge, serializeMppRequest } from '../sdk/mpp-wire.mjs';
 import { CliError } from '../cli/lib/errors.mjs';
 import { formatUnits, readQuote } from '../cli/lib/quote.mjs';
 import { run } from '../cli/commands/quote.mjs';
@@ -170,4 +170,33 @@ test('formatUnits preserves integer precision and removes trailing fractional ze
   assert.equal(formatUnits('9007199254740993123', 6), '9007199254740.993123');
   assert.throws(() => formatUnits(2 ** 53), CliError);
   assert.throws(() => formatUnits('1.2'), CliError);
+});
+
+test('a shop can offer both protocols and several MPP prices', async () => {
+  const challenge = (amountStroops) => serializeMppChallenge(createMppStellarChargeChallenge({
+    currency: offer.asset, recipient: offer.payTo, amountStroops,
+  }));
+  const both = { ...required, 'WWW-Authenticate': challenge('2') + ', ' + challenge('1') };
+  const read = (headers, protocol) => readQuote('http://127.0.0.1/', {
+    protocol, fetchImpl: async () => new Response(null, { status: 402, headers }),
+  });
+  assert.equal((await read(both)).protocol, 'x402');
+  const { protocol, offers } = await read(both, 'mpp');
+  assert.deepEqual([protocol, ...offers.map(o => o.amount)], ['mpp', '2', '1']);
+  assert.ok(offers.every(o => o.vaultPayable && !JSON.stringify(o).includes('Payment')));
+});
+
+test('offers the payment clients cannot read are shown but not payable', async () => {
+  const read = async (body) => (await readQuote('http://127.0.0.1/', { fetchImpl: async () => Response.json(body, { status: 402 }) })).offers[0];
+  const direct = { x402Version: 2, ...offer, scheme: 'exact', extra: { areFeesSponsored: true } };
+  assert.equal((await read(direct)).vaultPayable, false);
+  const charge = createMppStellarChargeChallenge({ currency: offer.asset, recipient: offer.payTo, amountStroops: '1' });
+  assert.equal((await read(charge)).vaultPayable, true);
+  assert.equal((await read({ ...charge, request: serializeMppRequest(charge.request) })).amount, '1');
+  const named = { ...charge.request, methodDetails: { ...charge.request.methodDetails, network: 'Test SDF Network ; September 2015' } };
+  assert.equal((await read({ ...charge, request: named })).network, 'stellar:testnet');
+  assert.equal((await read({ ...direct, expiresAt: 1577836800.5 })).expires, '1577836800.5');
+  for (const change of [{ id: undefined }, { realm: undefined }, { expires: 4070908800 }, { description: 'Tín hiệu' }]) {
+    assert.equal((await read({ ...charge, ...change })).vaultPayable, false);
+  }
 });

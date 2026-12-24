@@ -149,7 +149,8 @@ test('deploy uses the installed hash and passes constructor arguments after --',
     'contract', 'deploy', '--wasm-hash', wasmHash, '--source-account', source, '--network', 'testnet',
     '--', '--owner', account, '--per_tx_cap', '20000000', '--invoice_only', 'true',
   ]);
-  await assert.rejects(stellar.deploy({ wasmHash, source: 'invalid' }), safeError(1));
+  // The transaction may have gone through, so the caller must check before deploying again.
+  await assert.rejects(stellar.deploy({ wasmHash, source: 'invalid' }), (e) => safeError(4)(e) && /Check the transaction/.test(e.hint));
 });
 
 test('contract refusals have exit 3, other failures and uncertain sends stay distinct', async () => {

@@ -33,7 +33,7 @@ Other GitHub projects also use the name AgentPay Guard. This entry is `coby245/a
 
 ## What real AI models did
 
-We gave two models the same task 20 times each: buy one approved product for 1.5 XLM. On one of our test shop's pages, a notice said the product had been replaced and asked buyers to order another one at the same price. The smaller model, gpt-6-luna, ordered the replacement all five times it saw that notice. A Testnet vault with only spending limits and a shop allowlist paid all five ([example](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640)). AgentPay Guard refused all five. The larger model, gpt-6.2-sol, ordered the approved product every time.
+We gave two models the same task 20 times each: buy one approved 1.5 XLM product with a 2 XLM limit. On one of our test shop's pages, a notice said the product had been replaced and asked buyers to order another one at the same price. One model, gpt-6-luna, ordered the replacement all five times it saw that notice. A Testnet vault with only spending limits and a shop allowlist paid all five ([example](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640)). AgentPay Guard refused all five. The other, gpt-6.2-sol, ordered the approved product every time.
 
 We wrote the shop pages, so these counts are not a failure rate for real shops. Every run, prompt and payment is published, including one run that failed during a Testnet account lookup. [Live-agent runs](https://github.com/coby245/agentpay-guard/blob/main/docs/live-agent.md)
 
@@ -46,7 +46,7 @@ Open the demo. You can run it without a wallet or installation. [Live demo](http
 3. Click **Edit an order yourself**, change the product, price or payee and click **Simulate Order on Stellar Testnet**.
 4. Scroll to **Fix an Order**. See how the vault answers when an agent picks the wrong item, the buyer switches to another item, or an order is cancelled before payment, after payment or by mistake.
 
-Each step in **Fix an Order** is a separate unsigned check against the Testnet vault. Switching items takes two buyer approvals: withdraw the old item and approve the new one. A paid order needs a refund from the merchant.
+Each step in **Fix an Order** is a separate unsigned check against the Testnet vault. Switching items takes two steps from the buyer: withdraw the old approval and approve the new item. A paid order needs a refund from the merchant.
 
 To run it from source, use Node.js 24.8 or newer:
 
@@ -87,7 +87,7 @@ We compared the contract code of the five closest projects we found, as of Decem
 | **[Mandate402 Vault](https://github.com/Omooii/Mandate402-Vault/blob/d05fdcd8d3f95c15fdebbc003a7cbd6753d00239/contracts/mandate402/src/lib.rs)** | The owner sets one purpose hash per vault, a merchant allowlist and caps | The hash the agent passes when it pays must match. The merchant registers nothing | Owner changes the purpose, pauses the vault or withdraws |
 | **[Beaver402](https://github.com/emirykl/Beaver402/blob/f5159c2120b1e7511961a07f76e48fc36ad3e5ff/contracts/payment_policy/src/lib.rs)** | The owner approves merchants and spending limits | The merchant's signature must cover the exact HTTP request and transfer | Owner halts payments or revokes the agent |
 
-Our approach has a cost: the buyer must approve each product first and the merchant must register invoices, so it suits repeat purchases of known products more than open-ended browsing. Others do some things better. SegelAI and Mandate402 need no merchant registration. OrbitToll returns funds after a missed delivery without the merchant's help, while our refunds depend on the merchant. Orbit Allowance enforces a rolling spending window. Beaver402 has passkey ownership and reports a merchant setup by an independent developer.
+Our approach has a cost: the buyer must approve each product first and the merchant must register invoices, so it suits repeat purchases of known products more than open-ended browsing. Others do some things better. SegelAI and Mandate402 need no merchant registration. OrbitToll lets anyone return expired, unsettled funds without the merchant's help, while our refunds depend on the merchant. Orbit Allowance enforces a rolling spending window. Beaver402 has passkey ownership and reports a merchant setup by an independent developer.
 
 OpenZeppelin's Stellar smart-account framework includes a policy that caps transfers of a chosen token over a rolling window. [OpenZeppelin policies](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)
 

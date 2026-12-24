@@ -69,7 +69,7 @@ for (const lib of new Set([sdk, requireX402('@stellar/stellar-sdk')])) {
   }));
 }
 
-function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent } = {}) {
+function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent, offers } = {}) {
   const events = [];
   const values = { order: protocol + '.json', invoice: invoiceId.toUpperCase(), source: 'agent', ...args };
   const io = {
@@ -109,7 +109,7 @@ function attempt({ protocol = 'x402', invoice, args, target = url, change, reply
       }
       events.push('quote');
       const doc = mpp ? createMppStellarChargeChallenge({ amountStroops: amount, currency: asset, recipient: merchant, feePayer })
-        : { x402Version: 2, resource: { url }, accepts: [{ ...offer, asset: vault }, { ...offer, ...change }] };
+        : { x402Version: 2, resource: { url }, accepts: offers ?? [{ ...offer, asset: vault }, { ...offer, ...change }] };
       if (bodyQuote) return Response.json(doc, { status: 402 });
       const headers = mpp ? { 'www-authenticate': serializeMppChallenge(doc) } : { 'payment-required': encode(doc) };
       return new Response(null, { status: 402, headers });
@@ -199,11 +199,32 @@ test('reports the actual HTTP status even if receipt parsing fails or the mercha
   await assert.rejects(malformed.result, { exitCode: 4, message: /HTTP 200/ });
   const headers = { 'payment-response': encode({ success: false, network, transaction: '' }) };
   await assert.rejects(attempt({ reply: () => new Response('OK', { headers }) }).result,
-    { exitCode: 1, code: 'PaymentRejected', message: /HTTP 200.*failed payment/ });
+    { exitCode: 4, code: 'PaymentRejected', message: /HTTP 200.*failed payment/ });
 });
 
 test('redacts seed-shaped text in merchant content', async () => {
   const { result } = attempt({ reply: () => new Response('S' + 'A'.repeat(55), { headers: xHeader }) });
   const { data, text } = await result;
   assert.ok(data.body === '[redacted]' && text.join(' ').includes('[redacted]'));
+});
+
+test('pays the quoted price that matches the invoice, in any order', async () => {
+  const cheaper = { ...offer, amount: String(atomic - 1n) };
+  for (const offers of [[cheaper, offer], [offer, cheaper]]) await attempt({ offers }).result;
+  const { result, events } = attempt({ offers: [cheaper] });
+  await assert.rejects(result, { exitCode: 3, code: 'InvoiceMismatch' });
+  assert.deepEqual(events, ['quote', 'invoice']);
+});
+
+test('text that looks like JSON stays text, and a contradictory MPP settlement is not a success', async () => {
+  for (const content of ['{"paymentUncertain":true}', '12345678901234567890']) {
+    const { result } = attempt({ protocol: 'mpp', reply: () => Response.json(content, { headers: mHeader }) });
+    assert.equal((await result).data.body, content);
+  }
+  for (const mppSettlement of [{ txHash: 'bc'.repeat(32) }, { txHash, payerVault: merchant }]) {
+    const { result } = attempt({ protocol: 'mpp', reply: () => Response.json({ mppSettlement }, { headers: mHeader }) });
+    await assert.rejects(result, { exitCode: 4, hint: /Do not pay again/ });
+  }
+  const lost = attempt({ protocol: 'mpp', reply: () => Response.json({ mppSettlement: { txHash } }) });
+  await assert.rejects(lost.result, { exitCode: 4, message: new RegExp(txHash) });
 });
