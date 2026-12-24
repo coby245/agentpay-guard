@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { basename } from 'node:path';
 import { computePurchaseCommitment } from '../../sdk/purchase-commitment.mjs';
+import { isGuardVault } from '../../sdk/merchant-invoices.mjs';
 import { parseExactStroops } from '../../src/contract.mjs';
 import { CliError, refused, uncertain, usage as usageError } from '../lib/errors.mjs';
 import { currentLedger } from '../lib/ledger.mjs';
@@ -58,6 +59,13 @@ export async function run({ values, positionals, io }) {
   const merchant = await io.stellar.publicKey(source);
   if (merchant !== item.merchant) {
     throw refused('The shop identity does not match the order merchant.', { code: 'MandateMismatch' });
+  }
+  // The buyer chose this contract and the shop is about to sign for it.
+  const trusted = await isGuardVault(vault, io.fetchImpl).catch(() => {
+    throw new CliError('Could not read the vault code from Testnet. Nothing was signed.');
+  });
+  if (!trusted) {
+    throw refused('The order names a contract that does not run the published vault code. Nothing was signed.', { code: 'UnknownVault' });
   }
   const latest = await currentLedger(io.fetchImpl);
   const expiryLedger = Math.min(latest + Number(ledgers), Number(item.expiryLedger));

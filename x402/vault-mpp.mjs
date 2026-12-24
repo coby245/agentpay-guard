@@ -549,6 +549,7 @@ export async function startLocalMppChargeServer({
   resourcePayload = { ok: true, signal: 'BTC-XLM +1.84% · Dual-Protocol MPP Verified' },
   host = '127.0.0.1',
   port = 0,
+  invoices = null, // createInvoiceDesk() from sdk/merchant-invoices.mjs lets the shop issue vault invoices itself
 }) {
   const caip2 = normalizeCaip2(network);
   const networkPassphrase = passphraseForNetwork(caip2);
@@ -894,6 +895,19 @@ export async function startLocalMppChargeServer({
       );
     }
   });
+
+  if (invoices) {
+    app.post(invoices.path, express.json({ limit: '8kb' }), async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        const result = await invoices.issue(req.body);
+        res.status(result.ok ? 200 : 409).json(result);
+      } catch {
+        // No money moves when an invoice is registered, so the buyer can simply ask again.
+        res.status(503).json({ ok: false, code: 'InvoiceNotConfirmed' });
+      }
+    }, (err, req, res, next) => { res.status(400).json({ ok: false, code: 'InvalidRequest' }); });
+  }
 
   const server = createServer(app);
   await new Promise((resolve, reject) => {

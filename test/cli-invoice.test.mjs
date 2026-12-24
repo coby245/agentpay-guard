@@ -7,6 +7,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { options, run, summary, usage } from '../cli/commands/invoice.mjs';
 import { refused } from '../cli/lib/errors.mjs';
 import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
+import { vaultCode } from './vault-code-fixture.mjs';
 
 const merchant = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1));
 const vault = StrKey.encodeContract(Buffer.alloc(32, 2));
@@ -34,6 +35,7 @@ function fixture(t, file = 'private/shop/my order.json') {
   const io = {
     note() {},
     async fetchImpl(url, init) {
+      if (JSON.parse(init.body).method === 'getLedgerEntries') return vaultCode();
       requests.push({ url, init });
       return Response.json({ result: { sequence: 1000 } });
     },
@@ -155,13 +157,14 @@ test('tampering, wrong shop, failed ledger reads and expired orders prevent regi
   io.stellar.publicKey = async () => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 4));
   await assert.rejects(issue(), { exitCode: 3, code: 'MandateMismatch' });
   io.stellar.publicKey = lookup;
+  const onLedger = reply => async (url, init) => JSON.parse(init.body).method === 'getLedgerEntries' ? vaultCode() : reply();
   for (const sequence of [0, '1000', 1.5, 2 ** 32]) {
-    io.fetchImpl = async () => Response.json({ result: { sequence } });
-    await assert.rejects(issue(), { exitCode: 1 });
+    io.fetchImpl = onLedger(() => Response.json({ result: { sequence } }));
+    await assert.rejects(issue(), { exitCode: 1, message: /latest Stellar Testnet ledger/ });
   }
-  io.fetchImpl = async () => { throw new Error('raw diagnostic'); };
+  io.fetchImpl = onLedger(() => { throw new Error('raw diagnostic'); });
   await assert.rejects(issue(), { exitCode: 1, message: 'Could not read the latest Stellar Testnet ledger.' });
-  io.fetchImpl = async () => Response.json({ result: { sequence: 3000 } });
+  io.fetchImpl = onLedger(() => Response.json({ result: { sequence: 3000 } }));
   await assert.rejects(issue(), { exitCode: 3, code: 'MandateExpired' });
   assert.equal(calls.length, 0);
 });
@@ -172,4 +175,13 @@ test('an invalid result after invocation is uncertain and is never retried', asy
   io.stellar.invoke = async () => { count++; return 'invalid'; };
   await assert.rejects(issue(), { exitCode: 4, hint: /Check the vault/ });
   assert.equal(count, 1);
+});
+
+test('invoice never signs for a contract that is not the published vault', async t => {
+  const { io, calls, issue } = fixture(t);
+  io.fetchImpl = async () => vaultCode(false);
+  await assert.rejects(issue(), { exitCode: 3, code: 'UnknownVault' });
+  io.fetchImpl = async () => { throw new Error('raw diagnostic'); };
+  await assert.rejects(issue(), { exitCode: 1, message: /Nothing was signed/ });
+  assert.deepEqual(calls, []);
 });

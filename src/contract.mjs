@@ -452,6 +452,15 @@ export async function registerInvoice({ contractId, merchantKeypair, amount, pur
   return { ok: true, invoiceId: Buffer.from(id).toString('hex'), txHash };
 }
 
+/** Read an invoice from the vault (simulation only). Returns null when it does not exist. */
+export async function readInvoice(contractId, sourcePub, invoiceIdHex) {
+  const { sim } = await simulate(sourcePub, new StellarSdk.Contract(contractId).call('get_invoice', bytes32(invoiceIdHex)));
+  if (StellarSdk.rpc.Api.isSimulationError(sim)) {
+    throw new Error(`get_invoice simulation failed: ${parseContractError(sim) || 'SimulationError'}`);
+  }
+  return StellarSdk.scValToNative(sim.result.retval) ?? null;
+}
+
 /**
  * Agent pays a registered invoice. Same result shape as contractSpend;
  * replay / tampered amount / expired invoice come back as

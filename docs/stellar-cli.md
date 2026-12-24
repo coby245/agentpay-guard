@@ -51,13 +51,13 @@ The agent can be unfunded. **Use the agent identity for `pay --source`.** The pl
 
 ### Start a shop
 
-In a separate terminal, start the example shop with the address printed by `stellar keys address shop`. Keep it open through payment.
+In a separate terminal, start the example shop with the shop identity. Keep it open through payment.
 
 ```sh
-node examples/mpp-shop.mjs SHOP_ADDRESS
+node examples/mpp-shop.mjs shop
 ```
 
-The shop charges 1.5 XLM, or 15,000,000 stroops. For another shop, substitute its URL, recipient, token, SKU and price throughout. The shop must support the vault as payer and sponsor fees through MPP `stellar/charge` with `feePayer: true` or x402 v2 `exact` with `extra.areFeesSponsored: true` and a string amount.
+It charges 1.5 XLM, or 15,000,000 stroops, and issues its own invoices. The shop's secret key is read from Stellar CLI and stays in memory. For another shop, substitute its URL, recipient, token, SKU and price throughout. The shop must support the vault as payer and sponsor fees through MPP `stellar/charge` with `feePayer: true` or x402 v2 `exact` with `extra.areFeesSponsored: true` and a string amount.
 
 ### Buyer and agent setup
 
@@ -84,7 +84,7 @@ stellar agentpay approve http://127.0.0.1:4022/mpp/signal --vault VAULT_ID --sou
 
 The dry run creates no mandate or file. Replacing an order with `--force` does not cancel the earlier approval, which stays valid until it expires. The default lifetime is 17,280 ledgers. The [purchase commitment](purchase-commitment.md) binds the network, token, merchant, GET origin, path, canonical query, SKU, price ceiling and expiry. The vault tracks the total separately. Each invoice can be paid once. Several invoices for the same item can fit within a single total.
 
-Share the generated `order.json` with the shop and agent through a trusted channel. It contains no signing key, but it includes the URL and query. Keep credentials out of both. Keep the buyer's original copy.
+Give the generated `order.json` to the agent through a trusted channel. It contains no signing key, but it includes the URL and query. Keep credentials out of both. Keep the buyer's original copy.
 
 ### Agent check
 
@@ -94,25 +94,53 @@ stellar agentpay check http://127.0.0.1:4022/mpp/signal --order order.json
 
 This compares a fresh quote with the saved order without signing. It does not query the vault, verify a live mandate or guarantee delivery.
 
-### Shop invoice
+### Agent payment
 
-The shop must register the item actually sold. Supply its SKU and URL explicitly. Omitting either uses the value from the order.
+From the folder containing the approved order:
+
+```sh
+stellar agentpay pay http://127.0.0.1:4022/mpp/signal --order order.json --source agent
+```
+
+The agent asks the shop for an invoice, checks it on Testnet against the approval, then pays. On success, inspect the returned content and follow the transaction link. The contract checks the invoice against the approval. It cannot verify the content the shop delivers.
+
+### See a different item refused
+
+Stop the shop and start it again selling another item at the same URL and price. Approve `daily-signal` once more with `--out order2.json`, then try to pay with that order.
+
+```sh
+node examples/mpp-shop.mjs shop --sku weekly-signal
+stellar agentpay pay http://127.0.0.1:4022/mpp/signal --order order2.json --source agent
+```
+
+The command exits with code 3 and `MandateMismatch`. The quote looks identical, but the vault refuses the shop's invoice and nothing is paid.
+
+## Issue invoices from your own shop
+
+[`sdk/merchant-invoices.mjs`](../sdk/merchant-invoices.mjs) does the shop's side. Give it the shop's key and its catalog, and call `issue(request)` from a POST route at `/.well-known/agentpay-guard/invoice`. [`examples/mpp-shop.mjs`](../examples/mpp-shop.mjs) is a complete shop.
+
+```js
+const desk = createInvoiceDesk({ merchantKeypair, catalog: [
+  { url: 'https://shop.example/signal', sku: 'daily-signal', price: '1.5', asset: NATIVE_SAC },
+] });
+const result = await desk.issue(request); // { ok: true, invoiceId, ... } or { ok: false, code }
+```
+
+- The request holds the vault, mandate ID, URL, price ceiling and expiry. The product and price always come from the shop's catalog.
+- The shop signs only for contracts that run the published vault code. A different contract could misuse the shop's signature.
+- The shop pays the Testnet fee for each invoice. A refused invoice stops in simulation and costs nothing. A repeated request returns the same invoice until it is paid.
+- Add your own rate limit before exposing the route.
+
+### Register an invoice by hand
+
+A shop that does not issue invoices can register one from the buyer's order file, then send back the printed 64-character ID.
 
 ```sh
 stellar agentpay invoice --order order.json --source shop --amount 1.5 --sku daily-signal --url http://127.0.0.1:4022/mpp/signal --expires-in 720
-```
-
-Send the printed 64-character hexadecimal invoice ID to the buyer. An invoice cannot outlive the mandate. Changing the SKU to `weekly-signal` changes the hash, so the vault rejects that request even at 1.5 XLM.
-
-### Agent payment
-
-From the folder containing the approved order, replace `INVOICE_ID` with the shop's ID.
-
-```sh
 stellar agentpay pay http://127.0.0.1:4022/mpp/signal --order order.json --invoice INVOICE_ID --source agent
 ```
 
-On success, inspect the returned content and follow the transaction link. The receipt comes from the shop. The contract checks the invoice against the approval. It cannot verify the content the shop delivers.
+Supply the SKU and URL of the item actually sold. Omitting either uses the value from the order. An invoice cannot outlive the mandate. To run the example shop this way, start it with the shop's public address instead of its identity.
 
 ## Automation and recovery
 

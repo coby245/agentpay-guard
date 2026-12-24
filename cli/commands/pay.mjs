@@ -1,4 +1,6 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { StrKey } from '@stellar/stellar-sdk/base';
+import { readBody } from '../../sdk/guarded-fetch.mjs';
 import { classifySorobanContractError } from '../../sdk/problem-details.mjs';
 import { CliError, redactSecrets, refused, uncertain, usage as usageError } from '../lib/errors.mjs';
 import { currentLedger } from '../lib/ledger.mjs';
@@ -6,8 +8,9 @@ import { checkOrder, hasSeed, NETWORK, readOrder, urlDifferences } from '../lib/
 import { readQuote } from '../lib/quote.mjs';
 
 export const summary = 'Pay an approved Testnet invoice from the vault.';
-export const usage = `stellar agentpay pay <url> --order <file> --invoice <64 hex> --source <agent>
+export const usage = `stellar agentpay pay <url> --order <file> --source <agent> [--invoice <64 hex>]
 
+Without --invoice, ask the shop for one. The shop must issue invoices itself.
 Check the quote and registered invoice before reading the agent key.
 Use a Stellar CLI identity with an exportable key. If the result is
 unclear, check the Testnet ledger. Do not pay again.`;
@@ -33,14 +36,58 @@ async function checkedQuote(order, url, io) {
   }
 }
 
-async function checkInvoice({ stellar, fetchImpl }, agent, order, invoiceId) {
+const shopRefusals = {
+  UnknownProduct: 'The shop does not sell anything at this URL.',
+  QuoteAmountExceeded: 'The shop charges more than the approved price.',
+  UnknownVault: 'The shop does not recognize the vault code.',
+};
+
+// The shop decides what it sells at this URL, so the approved SKU is not sent. The vault compares the two.
+async function requestInvoice({ vault, mandateId, descriptor: d }, url, { fetchImpl, note }) {
+  const { INVOICE_PATH } = await import('../../sdk/merchant-invoices.mjs');
+  note('Asking the shop for an invoice...');
+  let res, body;
+  try {
+    res = await fetchImpl(d.origin + INVOICE_PATH, {
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(90_000),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ vault, mandateId, url, amountBoundStroops: d.amountBoundStroops, expiryLedger: d.expiryLedger }),
+    });
+    ({ body } = await readBody(res, 15_000, 16_384));
+  } catch {
+    throw new CliError('The shop did not answer the invoice request. Nothing was paid.', { hint: 'It is safe to try again.' });
+  }
+  if (res.status === 200 && body?.ok === true && hex32(body.invoiceId)) return body.invoiceId.toLowerCase();
+  if ([404, 405].includes(res.status)) {
+    throw new CliError('This shop does not issue invoices itself. Nothing was paid.', {
+      hint: 'Send it the order file, then pass its invoice ID with --invoice.',
+    });
+  }
+  const code = Object.hasOwn(shopRefusals, String(body?.code)) ? body.code : classifySorobanContractError(body?.code)?.code;
+  if (res.status === 409 && code) {
+    const reason = code === 'MandateMismatch' ? 'The shop sells a different item here than the one you approved.'
+      : shopRefusals[code] ?? `The vault rejected the shop's invoice (${code}).`;
+    throw refused(reason + ' Nothing was paid.', { code });
+  }
+  throw new CliError('The shop could not issue an invoice. Nothing was paid.', { hint: 'It is safe to try again.' });
+}
+
+async function checkInvoice({ stellar, fetchImpl }, agent, order, invoiceId, fresh) {
   const agentKey = await stellar.publicKey(agent);
   // A public account can simulate these views even when the agent has no XLM.
   const { merchant } = order.descriptor;
   const source = merchant.startsWith('G') ? merchant : agentKey;
   const view = (fn, args) => stellar.invoke({ contractId: order.vault, source, fn, args, readOnly: true });
+  const readInvoice = async () => {
+    // Another RPC node may need a moment to see an invoice that was just registered.
+    for (let left = fresh ? 4 : 0; ; left--) {
+      const invoice = await view('get_invoice', { invoice_id: invoiceId });
+      if (invoice || !left) return invoice;
+      await sleep(2_000);
+    }
+  };
   const [signer, invoice, ledger] = await Promise.all([
-    view('get_agent_signer', {}), view('get_invoice', { invoice_id: invoiceId }), currentLedger(fetchImpl),
+    view('get_agent_signer', {}), readInvoice(), currentLedger(fetchImpl),
   ]);
   if (signer !== Buffer.from(StrKey.decodeEd25519PublicKey(agentKey)).toString('hex')) {
     throw refused('--source is not the agent registered in this vault. Its key was not read.');
@@ -114,14 +161,15 @@ function outcome(result, order, invoiceId) {
 export async function run({ values, positionals, io }) {
   const { order: file, invoice, source } = values;
   if (positionals.length !== 1 || !positionals[0].trim() || !file?.trim() || !source?.trim()
-      || !hex32(invoice) || [file, source].some(hasSeed)) {
-    throw usageError('Provide one URL, --order <file>, --invoice <64 hex> and --source <agent>.');
+      || (invoice !== undefined && !hex32(invoice)) || [file, source].some(hasSeed)) {
+    throw usageError('Provide one URL, --order <file>, --source <agent> and, if you have it, --invoice <64 hex>.');
   }
-  const invoiceId = invoice.toLowerCase();
   const order = readOrder(file);
-  const quote = await checkedQuote(order, positionals[0], io);
+  let quote = await checkedQuote(order, positionals[0], io);
   const { url } = quote;
-  const amount = await checkInvoice(io, source, order, invoiceId);
+  const invoiceId = invoice?.toLowerCase() ?? await requestInvoice(order, url, io);
+  const amount = await checkInvoice(io, source, order, invoiceId, !invoice);
+  if (!invoice) quote = await checkedQuote(order, url, io); // Registering an invoice takes long enough for a quote to go stale.
   // The shop may offer several prices. Pay the one on the invoice, if it is still valid.
   const invoicedOffer = () => {
     const { ok, offer, reasons } = checkOrder(order, { url, quote, amount, now: io.now });

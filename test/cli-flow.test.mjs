@@ -10,6 +10,7 @@ import { main } from '../cli/stellar-agentpay.mjs';
 import { createStellar } from '../cli/lib/stellar.mjs';
 import { formatUnits } from '../cli/lib/quote.mjs';
 import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
+import { vaultCode } from './vault-code-fixture.mjs';
 import { computeX402SigningDigest } from '../x402/vault-signer.mjs';
 import { createMppStellarChargeChallenge, deserializeMppCredential, serializeMppChallenge, serializeMppReceipt } from '../sdk/mpp-wire.mjs';
 import * as sdk from '../x402/node_modules/@stellar/stellar-sdk/lib/esm/index.js';
@@ -38,7 +39,9 @@ function offline(t, url, state) {
   t.mock.method(globalThis, 'fetch', (target, init) => {
     if (target === 'https://soroban-testnet.stellar.org') {
       assert.equal(init.method, 'POST');
-      assert.equal(JSON.parse(init.body).method, 'getLatestLedger');
+      const { method } = JSON.parse(init.body);
+      if (method === 'getLedgerEntries') return vaultCode();
+      assert.equal(method, 'getLatestLedger');
       return Response.json({ result: { sequence: ledger } });
     }
     assert.equal(target, url);

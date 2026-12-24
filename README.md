@@ -76,7 +76,7 @@ npm link
 stellar agentpay demo
 ```
 
-The demo approves a product, has the vault refuse a different one at the same price, pays, then has a second payment refused. `stellar agentpay quote <url>` reads the price from an x402 or MPP endpoint without paying. Paying needs a shop that registers invoices with the vault. [Plugin guide](docs/stellar-cli.md)
+The demo approves a product, has the vault refuse a different one at the same price, pays, then has a second payment refused. `stellar agentpay quote <url>` reads the price from an x402 or MPP endpoint without paying. Paying needs a shop that registers invoices with the vault. The example shop does this itself, from its own catalog. [Plugin guide](docs/stellar-cli.md)
 
 ## What has run on Stellar
 

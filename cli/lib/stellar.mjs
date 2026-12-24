@@ -36,8 +36,8 @@ function flags(args = {}) {
 }
 
 function secretError() {
-  return new CliError('Stellar CLI could not export the agent secret.', {
-    hint: 'Check the agent identity and config directory. A secure store or Ledger may block key export.',
+  return new CliError('Stellar CLI could not export the secret key.', {
+    hint: 'Check the identity and config directory. A secure store or Ledger may block key export.',
   });
 }
 

@@ -7,6 +7,7 @@ import * as sdk from '../x402/node_modules/@stellar/stellar-sdk/lib/esm/index.js
 import { createMppStellarChargeChallenge, serializeMppChallenge, serializeMppReceipt } from '../sdk/mpp-wire.mjs';
 import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import { run } from '../cli/commands/pay.mjs';
+import { INVOICE_PATH } from '../sdk/merchant-invoices.mjs';
 
 const { x402 } = JSON.parse(fs.readFileSync(new URL('../testdata/vectors-v64.json', import.meta.url)));
 const passphrase = sdk.Networks.TESTNET;
@@ -69,7 +70,7 @@ for (const lib of new Set([sdk, requireX402('@stellar/stellar-sdk')])) {
   }));
 }
 
-function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent, offers } = {}) {
+function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent, offers, shop } = {}) {
   const events = [];
   const values = { order: protocol + '.json', invoice: invoiceId.toUpperCase(), source: 'agent', ...args };
   const io = {
@@ -94,6 +95,13 @@ function attempt({ protocol = 'x402', invoice, args, target = url, change, reply
     },
     async fetchImpl(request, init) {
       if (request === 'https://soroban-testnet.stellar.org') return Response.json({ result: { sequence: ledger } });
+      if (shop && request === 'https://shop.invalid' + INVOICE_PATH) {
+        events.push('request');
+        assert.equal(init.redirect, 'manual');
+        assert.deepEqual(JSON.parse(init.body),
+          { vault, mandateId, url, amountBoundStroops: amount, expiryLedger: descriptor.expiryLedger });
+        return shop();
+      }
       assert.equal(request, url);
       assert.equal(init.redirect, 'manual');
       assert.equal(init.method, 'GET');
@@ -227,4 +235,37 @@ test('text that looks like JSON stays text, and a contradictory MPP settlement i
   }
   const lost = attempt({ protocol: 'mpp', reply: () => Response.json({ mppSettlement: { txHash } }) });
   await assert.rejects(lost.result, { exitCode: 4, message: new RegExp(txHash) });
+});
+
+for (const protocol of ['x402', 'mpp']) test(`${protocol} pay can ask the shop for the invoice`, async () => {
+  const { result, events } = attempt({ protocol, args: { invoice: undefined }, shop: () => Response.json({ ok: true, invoiceId }) });
+  assert.equal((await result).data.invoiceId, invoiceId);
+  assert.deepEqual(events, ['quote', 'request', 'invoice', 'quote', 'key', 'signed']);
+});
+
+test('an invoice from the shop is still checked against the approval', async () => {
+  const { result, events } = attempt({
+    args: { invoice: undefined }, shop: () => Response.json({ ok: true, invoiceId }), invoice: { purpose_hash: '00'.repeat(32) },
+  });
+  await assert.rejects(result, { exitCode: 3, code: 'MandateMismatch' });
+  assert.deepEqual(events, ['quote', 'request', 'invoice']);
+});
+
+test('a shop that refuses or cannot issue an invoice stops the payment before the key is read', async () => {
+  const no = (code, status = 409) => () => Response.json({ ok: false, code }, { status });
+  for (const [shop, expected] of [
+    [no('MandateMismatch'), { exitCode: 3, code: 'MandateMismatch', message: /different item/ }],
+    [no('UnknownProduct'), { exitCode: 3, code: 'UnknownProduct' }],
+    [no('MandateExceeded'), { exitCode: 3, code: 'MandateExceeded' }],
+    [no('\u001b[31mfree text'), { exitCode: 1, message: /^The shop could not issue an invoice/ }],
+    [no('constructor'), { exitCode: 1 }],
+    [() => new Response('Cannot POST', { status: 404 }), { exitCode: 1, hint: /--invoice/ }],
+    [() => new Response(null, { status: 302, headers: { location: 'https://evil.invalid' } }), { exitCode: 1 }],
+    [() => Response.json({ ok: true, invoiceId: 'nope' }), { exitCode: 1 }],
+    [() => { throw new Error('offline'); }, { exitCode: 1, message: /did not answer/ }],
+  ]) {
+    const { result, events } = attempt({ args: { invoice: undefined }, shop });
+    await assert.rejects(result, expected);
+    assert.deepEqual(events, ['quote', 'request']);
+  }
 });
