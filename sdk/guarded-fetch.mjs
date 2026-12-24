@@ -88,7 +88,22 @@ function validAtomicInt(atomic) {
   return BigInt(atomic) > 0n;
 }
 
-function parseQuote(res, body) {
+// A 402 may list several offers. Take the first one that fits the approved order
+// and its limits. If none fits, keep the first so the caller reports why.
+function chooseOffer(accepts, limits) {
+  if (!limits) return accepts[0];
+  const caps = [limits.maxAtomic, limits.commitment?.amountBoundStroops].filter((v) => v != null).map(BigInt);
+  const fits = (offer) => {
+    const atomic = offer?.amount ?? offer?.maxAmountRequired;
+    return validAtomicInt(atomic)
+      && !quoteBindingIssue(offer, limits)
+      && caps.every((cap) => BigInt(atomic) <= cap)
+      && (limits.expectedAtomic == null || BigInt(atomic) === BigInt(limits.expectedAtomic));
+  };
+  return accepts.find(fits) ?? accepts[0];
+}
+
+function parseQuote(res, body, limits) {
   // 1. x402 v2: base64 JSON in the payment-required header.
   const header = res?.headers?.get?.('payment-required') || res?.headers?.get?.('x-payment-required');
   const wwwAuth = res?.headers?.get?.('www-authenticate');
@@ -99,7 +114,7 @@ function parseQuote(res, body) {
   if (header) {
     try {
       const decoded = JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
-      req = decoded.accepts?.[0] || decoded;
+      req = (Array.isArray(decoded.accepts) && chooseOffer(decoded.accepts, limits)) || decoded;
       const rawAtomic = req.amount ?? req.maxAmountRequired;
       if (!validAtomicInt(rawAtomic)) return null;
       atomic = BigInt(rawAtomic);
@@ -133,7 +148,7 @@ function parseQuote(res, body) {
     )
   ) {
     // 3. Direct x402 v2 PaymentRequired / PaymentRequirements object (e.g. `verifyFinalQuote(quote)`).
-    req = Array.isArray(body.accepts) ? (body.accepts[0] || body) : body;
+    req = Array.isArray(body.accepts) ? (chooseOffer(body.accepts, limits) || body) : body;
     const rawAtomic = req.amount ?? req.maxAmountRequired;
     if (!validAtomicInt(rawAtomic)) return null;
     atomic = BigInt(rawAtomic);
@@ -192,15 +207,15 @@ function quoteBindingMismatch(quote, opts) {
   return quoteBindingIssue(quote, opts)?.message ?? null;
 }
 
-function parseCandidateQuote(candidate) {
+function parseCandidateQuote(candidate, limits) {
   if (candidate == null) return null;
   if (typeof candidate === 'number' || typeof candidate === 'string') {
     const atomic = parseAtomicPrice(candidate);
     return atomic === null ? null : { amount: quoteAmount(atomic), atomic };
   }
   if (typeof candidate === 'object') {
-    if (candidate.headers?.get) return parseQuote(candidate, candidate.body ?? null);
-    return parseQuote(null, candidate);
+    if (candidate.headers?.get) return parseQuote(candidate, candidate.body ?? null, limits);
+    return parseQuote(null, candidate, limits);
   }
   return null;
 }
@@ -220,7 +235,9 @@ export function assertFinalQuote(finalQuote, {
   expectedAsset,
   expectedNetwork,
 } = {}) {
-  const parsed = parseCandidateQuote(finalQuote);
+  const parsed = parseCandidateQuote(finalQuote, {
+    expectedMerchant, expectedAsset, expectedNetwork, commitment, expectedAtomic, maxAtomic: maxAmount == null ? null : parseAtomicPrice(maxAmount),
+  });
   if (!parsed) {
     throw new Error('Final quote has an invalid or missing price; refusing to sign.');
   }
@@ -546,7 +563,8 @@ export async function guardedFetch(url, {
     };
   }
 
-  const quote = parseQuote(first, quoteBody);
+  const binding = { expectedMerchant, expectedAsset, expectedNetwork, commitment };
+  const quote = parseQuote(first, quoteBody, { ...binding, maxAtomic: maxAmountAtomic });
   if (!quote) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', reason: 'unparseable-402' });
     return {
@@ -555,7 +573,6 @@ export async function guardedFetch(url, {
       reason: 'could not parse 402 quote; refusing to pay blind',
     };
   }
-  const binding = { expectedMerchant, expectedAsset, expectedNetwork, commitment };
   const bindingIssue = quoteBindingIssue(quote, binding);
   if (bindingIssue) {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, reason: 'quote-binding-mismatch' });

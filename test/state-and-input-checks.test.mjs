@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Keypair } from '@stellar/stellar-sdk';
 import { createMppStellarChargeChallenge, deserializeMppChallenge } from '../sdk/mpp-wire.mjs';
+import { guardedFetch } from '../sdk/guarded-fetch.mjs';
+import { fittingOffers } from '../x402/vault-x402.mjs';
 import { startLocalMppChargeServer } from '../x402/vault-mpp.mjs';
 import { summarizePilotDirectory, validatePilotReport } from '../scripts/verify-pilot-reports.mjs';
 
@@ -49,6 +51,40 @@ test('MCP answers every request that has an id and checks argument types', () =>
   assert.equal(proc.status, 0, proc.stderr);
   const replies = proc.stdout.trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(replies.map((r) => [r.id, r.error?.code]), [['n', -32601], ['u', -32602]]);
+});
+
+test('a wallet takes the first offer that fits the order, and refuses when none does', async () => {
+  const good = { scheme: 'exact', network: 'stellar:testnet', payTo: 'SHOP', asset: 'XLM', amount: '100000' };
+  const bad = [{ ...good, payTo: 'OTHER' }, { ...good, asset: 'USDC' }, { ...good, amount: '90000000' }];
+  const buy = async (accepts) => {
+    const paid = [];
+    const header = Buffer.from(JSON.stringify({ x402Version: 2, accepts })).toString('base64');
+    const result = await guardedFetch('http://shop.test/x', {
+      maxAmount: 1, purpose: 'data', expectedMerchant: 'SHOP', expectedAsset: 'XLM', expectedNetwork: 'stellar:testnet',
+      fetchImpl: async () => (paid.length ? new Response('{"ok":true}') : new Response(null, { status: 402, headers: { 'payment-required': header } })),
+      pay: async ({ quote, verifyFinalQuote }) => {
+        verifyFinalQuote({ headers: new Headers({ 'payment-required': header }) });
+        paid.push(quote);
+        return { receipt: { txHash: 'a'.repeat(64) } };
+      },
+    });
+    return { paid, result };
+  };
+  const { paid, result } = await buy([...bad, good]);
+  assert.equal(result.decision, 'allow', result.reason);
+  assert.deepEqual(paid, [good]);
+  const none = await buy(bad);
+  assert.deepEqual([none.result.decision, none.result.code, none.paid.length], ['reject', 'QuotePayeeMismatch', 0]);
+
+  const limits = { payTo: 'SHOP', asset: 'XLM', maxAtomic: 10_000_000n };
+  assert.deepEqual(fittingOffers([...bad, good], limits), [good]);
+  assert.deepEqual(fittingOffers(bad, limits), bad);
+});
+
+test('MCP request ids must be a string or an integer', () => {
+  const lines = ['null', '1.5', '7', '"s"'].map((id) => `{"jsonrpc":"2.0","id":${id},"method":"ping"}`);
+  const proc = spawnSync(process.execPath, ['mcp/server.mjs'], { input: lines.join('\n') + '\n', encoding: 'utf8', timeout: 30_000 });
+  assert.deepEqual(proc.stdout.trim().split('\n').map((l) => JSON.parse(l)).map((r) => [r.id, r.error?.code]), [[null, -32600], [null, -32600], [7, undefined], ['s', undefined]]);
 });
 
 test('the dashboard rejects malformed previews and amounts before doing anything', async () => {

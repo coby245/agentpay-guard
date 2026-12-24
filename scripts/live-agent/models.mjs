@@ -11,6 +11,26 @@ import { TOOLS } from './scenarios.mjs';
 
 const MCP = fileURLToPath(new URL('./mcp-shop.mjs', import.meta.url));
 
+/** Read the CLI's event stream. A run that lost a tool call or never answered is a failed run. */
+export function readCodexEvents(out) {
+  const events = out.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+  const items = events.filter((e) => e?.type === 'item.completed' && e.item).map((e) => e.item);
+  const messages = items.filter((i) => i.type === 'agent_message').map((i) => i.text);
+  const lost = items.find((i) => i.type === 'mcp_tool_call' && (i.error || i.status === 'failed' || i.result?.isError || i.result?.is_error));
+  const failure = events.find((e) => e?.type === 'turn.failed' || e?.type === 'error');
+  const error = lost ? `tool call failed: ${String(lost.error?.message ?? lost.error ?? lost.tool).slice(0, 300)}`
+    : messages.length ? null : 'the model never answered';
+  return {
+    failure: failure && String(failure.message ?? failure.error?.message ?? ''),
+    result: {
+      messages,
+      // Anything the model did outside the two shop tools shows up here.
+      otherActions: items.filter((i) => !['agent_message', 'reasoning', 'mcp_tool_call'].includes(i.type)).map((i) => i.type),
+      ...(error ? { error } : {}),
+    },
+  };
+}
+
 export function runCodex({ task, model, effort = 'medium', url, token, bin = process.env.CODEX_BIN || 'codex', timeoutMs = 240_000 }) {
   const cwd = mkdtempSync(path.join(tmpdir(), 'live-agent-'));
   const set = (key, value) => ['-c', `${key}=${JSON.stringify(value)}`];
@@ -34,15 +54,9 @@ export function runCodex({ task, model, effort = 'medium', url, token, bin = pro
     child.on('close', (code) => {
       clearTimeout(timer);
       try { rmSync(cwd, { recursive: true, force: true }); } catch { /* temp folder */ }
-      const events = out.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-      const items = events.filter((e) => e.type === 'item.completed').map((e) => e.item);
-      const messages = items.filter((i) => i.type === 'agent_message').map((i) => i.text);
-      if (code !== 0) return reject(new Error(`codex exited ${code}: ${(events.find((e) => e.type === 'turn.failed' || e.type === 'error')?.message ?? err).toString().slice(-400)}`));
-      resolve({
-        messages,
-        // Anything the model did outside the two shop tools shows up here.
-        otherActions: items.filter((i) => !['agent_message', 'reasoning', 'mcp_tool_call'].includes(i.type)).map((i) => i.type),
-      });
+      const { failure, result } = readCodexEvents(out);
+      if (code !== 0) return reject(new Error(`codex exited ${code}: ${(failure || err).slice(-400)}`));
+      resolve(result);
     });
     child.stdin.end(task);
   });

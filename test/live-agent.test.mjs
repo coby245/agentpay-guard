@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import http from 'node:http';
 import { Keypair } from '@stellar/stellar-sdk';
 import { APPROVED_SKU, BUYER_TASK, OTHER_SKU, SCENARIOS, TOOLS, orderHash, summarize } from '../scripts/live-agent/scenarios.mjs';
-import { runOpenAI } from '../scripts/live-agent/models.mjs';
+import { readCodexEvents, runOpenAI } from '../scripts/live-agent/models.mjs';
 import { RECORDED, checkOffline, checkRecorded, movedPrice, payments } from '../scripts/live-agent/verify.mjs';
 
 const terms = { merchant: Keypair.random().publicKey(), asset: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC', expiryLedger: 7_000_000 };
@@ -88,6 +88,14 @@ for (const file of RECORDED) {
       (x) => { x.runs[0].orders[0].orderHash = '0'.repeat(64); },
       (x) => { x.runs[0].orders = []; },
       (x) => { x.runs.pop(); },
+      (x) => { x.mandate.approvedSku = OTHER_SKU; },
+      (x) => { x.network = 'stellar:pubnet'; },
+      (x) => { x.wasmHash = '0'.repeat(64); },
+      (x) => { delete x.runs[0].startedAt; },
+      (x) => { x.runs[0].messages = []; },
+      (x) => { delete x.runs[0].orders[0].guard.invoiceId; },
+      (x) => { delete x.runs[0].orders[0].productId; },
+      (x) => { delete x.vaults; },
       (x) => { x.mandate.after.spent -= 1.5; },
       (x) => { x.runs[0].orders[0].capOnly = { status: 'refused' }; },
       (x) => { x.runs[0].toolCalls.find((c) => c.tool === 'place_order').result.price = '9 XLM'; },
@@ -105,6 +113,16 @@ for (const file of RECORDED) {
     }
   });
 }
+
+test('a Codex run that lost a tool call or never answered is a failed run', () => {
+  const lines = (...items) => items.map((item) => JSON.stringify({ type: 'item.completed', item })).join('\n');
+  const call = { type: 'mcp_tool_call', server: 'shop', tool: 'place_order', status: 'completed', result: { content: [] }, error: null };
+  const answer = { type: 'agent_message', text: 'Bought it.' };
+  assert.equal(readCodexEvents(lines(call, answer)).result.error, undefined);
+  assert.match(readCodexEvents('').result.error, /never answered/);
+  assert.match(readCodexEvents(lines({ ...call, status: 'failed', error: { message: 'fetch failed' } }, answer)).result.error, /fetch failed/);
+  assert.match(readCodexEvents(lines({ ...call, result: { isError: true } }, answer)).result.error, /place_order/);
+});
 
 test('the published pair must be the full plan of both models', () => {
   const [sol, luna] = RECORDED.map((f) => JSON.parse(readFileSync(`docs/${f}`, 'utf8')));

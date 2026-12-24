@@ -174,6 +174,14 @@ async function readPaidBody(response, maxBodyBytes) {
   }
 }
 
+/** Offers that fit the approved order. If none fits, all are returned so the caller reports why. */
+export function fittingOffers(accepts, { network = null, payTo = null, asset = null, maxAtomic = null } = {}) {
+  const fits = accepts.filter((o) => (network === null || o?.network === network)
+    && (payTo === null || o?.payTo === payTo) && (asset === null || o?.asset === asset)
+    && (maxAtomic === null || (/^\d+$/.test(String(o?.amount ?? '')) && BigInt(o.amount) <= maxAtomic)));
+  return fits.length ? fits : accepts;
+}
+
 export function assertUrlAndCommitmentMatch(target, commitment, approvedCommitmentHash) {
   const normalized = normalizePurchaseDescriptor(commitment);
   const candidateHash = computePurchaseCommitment(normalized);
@@ -255,7 +263,12 @@ export async function payHttp402FromVault({
     rpcUrl: rpcUrl ?? defaultRpc,
     networkPassphrase: passphrase,
   });
-  const requirement = client.selectPaymentRequirements(paymentRequired.x402Version, filteredAccepts);
+  const bounds = [cap, normalizedCommitment ? BigInt(normalizedCommitment.amountBoundStroops) : null].filter((v) => v !== null);
+  const supported = filteredAccepts.filter((offer) => offer?.scheme === 'exact');
+  const requirement = client.selectPaymentRequirements(paymentRequired.x402Version, fittingOffers(supported.length ? supported : filteredAccepts, {
+    network: resolvedExpectedNetwork, payTo: resolvedExpectedPayTo, asset: resolvedExpectedAsset,
+    maxAtomic: bounds.length ? bounds.reduce((a, b) => (a < b ? a : b)) : null,
+  }));
   for (const [field, expected] of [
     ['network', resolvedExpectedNetwork], ['payTo', resolvedExpectedPayTo], ['asset', resolvedExpectedAsset],
   ]) {

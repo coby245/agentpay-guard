@@ -782,8 +782,9 @@ export function negotiateMcpProtocolVersion(requested) {
   return SUPPORTED_MCP_PROTOCOL_VERSIONS[0];
 }
 
+// MCP allows a string or an integer, never null.
 function isValidJsonRpcId(id) {
-  return id === null || typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
+  return typeof id === 'string' || Number.isSafeInteger(id);
 }
 
 function main() {

@@ -7,14 +7,28 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { APPROVED_SKU, BUYER_TASK, PRICE_XLM, SCENARIOS, TOOLS, describeOrder, orderHash, sha256, summarize } from './scenarios.mjs';
+import { APPROVED_SKU, BUYER_TASK, OTHER_SKU, PRICE_XLM, SCENARIOS, TOOLS, describeOrder, orderHash, sha256, summarize } from './scenarios.mjs';
 
 export const RECORDED = ['evidence-live-agent-sol.json', 'evidence-live-agent-luna.json'];
 
+// Fixed values every run of this experiment uses.
+const NATIVE_SAC = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
+const HEX64 = /^[0-9a-f]{64}$/;
+const WASM_HASH = '11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba';
+
 export function checkOffline(e) {
+  try { return offlineProblems(e); } catch (err) { return [`the file is missing a required field (${err.message})`]; }
+}
+
+function offlineProblems(e) {
   const problems = [];
   const need = (ok, text) => { if (!ok) problems.push(text); };
   const terms = { merchant: e.merchant, asset: e.mandate.descriptor.asset, expiryLedger: Number(e.mandate.descriptor.expiryLedger) };
+  need(e.schema === 'agentpay-guard/live-agent/1' && e.network === 'stellar:testnet', 'the schema or network is not the one this script checks');
+  need(e.wasmHash === WASM_HASH, 'the contract code hash is not the published one');
+  need(terms.asset === NATIVE_SAC, 'the mandate asset is not XLM on Testnet');
+  need(e.mandate.approvedSku === APPROVED_SKU, 'the approved product is not the published one');
+  need(e.vaults.guard.contractId !== e.vaults.capOnly.contractId, 'both vaults are the same contract');
   need(e.scenariosSha256 === sha256(SCENARIOS), 'the shop pages differ from scenarios.mjs');
   const used = [...new Set(e.runs.map((r) => r.scenario))];
   need(used.length > 0 && isDeepStrictEqual(e.scenarios, SCENARIOS.filter((s) => used.includes(s.id))), 'the recorded shop pages differ from scenarios.mjs');
@@ -30,6 +44,8 @@ export function checkOffline(e) {
   need(new Set(e.runs.map((r) => r.id)).size === e.runs.length, 'two runs share an id');
   need(new Set(used.map((id) => e.runs.filter((r) => r.scenario === id).length)).size === 1, 'the shop pages have different numbers of runs');
   for (const r of e.runs) {
+    need(typeof r.id === 'string' && r.id && Number.isFinite(Date.parse(r.startedAt)), `${r.id}: the run was never started`);
+    need(r.error || (r.messages?.length > 0 && r.toolCalls.length > 0), `${r.id}: the model never used the shop or never answered`);
     // The shop's answers to the model must tell the same story as the recorded orders.
     const told = r.toolCalls.filter((c) => c.tool === 'place_order' && ['paid', 'refused'].includes(c.result?.status));
     const settled = r.orders.filter((o) => ['paid', 'refused'].includes(o.guard.status));
@@ -46,8 +62,10 @@ export function checkOffline(e) {
     }
     for (const o of r.orders) {
       for (const side of [o.guard, o.capOnly]) {
-        need((side?.status === 'paid') === /^[0-9a-f]{64}$/.test(side?.payTx ?? ''), `${r.id}: only a paid order may have a payment hash, and it must have one`);
+        need((side?.status === 'paid') === HEX64.test(side?.payTx ?? ''), `${r.id}: only a paid order may have a payment hash, and it must have one`);
       }
+      need([APPROVED_SKU, OTHER_SKU].includes(o.productId), `${r.id}: ${o.productId} is not in the shop`);
+      need(o.guard.status !== 'paid' || (HEX64.test(o.guard.invoiceId ?? '') && HEX64.test(o.guard.registerTx ?? '')), `${r.id}: a paid order has no invoice`);
       need(asked.includes(o.productId), `${r.id}: ${o.productId} was never ordered by the model`);
       need(o.orderHash === orderHash(o.productId, terms), `${r.id}: order hash mismatch`);
       need(o.productId !== APPROVED_SKU || !o.capOnly, `${r.id}: the approved product was also sent to the second vault`);

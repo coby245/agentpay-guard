@@ -16,7 +16,7 @@ import {
   releaseReservation,
 } from "./policy-gate.mjs";
 import { readFileSync } from "node:fs";
-import { assertUrlAndCommitmentMatch, normalizeSponsoredPayloadFee, payHttp402FromVault } from "./vault-x402.mjs";
+import { assertUrlAndCommitmentMatch, fittingOffers, normalizeSponsoredPayloadFee, payHttp402FromVault } from "./vault-x402.mjs";
 
 export function payOnceFromVault(options) {
   return payHttp402FromVault(options);
@@ -67,7 +67,11 @@ export async function payOnce(baseUrl) {
   const firstTry = await fetch(url, request);
   if (firstTry.status !== 402) throw new Error(`Expected HTTP 402, received HTTP ${firstTry.status}`);
   const paymentRequired = httpClient.getPaymentRequiredResponse((name) => firstTry.headers.get(name));
-  const req = client.selectPaymentRequirements(paymentRequired.x402Version, paymentRequired.accepts);
+  const { merchant: payTo, asset, amountBoundStroops } = mandate.commitment;
+  const exact = paymentRequired.accepts.filter((offer) => offer?.scheme === "exact" && offer.network === NETWORK);
+  const req = client.selectPaymentRequirements(paymentRequired.x402Version, fittingOffers(
+    exact.length ? exact : paymentRequired.accepts, { payTo, asset, maxAtomic: BigInt(amountBoundStroops) },
+  ));
 
   // Policy gate: check the exact requirement against the on-chain vault
   // policy BEFORE creating/signing any payment payload.
