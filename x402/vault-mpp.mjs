@@ -33,6 +33,7 @@ import {
   computePurchaseCommitment,
   normalizePurchaseDescriptor,
 } from '../sdk/purchase-commitment.mjs';
+import { parseBody } from '../sdk/guarded-fetch.mjs';
 import { classifySorobanContractError } from '../sdk/problem-details.mjs';
 import { PROBLEM_CONTENT_TYPE } from '../sdk/problem-details.mjs';
 import { createVaultSmartSigner } from './vault-signer.mjs';
@@ -507,8 +508,7 @@ export async function payMppFromVault({
     throw err;
   }
 
-  let body = text;
-  try { body = JSON.parse(text); } catch { /* plain text */ }
+  const body = parseBody(text);
   const paymentUncertain = !receipt && body?.paymentUncertain === true;
   const uncertainHash = paymentUncertain && /^[0-9a-f]{64}$/.test(body.txHash) ? body.txHash : null;
 

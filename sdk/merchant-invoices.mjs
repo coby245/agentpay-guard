@@ -2,7 +2,7 @@
 // The shop looks the product up in its own catalog. It never takes the product or price from the buyer.
 import { randomBytes } from 'node:crypto';
 import { Contract, StrKey, xdr } from '@stellar/stellar-sdk';
-import { RPC_URL, latestLedger, readInvoice, registerInvoice, toStroops } from '../src/contract.mjs';
+import { RPC_URL, latestLedger, parseExactStroops, readInvoice, registerInvoice } from '../src/contract.mjs';
 import { canonicalizeQuery, computePurchaseCommitment } from './purchase-commitment.mjs';
 
 export const INVOICE_PATH = '/.well-known/agentpay-guard/invoice';
@@ -43,7 +43,8 @@ const pageKey = ({ origin, path, query }) => JSON.stringify([origin, path, query
 
 function validRequest(r) {
   return StrKey.isValidContract(r?.vault) && hex32(r.mandateId) && typeof r.url === 'string'
-    && /^[1-9]\d{0,37}$/.test(r.amountBoundStroops) && typeof r.amountBoundStroops === 'string'
+    && /^[1-9]\d{0,38}$/.test(r.amountBoundStroops) && typeof r.amountBoundStroops === 'string'
+    && BigInt(r.amountBoundStroops) < 2n ** 127n
     && /^[1-9]\d{0,9}$/.test(r.expiryLedger) && typeof r.expiryLedger === 'string' && Number(r.expiryLedger) <= 0xffff_ffff;
 }
 
@@ -58,8 +59,9 @@ const live = { isGuardVault, latestLedger, readInvoice, registerInvoice };
 export function createInvoiceDesk({ merchantKeypair, catalog, lifetimeLedgers = 720 }, api = live) {
   const merchant = merchantKeypair.publicKey();
   const items = new Map(catalog.map(({ url, sku, price, asset }) => {
-    const at = page(url);
-    return [pageKey(at), { at, sku, price, asset, amount: BigInt(toStroops(price)) }];
+    const at = page(url), amount = parseExactStroops(price);
+    if (!amount) throw new TypeError(`Set a positive price with up to 7 decimals for ${url}.`);
+    return [pageKey(at), { at, sku, price, asset, amount }];
   }));
   const open = new Map();
   let queue = Promise.resolve(), waiting = 0;
@@ -68,15 +70,16 @@ export function createInvoiceDesk({ merchantKeypair, catalog, lifetimeLedgers = 
     const { vault, mandateId, amountBoundStroops, expiryLedger } = request;
     const key = JSON.stringify([vault, mandateId, amountBoundStroops, expiryLedger, pageKey(item.at)]);
     const now = await api.latestLedger();
+    const end = Math.min(now + lifetimeLedgers, Number(expiryLedger));
+    if (end <= now + 1) return refuse('MandateExpired');
     const previous = open.get(key);
     // A repeated request gets the same invoice until it is paid, cancelled or about to expire.
-    if (previous && previous.expiryLedger > now + 60) {
+    // Near the end of the approval a new invoice would not last any longer.
+    if (previous && (previous.expiryLedger > now + 60 || previous.expiryLedger === end)) {
       const saved = await api.readInvoice(vault, merchant, previous.invoiceId);
       if (saved && !saved.used && !saved.cancelled) return previous;
     }
     open.delete(key);
-    const end = Math.min(now + lifetimeLedgers, Number(expiryLedger));
-    if (end <= now + 1) return refuse('MandateExpired');
     if (!await api.isGuardVault(vault)) return refuse('UnknownVault');
     const purposeHashHex = computePurchaseCommitment({
       version: 2, network: 'stellar:testnet', asset: item.asset, merchant, method: 'GET', ...item.at,

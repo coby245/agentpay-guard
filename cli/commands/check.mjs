@@ -1,6 +1,6 @@
 import { refused, usage as usageError } from '../lib/errors.mjs';
-import { checkOrder, readOrder, urlDifferences } from '../lib/order.mjs';
-import { formatUnits, readQuote } from '../lib/quote.mjs';
+import { checkOrder, readOrder, requestParts, urlDifferences } from '../lib/order.mjs';
+import { asksNoPayment, formatUnits, readQuote } from '../lib/quote.mjs';
 
 export const summary = 'Compare a fresh quote with a saved order without signing.';
 export const usage = `stellar agentpay check <url> --order <file>
@@ -14,6 +14,7 @@ export async function run({ values, positionals, io }) {
     throw usageError('Use stellar agentpay check <url> --order <file>.');
   }
   const [url] = positionals;
+  requestParts(url); // A malformed URL is a usage error, not a mismatch.
   const order = readOrder(values.order);
   const mismatch = (reasons) => refused(reasons.join(' '), { code: 'MandateMismatch', details: { reasons } });
   const differences = urlDifferences(order.descriptor, url);
@@ -21,7 +22,7 @@ export async function run({ values, positionals, io }) {
   let quote;
   try { quote = await readQuote(url, { fetchImpl: io.fetchImpl, protocol: order.protocol }); }
   catch (error) {
-    if (error.details?.status) throw mismatch([error.message]);
+    if (asksNoPayment(error)) throw mismatch([error.message]);
     throw error;
   }
   const { ok, offer, reasons } = checkOrder(order, { url, quote, now: io.now });

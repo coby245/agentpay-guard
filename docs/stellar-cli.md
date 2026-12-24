@@ -106,10 +106,11 @@ The agent asks the shop for an invoice, checks it on Testnet against the approva
 
 ### See a different item refused
 
-Stop the shop and start it again selling another item at the same URL and price. Approve `daily-signal` once more with `--out order2.json`, then try to pay with that order.
+Stop the shop and start it again selling another item at the same URL and price. Approve `daily-signal` once more, then try to pay with that order. `VAULT_ID` is the same vault.
 
 ```sh
 node examples/mpp-shop.mjs shop --sku weekly-signal
+stellar agentpay approve http://127.0.0.1:4022/mpp/signal --vault VAULT_ID --source buyer --sku daily-signal --max-price 1.5 --max-total 1.5 --out order2.json
 stellar agentpay pay http://127.0.0.1:4022/mpp/signal --order order2.json --source agent
 ```
 
@@ -117,18 +118,27 @@ The command exits with code 3 and `MandateMismatch`. The quote looks identical, 
 
 ## Issue invoices from your own shop
 
-[`sdk/merchant-invoices.mjs`](../sdk/merchant-invoices.mjs) does the shop's side. Give it the shop's key and its catalog, and call `issue(request)` from a POST route at `/.well-known/agentpay-guard/invoice`. [`examples/mpp-shop.mjs`](../examples/mpp-shop.mjs) is a complete shop.
+[`sdk/merchant-invoices.mjs`](../sdk/merchant-invoices.mjs) does the shop's side. Give it the shop's key and its catalog, and serve it at `/.well-known/agentpay-guard/invoice`. [`examples/mpp-shop.mjs`](../examples/mpp-shop.mjs) is a complete shop.
 
 ```js
 const desk = createInvoiceDesk({ merchantKeypair, catalog: [
   { url: 'https://shop.example/signal', sku: 'daily-signal', price: '1.5', asset: NATIVE_SAC },
 ] });
-const result = await desk.issue(request); // { ok: true, invoiceId, ... } or { ok: false, code }
+app.post(desk.path, express.json({ limit: '8kb' }), async (req, res) => {
+  try {
+    const result = await desk.issue(req.body); // { ok: true, invoiceId, ... } or { ok: false, code }
+    res.status(result.ok ? 200 : 409).json(result);
+  } catch {
+    res.status(503).json({ ok: false, code: 'InvoiceNotConfirmed' });
+  }
+});
 ```
 
-- The request holds the vault, mandate ID, URL, price ceiling and expiry. The product and price always come from the shop's catalog.
+- Keep these status codes. The plugin expects 200 with an invoice ID, 409 for a refusal and 503 when Testnet gave no clear answer.
+- The JSON request holds five strings: `vault`, `mandateId`, `url`, `amountBoundStroops` and `expiryLedger`.
+- The product and price always come from the shop's catalog.
 - The shop signs only for contracts that run the published vault code. A different contract could misuse the shop's signature.
-- The shop pays the Testnet fee for each invoice. A refused invoice stops in simulation and costs nothing. A repeated request returns the same invoice until it is paid.
+- The shop pays the Testnet fee for each invoice. A refused invoice stops in simulation and costs nothing. A repeated request returns the same unpaid invoice while the shop still remembers it. After a restart or a lost Testnet reply, the shop may register another one. The approved total still limits what the agent can pay.
 - Add your own rate limit before exposing the route.
 
 ### Register an invoice by hand

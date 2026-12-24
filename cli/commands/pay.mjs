@@ -1,11 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { StrKey } from '@stellar/stellar-sdk/base';
-import { readBody } from '../../sdk/guarded-fetch.mjs';
+import { parseBody, readBody } from '../../sdk/guarded-fetch.mjs';
 import { classifySorobanContractError } from '../../sdk/problem-details.mjs';
 import { CliError, redactSecrets, refused, uncertain, usage as usageError } from '../lib/errors.mjs';
 import { currentLedger } from '../lib/ledger.mjs';
-import { checkOrder, hasSeed, NETWORK, readOrder, urlDifferences } from '../lib/order.mjs';
-import { readQuote } from '../lib/quote.mjs';
+import { checkOrder, hasSeed, NETWORK, readOrder, requestParts, urlDifferences } from '../lib/order.mjs';
+import { asksNoPayment, readQuote } from '../lib/quote.mjs';
 
 export const summary = 'Pay an approved Testnet invoice from the vault.';
 export const usage = `stellar agentpay pay <url> --order <file> --source <agent> [--invoice <64 hex>]
@@ -31,7 +31,7 @@ async function checkedQuote(order, url, io) {
     if (!match.ok) throw mismatch(match.reasons);
     return quote;
   } catch (error) {
-    if (error.details?.status) throw mismatch([error.message]);
+    if (asksNoPayment(error)) throw mismatch([error.message]);
     throw error;
   }
 }
@@ -110,15 +110,15 @@ function outcome(result, order, invoiceId) {
   const { status, receipt, settle = receipt } = result;
   let body = result.body;
   if (order.protocol === 'x402' && typeof body === 'string') { // The MPP client has already parsed it.
-    try { body = JSON.parse(body); } catch { /* Plain text. */ }
+    body = parseBody(body);
   }
   const claim = order.protocol === 'mpp' ? body?.mppSettlement : null; // Our example shop repeats its settlement here.
   const receiptHash = order.protocol === 'mpp' ? receipt?.reference : settle?.transaction;
   const txHash = [receiptHash, result.txHash, body?.txHash, body?.settledTxHash, claim?.txHash].find(hex32);
   const http = Number.isInteger(status) ? `HTTP ${status}` : 'no HTTP response';
   const reference = txHash ? ` Transaction ${txHash}.` : '';
-  const hint = 'Check the Testnet ledger. Do not pay again.' + (txHash ? ' ' + explorer(txHash) : '');
-  const details = { status, txHash };
+  const hint = `Check the Testnet ledger for invoice ${invoiceId}. Do not pay again.` + (txHash ? ' ' + explorer(txHash) : '');
+  const details = { status, txHash, invoiceId };
   const confirmed = hex32(receiptHash) && (order.protocol === 'mpp'
     ? receipt.method === 'stellar' && receipt.status === 'success' && receiptHash === result.txHash
       && (claim?.txHash ?? receiptHash) === receiptHash && (claim?.payerVault ?? order.vault) === order.vault
@@ -164,6 +164,7 @@ export async function run({ values, positionals, io }) {
       || (invoice !== undefined && !hex32(invoice)) || [file, source].some(hasSeed)) {
     throw usageError('Provide one URL, --order <file>, --source <agent> and, if you have it, --invoice <64 hex>.');
   }
+  requestParts(positionals[0]); // A malformed URL is a usage error, not a mismatch.
   const order = readOrder(file);
   let quote = await checkedQuote(order, positionals[0], io);
   const { url } = quote;

@@ -111,6 +111,9 @@ function parseQuote(headers, body, protocol) {
   throw new CliError('Expected an x402 or MPP offer in the HTTP 402 response.');
 }
 
+/** True when the page answered but asked for no payment. A server error says nothing about the order. */
+export const asksNoPayment = ({ details }) => details?.status < 500 && details.status !== 429;
+
 /** `protocol` picks one when the shop offers both. */
 export async function readQuote(url, { fetchImpl = fetch, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS, protocol = null } = {}) {
   const target = URL.parse(url);

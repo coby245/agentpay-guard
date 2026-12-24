@@ -332,6 +332,14 @@ async function fetchWithTimeout(fetchImpl, url, init, timeoutMs, label) {
   }
 }
 
+/** Parse JSON, but keep plain text and any bare number that JavaScript would round, such as a long order number. */
+export function parseBody(text) {
+  try {
+    const value = JSON.parse(text);
+    return typeof value === 'number' && String(value) !== text.trim() ? text : value;
+  } catch { return text; }
+}
+
 export async function readBody(res, timeoutMs, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, signal) {
   if (res?.body && typeof res.body.getReader === 'function' && !res.bodyUsed) {
     const reader = res.body.getReader();

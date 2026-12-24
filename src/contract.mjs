@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as StellarSdk from '@stellar/stellar-sdk';
 
 export const RPC_URL = 'https://soroban-testnet.stellar.org';
-export const rpc = new StellarSdk.rpc.Server(RPC_URL);
+export const rpc = new StellarSdk.rpc.Server(RPC_URL, { timeout: 30_000 }); // one silent request must not hang a shop
 export const NATIVE_SAC = StellarSdk.Asset.native().contractId(StellarSdk.Networks.TESTNET);
 export const EXPLORER_CONTRACT = 'https://stellar.expert/explorer/testnet/contract/';
 
@@ -441,13 +441,11 @@ export async function registerInvoice({ contractId, merchantKeypair, amount, pur
   ];
   const contract = new StellarSdk.Contract(contractId);
   const op = contract.call('register_invoice', ...args);
-  const { sim } = await simulate(merchantKeypair.publicKey(), op);
+  const { tx, sim } = await simulate(merchantKeypair.publicKey(), op);
   if (StellarSdk.rpc.Api.isSimulationError(sim)) {
     return { ok: false, blockedBy: 'soroban-contract', error: parseCheckAuthError(sim) || 'SimulationError' };
   }
-  const { txHash, returnValue } = await invokeContract({
-    contractId, method: 'register_invoice', args, signer: merchantKeypair,
-  });
+  const { txHash, returnValue } = await submitContractCall(tx, sim, merchantKeypair, 'register_invoice');
   const id = StellarSdk.scValToNative(returnValue);
   return { ok: true, invoiceId: Buffer.from(id).toString('hex'), txHash };
 }

@@ -70,7 +70,7 @@ for (const lib of new Set([sdk, requireX402('@stellar/stellar-sdk')])) {
   }));
 }
 
-function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent, offers, shop } = {}) {
+function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent, offers, shop, quoteStatus } = {}) {
   const events = [];
   const values = { order: protocol + '.json', invoice: invoiceId.toUpperCase(), source: 'agent', ...args };
   const io = {
@@ -116,6 +116,7 @@ function attempt({ protocol = 'x402', invoice, args, target = url, change, reply
         return reply ? reply() : Response.json({ item: 'signal' }, { status: 201, headers: mpp ? mHeader : xHeader });
       }
       events.push('quote');
+      if (quoteStatus) return new Response(null, { status: quoteStatus });
       const doc = mpp ? createMppStellarChargeChallenge({ amountStroops: amount, currency: asset, recipient: merchant, feePayer })
         : { x402Version: 2, resource: { url }, accepts: offers ?? [{ ...offer, asset: vault }, { ...offer, ...change }] };
       if (bodyQuote) return Response.json(doc, { status: 402 });
@@ -135,6 +136,31 @@ test('bad arguments and a different URL stop before the quote and key lookup', a
   const { result, events } = attempt({ target: url + '&extra=1' });
   await assert.rejects(result, { exitCode: 3, message: /query/ });
   assert.deepEqual(events, []);
+});
+
+test('a malformed URL and a shop outage are not reported as a mismatch', async () => {
+  for (const [options, expected, seen] of [
+    [{ target: 'not-a-url' }, { exitCode: 2 }, []],
+    [{ quoteStatus: 503 }, { exitCode: 1, code: 'HTTP_503' }, ['quote']],
+    [{ quoteStatus: 429 }, { exitCode: 1, code: 'HTTP_429' }, ['quote']],
+    [{ quoteStatus: 200 }, { exitCode: 3, code: 'MandateMismatch' }, ['quote']],
+  ]) {
+    const { result, events } = attempt(options);
+    await assert.rejects(result, expected);
+    assert.deepEqual(events, seen);
+  }
+});
+
+test('long numbers in plain text are shown as sent, and an unclear payment names its invoice', async () => {
+  const number = '12345678901234567890';
+  for (const protocol of ['x402', 'mpp']) {
+    const headers = protocol === 'mpp' ? mHeader : xHeader;
+    const { data, text } = await attempt({ protocol, reply: () => new Response(number, { headers }) }).result;
+    assert.equal(data.body, number);
+    assert.equal(text.at(-1), JSON.stringify(number));
+    await assert.rejects(attempt({ protocol, reply: () => { throw new Error('lost'); } }).result,
+      error => error.exitCode === 4 && error.hint.includes(invoiceId) && error.details.invoiceId === invoiceId);
+  }
 });
 
 test('quote and invoice refusals never read the agent key', async () => {

@@ -69,7 +69,7 @@ export async function run({ values, positionals, io }) {
   }
   const latest = await currentLedger(io.fetchImpl);
   const expiryLedger = Math.min(latest + Number(ledgers), Number(item.expiryLedger));
-  if (expiryLedger <= latest) {
+  if (expiryLedger <= latest + 1) { // The next ledger is the earliest that can include it.
     throw refused('The order has no time left for a new invoice.', { code: 'MandateExpired' });
   }
 

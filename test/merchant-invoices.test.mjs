@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Keypair, StrKey } from '@stellar/stellar-sdk';
+import { Account, Keypair, nativeToScVal, SorobanDataBuilder, StrKey, xdr } from '@stellar/stellar-sdk';
 import { createInvoiceDesk, INVOICE_PATH, isGuardVault } from '../sdk/merchant-invoices.mjs';
+import { registerInvoice, rpc } from '../src/contract.mjs';
 import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import { startLocalMppChargeServer } from '../x402/vault-mpp.mjs';
 import { vaultCode } from './vault-code-fixture.mjs';
@@ -80,6 +81,35 @@ test('repeated and parallel requests share one unpaid invoice', async () => {
   assert.equal((await shop.issue(request)).expiryLedger, 2420);
   state.ledger = 2999;
   assert.deepEqual(await shop.issue(request), { ok: false, code: 'MandateExpired' });
+});
+
+test('near the end of the approval the shop does not register a second invoice', async () => {
+  const { shop, state } = desk();
+  state.ledger = 2990;
+  const first = await shop.issue(request);
+  assert.equal(first.expiryLedger, 3000);
+  assert.deepEqual(await shop.issue(request), first);
+  assert.equal(state.calls.length, 1);
+});
+
+test('the catalog rejects prices the ledger cannot represent, and Testnet reads time out', () => {
+  for (const price of ['1.50000006', '0', '-1', 'free', undefined]) {
+    assert.throws(() => createInvoiceDesk({ merchantKeypair, catalog: [{ url, sku: 'a', price, asset }] }), /positive price/);
+  }
+  assert.equal(rpc.httpClient.defaults.timeout, 30_000);
+});
+
+test('registering an invoice simulates once, then submits that transaction', async t => {
+  const sim = { _parsed: true, latestLedger: 1000, events: [], minResourceFee: '100', transactionData: new SorobanDataBuilder(),
+    result: { auth: [], retval: xdr.ScVal.scvVoid() } };
+  t.mock.method(rpc, 'getAccount', async () => new Account(merchant, '1'));
+  const simulate = t.mock.method(rpc, 'simulateTransaction', async () => sim);
+  t.mock.method(rpc, 'sendTransaction', async () => ({ status: 'PENDING', hash: 'ef'.repeat(32) }));
+  t.mock.method(rpc, 'getTransaction', async () => ({ status: 'SUCCESS', returnValue: nativeToScVal(Buffer.alloc(32, 7)) }));
+  const result = await registerInvoice({ contractId: vault, merchantKeypair, amount: '1.5', purposeHashHex: 'ab'.repeat(32),
+    expiryLedger: 2000, nonce: 1, mandateId: 'cd'.repeat(32) });
+  assert.deepEqual(result, { ok: true, invoiceId: '07'.repeat(32), txHash: 'ef'.repeat(32) });
+  assert.equal(simulate.mock.callCount(), 1);
 });
 
 test('a failed registration does not block the queue, and the queue has a limit', async () => {
