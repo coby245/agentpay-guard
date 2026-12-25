@@ -44,20 +44,29 @@ function parseOffer({ scheme, network, asset, payTo, amount, description, expire
   return Object.defineProperty(offer, 'headers', { value: headers });
 }
 
+// One offer we cannot read, such as a decimal price on another network, must not hide the others.
+function readOffers(protocol, items, read) {
+  const offers = [];
+  let failure;
+  for (const item of items) {
+    try { offers.push(read(item)); } catch (error) { failure ??= error; }
+  }
+  if (!offers.length) throw failure;
+  const skipped = items.length - offers.length;
+  return { protocol, offers, ...(skipped && { skipped }) };
+}
+
 function x402(doc) {
   const accepts = doc?.accepts ?? [doc];
   if (!Array.isArray(accepts) || !accepts.length) throw new CliError('No x402 offers found.');
-  return {
-    protocol: 'x402',
-    offers: accepts.map(o => parseOffer({
-      scheme: o.scheme, network: o.network, asset: o.asset, payTo: o.payTo,
-      amount: o.amount ?? o.maxAmountRequired,
-      description: o.description ?? doc.resource?.description ?? doc.description,
-      expires: o.expires ?? o.expiresAt ?? doc.expires ?? doc.expiresAt,
-      headers: doc.x402Version === 2 && doc.accepts && typeof o.amount === 'string' && o.extra?.areFeesSponsored === true
-        ? { 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ ...doc, accepts: [o] })).toString('base64') } : null,
-    })),
-  };
+  return readOffers('x402', accepts, o => parseOffer({
+    scheme: o.scheme, network: o.network, asset: o.asset, payTo: o.payTo,
+    amount: o.amount ?? o.maxAmountRequired,
+    description: o.description ?? doc.resource?.description ?? doc.description,
+    expires: o.expires ?? o.expiresAt ?? doc.expires ?? doc.expiresAt,
+    headers: doc.x402Version === 2 && doc.accepts && typeof o.amount === 'string' && o.extra?.areFeesSponsored === true
+      ? { 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ ...doc, accepts: [o] })).toString('base64') } : null,
+  }));
 }
 
 function mppHeaders(challenge) {
@@ -74,23 +83,20 @@ function mppHeaders(challenge) {
 function mpp(challenges) {
   const charges = challenges.filter(c => c.method === 'stellar' && c.intent === 'charge');
   const shown = charges.length ? charges : [challenges.find(c => c.method === 'stellar') ?? challenges[0]];
-  return {
-    protocol: 'mpp',
-    offers: shown.map(challenge => {
-      const { method, intent } = challenge;
-      const request = typeof challenge.request === 'string' ? deserializeMppRequest(challenge.request) : challenge.request;
-      if (typeof method !== 'string' || typeof intent !== 'string') throw new CliError('Invalid MPP challenge.');
-      const network = request.methodDetails?.network ?? request.network;
-      return parseOffer({
-        scheme: `${method}/${intent}`,
-        network: method === 'stellar' && ['testnet', TESTNET_PASSPHRASE].includes(network) ? 'stellar:testnet' : network,
-        asset: request.currency, payTo: request.recipient, amount: request.amount,
-        description: challenge.description ?? request.description,
-        expires: challenge.expires ?? request.expires,
-        headers: mppHeaders({ ...challenge, request }),
-      });
-    }),
-  };
+  return readOffers('mpp', shown, challenge => {
+    const { method, intent } = challenge;
+    const request = typeof challenge.request === 'string' ? deserializeMppRequest(challenge.request) : challenge.request;
+    if (typeof method !== 'string' || typeof intent !== 'string') throw new CliError('Invalid MPP challenge.');
+    const network = request.methodDetails?.network ?? request.network;
+    return parseOffer({
+      scheme: `${method}/${intent}`,
+      network: method === 'stellar' && ['testnet', TESTNET_PASSPHRASE].includes(network) ? 'stellar:testnet' : network,
+      asset: request.currency, payTo: request.recipient, amount: request.amount,
+      description: challenge.description ?? request.description,
+      expires: challenge.expires ?? request.expires,
+      headers: mppHeaders({ ...challenge, request }),
+    });
+  });
 }
 
 function parseQuote(headers, body, protocol) {

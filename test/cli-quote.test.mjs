@@ -131,6 +131,31 @@ test('reject malformed offers and never substitute the body for a broken header'
   for (const path of ['/x402', '/mpp']) await assert.rejects(readQuote(url + path), CliError);
 });
 
+test('an unreadable offer does not hide the others', async () => {
+  const xrpl = { ...offer, network: 'xrpl:0', asset: 'XRP', amount: '0.002' };
+  const read = (accepts) => run({ positionals: ['http://127.0.0.1/'], io: {
+    fetchImpl: async () => new Response(null, { status: 402, headers: { 'Payment-Required': encode({ x402Version: 2, accepts }) } }),
+  } });
+  const good = { ...offer, extra: { areFeesSponsored: true } };
+  const { data, text } = await read([xrpl, null, good]);
+  assert.deepEqual(data.offers, [{ ...offer, description: null, expires: null, vaultPayable: true }]);
+  assert.equal(data.skipped, 2);
+  assert.match(text.join('\n'), /skipped because they could not be read: 2/);
+  // The payment client is handed the readable offer alone.
+  const sent = JSON.parse(Buffer.from(data.offers[0].headers['PAYMENT-REQUIRED'], 'base64'));
+  assert.deepEqual(sent.accepts, [good]);
+  await assert.rejects(read([xrpl]), /integer amount/);
+
+  const [bad, fine] = ['1', '2'].map(amountStroops => createMppStellarChargeChallenge({
+    currency: offer.asset, recipient: offer.payTo, amountStroops,
+  }));
+  bad.request = { ...bad.request, amount: '0.5' };
+  const quote = await readQuote('http://127.0.0.1/', { fetchImpl: async () => new Response(null, {
+    status: 402, headers: { 'WWW-Authenticate': [bad, fine].map(serializeMppChallenge).join(', ') },
+  }) });
+  assert.deepEqual([quote.skipped, ...quote.offers.map(o => o.amount)], [1, '2']);
+});
+
 test('MPP JSON maps a short Testnet network name and falls back to the request description', async t => {
   const challenge = createMppStellarChargeChallenge({
     id: 'q3', network: 'testnet', amountStroops: '22', currency: 'CTOKEN', recipient: 'GSHOP',
