@@ -282,6 +282,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 </div></header>
 
 <main class="wrap">
+  <noscript><p class="card">This page needs JavaScript for its buttons and live readings. The <a href="https://github.com/coby245/agentpay-guard">source and recorded evidence</a> can be read without it.</p></noscript>
   <div id="offline" role="status" hidden>You are offline. Recorded results and 12 local checks still work. Live Testnet checks need a connection.</div>
 
   <section id="judgeCockpit" class="card cockpit" aria-labelledby="judgeTitle">
@@ -419,7 +420,6 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <div class="metrics">
         <div class="ticker-stat"><span>Vault Balance</span><strong id="vaultBalance" class="metric up">—</strong></div>
         <div class="ticker-stat"><span>24h Allowance Left</span><strong id="vaultRemaining" class="metric">—</strong></div>
-        <div class="ticker-stat ticker-stat-extra"><span>Agent Signer Balance</span><strong class="metric">0.00 XLM / 0.00 USDC</strong></div>
         <div class="ticker-stat ticker-stat-extra"><span>x402 Resource Fee</span><strong class="metric">20,489 stroops</strong></div>
         <div class="ticker-stat"><span>Execution Policy</span><span id="vaultMode" class="state">Rule status pending</span></div>
       </div>
@@ -896,6 +896,10 @@ function loadLegacyIfOpen() {
   }
 }
 $('legacy').addEventListener('toggle', loadLegacyIfOpen);
+window.addEventListener('offline', () => {
+  $('legacyLive').hidden = true; // The balance on screen is now an old reading.
+  delete $('legacy').dataset.loaded;
+});
 window.addEventListener('online', loadLegacyIfOpen);
 </script>
 <script type="application/json" id="flagshipEvidence">{
@@ -1151,7 +1155,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       const response = await fetch('/api/judge/status', { signal: AbortSignal.timeout(3000) });
       if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
         const status = await response.json();
-        if (status.ok && status.mode === 'local-live-server') localServerVersion = status.version;
+        if (status.ok && ['local-live-server', 'local-public-server'].includes(status.mode)) localServerVersion = status.version;
       }
     } catch {}
     showConnectionMode();
@@ -1248,9 +1252,16 @@ window.addEventListener('online', loadLegacyIfOpen);
   const flagshipContract = sdk ? new sdk.Contract(flagship.contractId) : null;
   const sac = sdk ? new sdk.Contract(flagship.token) : null;
   const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+  // The SDK also says "Account not found" when it cannot reach the RPC server. A ledger read tells the two apart.
+  async function getAccount(address) {
+    try { return await server.getAccount(address); } catch (error) {
+      await server.getLatestLedger();
+      throw error;
+    }
+  }
   async function build(source, op) {
     if (!server) throw new Error('The Stellar browser SDK is unavailable.');
-    return new sdk.TransactionBuilder(await server.getAccount(source), {
+    return new sdk.TransactionBuilder(await getAccount(source), {
       fee: '100', networkPassphrase: network,
     }).addOperation(op).setTimeout(120).build();
   }
@@ -1374,8 +1385,9 @@ window.addEventListener('online', loadLegacyIfOpen);
       : module.runComparison(sdk, ...(module.contractId === flagship.contractId ? [] : [fixture]));
   }
   const runComparison = () => runButton('run', 'summary', 'Simulating all three orders on Testnet…', async () => {
-    verdicts.forEach(item => { item.textContent = 'Pending'; item.className = 'verdict state'; });
-    const rows = await simulateOrders();
+    const showAll = text => verdicts.forEach(item => { item.textContent = text; item.className = 'verdict state'; });
+    showAll('Pending');
+    const rows = await simulateOrders().catch(error => { showAll('INCONCLUSIVE'); throw error; });
     const ledgers = [...new Set(rows.map(row => row.ledger).filter(Number.isSafeInteger))];
     rows.forEach((row, index) => {
       const accepted = row.verdict === 'ACCEPT';
@@ -1423,7 +1435,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       const [approved, wrong] = await simulateOrders();
       const live = [[approved, approvedOrder], [wrong, wrongOrder]].every(([row, expected]) =>
         row?.hash === expected.hash && row.verdict === expected.verdict && Number.isSafeInteger(row.ledger) && row.ledger > 0);
-      if (Number.isSafeInteger(wrong?.ledger) && wrong.ledger > 0 && wrong.verdict !== wrongOrder.verdict) {
+      if (Number.isSafeInteger(wrong?.ledger) && wrong.ledger > 0 && ![wrongOrder.verdict, 'INCONCLUSIVE'].includes(wrong.verdict)) {
         $('contrastGuardVerdict').textContent = 'Unexpected live answer · ' + wrong.verdict;
         $('contrastGuardVerdict').dataset.tone = 'paid';
         $('contrastGuardSource').textContent = 'Live Testnet simulation, ledger ' + wrong.ledger + '. The recording says ' + wrongOrder.verdict + '.';
@@ -1932,6 +1944,10 @@ window.addEventListener('online', loadLegacyIfOpen);
     const revision = orderRevision;
     const order = readOrder();
     customBusy = true;
+    unsignedXdr = '';
+    $('copyCustomXdr').disabled = true;
+    $('customXdrText').value = '';
+    $('xdrCopyFallback').hidden = true;
     syncSimulationButton();
     const result = $('customSimResult');
     result.textContent = 'Building unsigned envelope and reading Testnet…';
@@ -2211,6 +2227,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
     const btn = $('runBrowserPilotBtn');
     btn.disabled = true;
+    latestPilotResults = null;
     clearPilotExportState('Running 3 pilot checks…');
     pilotStages.forEach(s => setStage(s, 'running', 'Running…'));
     const started = performance.now();
@@ -2452,9 +2469,13 @@ window.addEventListener('online', loadLegacyIfOpen);
       if (response.ok) {
         const result = await response.json();
         if (/^[0-9a-f]{64}$/.test(result.hash)) wallet.links['Friendbot · ' + role] = result.hash;
-      } else {
-        // Friendbot can report that the account already exists after a retry.
-        try { await server.getAccount(publicKey(role)); } catch { throw new Error(`Friendbot ${role} · HTTP ${response.status}. Retry this step.`); }
+      }
+      // Only the ledger shows that the account exists. Friendbot can also fail because a retry found it already funded.
+      for (let left = 5; ; left--) {
+        try { await getAccount(publicKey(role)); break; } catch {
+          if (left <= 1 || !response.ok) throw new Error(`Friendbot ${role} · HTTP ${response.status}, but the account is not on Testnet yet. Retry this step.`);
+          await sleep(1500);
+        }
       }
       wallet.funding[role] = true;
       saveWallet();
@@ -2753,10 +2774,13 @@ window.addEventListener('online', loadLegacyIfOpen);
         varialSession.completed[stepKey] = existingHash;
         return existingHash;
       }
-      if (prev.status === 'NOT_FOUND' && varialSession.pendingMaxTime[stepKey] && Date.now() / 1000 < varialSession.pendingMaxTime[stepKey]) {
+      if (prev.status === 'NOT_FOUND') {
         $('varialStatusOut').textContent = 'Awaiting confirmation for ' + stepLabel + ' (' + existingHash.slice(0, 10) + '…)…';
         let polled = prev;
-        for (let i = 0; i < 18 && polled.status === 'NOT_FOUND'; i++) {
+        // Until a ledger closes after its time limit, the signed transaction can still go through. A second one could pay twice.
+        const expired = () => varialSession.pendingMaxTime[stepKey] > 0
+          && Number(polled.latestLedgerCloseTime) > varialSession.pendingMaxTime[stepKey];
+        for (let i = 0; i < 18 && polled.status === 'NOT_FOUND' && !expired(); i++) {
           await sleep(2000);
           polled = await server.getTransaction(existingHash);
         }
@@ -2765,6 +2789,9 @@ window.addEventListener('online', loadLegacyIfOpen);
           delete varialSession.pendingHashes[stepKey];
           varialSession.completed[stepKey] = existingHash;
           return existingHash;
+        }
+        if (polled.status === 'NOT_FOUND' && !expired()) {
+          throw new Error(stepLabel + ' is still unconfirmed (tx ' + existingHash.slice(0, 12) + '…). Wait two minutes, then click again. Nothing new was signed.');
         }
       }
       delete varialSession.pendingHashes[stepKey];
@@ -2851,7 +2878,7 @@ window.addEventListener('online', loadLegacyIfOpen);
 
       // Only trigger Friendbot when account is genuinely absent on Testnet (never on transient RPC timeouts)
       try {
-        await server.getAccount(varialOwnerAddress);
+        await getAccount(varialOwnerAddress);
       } catch (accErr) {
         const msg = String(accErr?.message || accErr);
         if (!/not found|404/i.test(msg)) {

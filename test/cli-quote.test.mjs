@@ -154,6 +154,18 @@ test('an unreadable offer does not hide the others', async () => {
     status: 402, headers: { 'WWW-Authenticate': [bad, fine].map(serializeMppChallenge).join(', ') },
   }) });
   assert.deepEqual([quote.skipped, ...quote.offers.map(o => o.amount)], [1, '2']);
+
+  // A challenge that cannot even be decoded is skipped too, and rejected when it is the only one.
+  const garbled = serializeMppChallenge(fine).replace(/request="[^"]+"/, 'request="bm90IEpTT04"');
+  const readMpp = (auth) => readQuote('http://127.0.0.1/', { fetchImpl: async () => new Response(null, { status: 402, headers: { 'WWW-Authenticate': auth } }) });
+  for (const auth of [[garbled, serializeMppChallenge(fine)], [serializeMppChallenge(fine), garbled]]) {
+    const { skipped, offers } = await readMpp(auth.join(', '));
+    assert.deepEqual([skipped, ...offers.map(o => o.amount)], [1, '2']);
+  }
+  await assert.rejects(readMpp(garbled), CliError);
+  // A vault signs a transaction. It cannot pay a shop that only takes the hash of one.
+  fine.request.methodDetails.credentialTypes = ['hash'];
+  assert.equal((await readMpp(serializeMppChallenge(fine))).offers[0].vaultPayable, false);
 });
 
 test('MPP JSON maps a short Testnet network name and falls back to the request description', async t => {

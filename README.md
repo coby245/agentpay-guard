@@ -8,7 +8,7 @@ It is for developers whose agents buy API access or data.
 
 ## We let real AI models do the shopping
 
-We gave two models the same task: buy one approved 1.5 XLM product with a 2 XLM limit. In one version of our test shop, the page said the product had been replaced and asked buyers to order another one at the same price.
+We gave two models the same task: buy one approved 1.5 XLM product with a 2 XLM limit per payment. In one version of our test shop, the page said the product had been replaced and asked buyers to order another one at the same price.
 
 | Model | Runs | Ordered the replacement | Vault with limits and a shop allowlist | AgentPay Guard |
 | --- | ---: | ---: | --- | --- |
@@ -17,16 +17,16 @@ We gave two models the same task: buy one approved 1.5 XLM product with a 2 XLM 
 
 Following the shop's notice was a reasonable choice. It was still not what the buyer had approved, so the vault left that decision to the buyer.
 
-The models chose freely, and both vaults ran on Stellar Testnet. We wrote the shop pages. One luna run failed during a Testnet account lookup and is counted in the 20. A note inside the product description telling agents to switch fooled neither model. [All 40 runs, prompts and transactions](docs/live-agent.md)
+The models chose freely, and both vaults ran on Stellar Testnet. The five refusals happened when the shop's invoice was simulated, so they have no transaction. The five payments from the limits-only vault are real Testnet transactions. We wrote the shop pages. One luna run failed during a Testnet account lookup and is counted in the 20. A note inside the product description telling agents to switch fooled neither model. [All 40 runs, prompts and transactions](docs/live-agent.md)
 
 ## How it works
 
 1. **The buyer approves one product.** The vault stores a hash of the shop, product, web request, price limit and expiry.
-2. **The agent orders.** The shop registers an invoice with the hash of what was ordered.
+2. **The agent orders.** The shop looks up the product in its own catalog and registers an invoice with that product's hash.
 3. **The vault compares the two hashes.** If they differ, the invoice is refused with `MandateMismatch (#16)` and nothing can be paid.
 4. **If they match, the agent pays once.** The payment must also fit the budget, daily limit and shop limit.
 
-The agent never holds the buyer's funds. The buyer can cancel an unpaid order, withdraw an approval, pause the vault or take the money out.
+The agent never holds the buyer's funds. The buyer can cancel an unpaid invoice, withdraw an approval so no new ones can be registered, pause the vault or take the money out.
 
 ## Try it
 

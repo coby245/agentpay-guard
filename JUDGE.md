@@ -6,7 +6,7 @@
 
 Open the [live demo](https://coby245.github.io/agentpay-guard/) and click **Test the wrong order on Testnet**. The live vault answers `MandateMismatch (#16)`. The order is simulated on Testnet, so no transaction is signed or submitted.
 
-To choose the wrong order yourself, click **Edit an order yourself**. Change the product, price or shop and click **Simulate Order on Stellar Testnet**.
+To choose the wrong order yourself, click **Edit an order yourself**. Select **Approved 1.5 XLM**, change one thing, such as the SKU, and click **Simulate Order on Stellar Testnet**.
 
 ## 2. See what a real model did (1 minute)
 
@@ -16,7 +16,7 @@ Open [the live-agent runs](docs/live-agent.md). One model ordered an unapproved 
 [3](https://stellar.expert/explorer/testnet/tx/fad671a13fbc17c374a0f9bfbd8d9e384420a6742d031b3cba64007dbe1a7629) ·
 [4](https://stellar.expert/explorer/testnet/tx/d7b19d8d0bb6e1cfd5f6eb2974f2fab059575fccff74b7ba7d6227ab67ba4af2) ·
 [5](https://stellar.expert/explorer/testnet/tx/dfc85ca2e49e84697d147878f6abef30958df4aefb6e733d65f9e1638a8cc314).
-AgentPay Guard refused the same five orders.
+AgentPay Guard refused the same five orders when the shop's invoice was simulated, so those refusals have no transaction.
 
 ## 3. Run every check (about 1 minute after install, no keys)
 
@@ -37,6 +37,6 @@ npm run agent:verify
 | Criterion | Look at |
 | --- | --- |
 | Working product | The live demo, `npm run judge` and the [Mainnet payment](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa) |
-| Innovation | [`register_invoice`](contracts/allowance-guard/src/lib.rs#L409) and the [hash comparison](contracts/allowance-guard/src/lib.rs#L434) · [closest projects](docs/REFERENCE.md#prior-art) |
+| Innovation | [`register_invoice`](contracts/allowance-guard/src/lib.rs#L409) and the [hash comparison](contracts/allowance-guard/src/lib.rs#L434) · [a shop that sells a different item at the same URL and price](docs/stellar-cli.md#see-a-different-item-refused) · [closest projects](docs/REFERENCE.md#prior-art) |
 | Market fit | [Who it is for and its limits](README.md#limits) · [developer trial](docs/pilot.md) |
 | Code quality | [Contract tests](contracts/allowance-guard/src) (`npm run test:contract`) · `npm test` · [security notes](docs/SECURITY.md) |

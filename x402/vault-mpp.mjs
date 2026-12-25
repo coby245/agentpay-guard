@@ -264,6 +264,10 @@ export async function createVaultMppCredential({
   if (req?.methodDetails?.feePayer !== true) {
     throw new Error('Smart-Account Vault with 0-XLM agent requires server-sponsored MPP charge (feePayer=true)');
   }
+  const { credentialTypes } = req.methodDetails;
+  if (credentialTypes !== undefined && !credentialTypes?.includes?.('transaction')) {
+    throw new Error('The merchant does not accept a signed transaction (credentialTypes)');
+  }
   const expiresMs = parseChallengeExpiresMs(challenge.expires);
   if (expiresMs !== null && expiresMs <= Date.now()) {
     throw new Error('MPP challenge has already expired; refusing to sign');

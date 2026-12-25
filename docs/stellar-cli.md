@@ -135,15 +135,16 @@ app.post(desk.path, express.json({ limit: '8kb' }), async (req, res) => {
 ```
 
 - Keep these status codes. The plugin expects 200 with an invoice ID, 409 for a refusal and 503 when Testnet gave no clear answer.
+- The desk answers `Busy` when too many requests are waiting. The plugin exits with 1, and the buyer can try again.
 - The JSON request holds five strings: `vault`, `mandateId`, `url`, `amountBoundStroops` and `expiryLedger`.
 - The product and price always come from the shop's catalog.
 - The shop signs only for contracts that run the published vault code. A different contract could misuse the shop's signature.
-- The shop pays the Testnet fee for each invoice. A refused invoice stops in simulation and costs nothing. A repeated request returns the same unpaid invoice while the shop still remembers it. After a restart or a lost Testnet reply, the shop may register another one. The approved total still limits what the agent can pay.
+- The shop pays the Testnet fee for each invoice. A refused invoice stops in simulation and costs nothing. A repeated request returns the same unpaid invoice while the shop still remembers it, until about five minutes before it expires. After a restart or a lost Testnet reply, the shop may register another one. The approved total still limits what the agent can pay.
 - Add your own rate limit before exposing the route.
 
 ### Register an invoice by hand
 
-A shop that does not issue invoices can register one from the buyer's order file, then send back the printed 64-character ID.
+A shop that does not issue invoices can register one from the buyer's order file, then send back the printed 64-character ID. Use an order whose total has not been spent yet.
 
 ```sh
 stellar agentpay invoice --order order.json --source shop --amount 1.5 --sku daily-signal --url http://127.0.0.1:4022/mpp/signal --expires-in 720

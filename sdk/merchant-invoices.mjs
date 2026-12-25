@@ -1,6 +1,7 @@
 // Lets a shop turn an approved order into a vault invoice without manual steps.
 // The shop looks the product up in its own catalog. It never takes the product or price from the buyer.
 import { randomBytes } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Contract, StrKey, xdr } from '@stellar/stellar-sdk';
 import { RPC_URL, latestLedger, parseExactStroops, readInvoice, registerInvoice } from '../src/contract.mjs';
 import { canonicalizeQuery, computePurchaseCommitment } from './purchase-commitment.mjs';
@@ -60,7 +61,7 @@ export function createInvoiceDesk({ merchantKeypair, catalog, lifetimeLedgers = 
   const merchant = merchantKeypair.publicKey();
   const items = new Map(catalog.map(({ url, sku, price, asset }) => {
     const at = page(url), amount = parseExactStroops(price);
-    if (!amount) throw new TypeError(`Set a positive price with up to 7 decimals for ${url}.`);
+    if (!amount || amount >= 2n ** 127n) throw new TypeError(`Set a positive price with up to 7 decimals for ${url}.`);
     return [pageKey(at), { at, sku, price, asset, amount }];
   }));
   const open = new Map();
@@ -71,14 +72,19 @@ export function createInvoiceDesk({ merchantKeypair, catalog, lifetimeLedgers = 
     const key = JSON.stringify([vault, mandateId, amountBoundStroops, expiryLedger, pageKey(item.at)]);
     const now = await api.latestLedger();
     const end = Math.min(now + lifetimeLedgers, Number(expiryLedger));
-    if (end <= now + 1) return refuse('MandateExpired');
     const previous = open.get(key);
     // A repeated request gets the same invoice until it is paid, cancelled or about to expire.
     // Near the end of the approval a new invoice would not last any longer.
-    if (previous && (previous.expiryLedger > now + 60 || previous.expiryLedger === end)) {
-      const saved = await api.readInvoice(vault, merchant, previous.invoiceId);
-      if (saved && !saved.used && !saved.cancelled) return previous;
+    if (previous && (previous.expiryLedger > now + 60 || (previous.expiryLedger >= end && end > now))) {
+      let saved = null;
+      for (let left = 4; !saved && left; left--) {
+        saved = await api.readInvoice(vault, merchant, previous.invoiceId);
+        if (!saved && left > 1) await sleep(api.retryMs ?? 2_000); // Another RPC node may not have caught up yet.
+      }
+      if (!saved) throw new Error('Testnet did not return an invoice that was already registered.');
+      if (!saved.used && !saved.cancelled) return previous;
     }
+    if (end <= now + 1) return refuse('MandateExpired');
     open.delete(key);
     if (!await api.isGuardVault(vault)) return refuse('UnknownVault');
     const purposeHashHex = computePurchaseCommitment({

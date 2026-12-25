@@ -167,6 +167,12 @@ const mppEvidence = Object.freeze({
   invoiceId: '754e0a6bbcd59b6da3441c80f9c2467261cf7a3c8411f5df78c99c5f71b65c80',
   txHash: '4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703',
   zeroAgent: 'GAI2BFLFDYT2O3KRD3DLEHGTL43N2V7WSQYADOUIPA5IW4TLLSAZM23O',
+  // The order as it was approved. It hashes to recordedOnChainPurposeHash.
+  descriptor: Object.freeze({
+    ...APPROVED_DESCRIPTOR,
+    merchant: 'GAUWBPKJVGD3SZHU2HDNCKK3BZAOYUOSPSP5CTT7XEHU2V44IISTWFGI',
+    origin: 'http://127.0.0.1:56578', path: '/mpp/signal', sku: 'mpp-dual-protocol-signal', expiryLedger: '7297499',
+  }),
 });
 
 const usdcEvidence = Object.freeze({
@@ -186,13 +192,11 @@ export function runMcpWalkthrough(scenarioId = 'happy-path') {
   const isMpp = scenarioId === 'mpp-sponsored-charge';
   const evidence = blocked ? flagship : isMpp ? mppEvidence : usdcEvidence;
   const { contractId, mandateId, mandateTx } = evidence;
-  const url = APPROVED_DESCRIPTOR.origin + (isMpp ? '/mpp/signal' : APPROVED_DESCRIPTOR.path);
   const maxAmount = blocked || isMpp ? 3 : 0.01;
-  const commitment = blocked ? { ...APPROVED_DESCRIPTOR } : isMpp ? {
-    ...APPROVED_DESCRIPTOR, path: '/mpp/signal', sku: 'mpp-dual-protocol-signal',
-  } : {
+  const commitment = blocked ? { ...APPROVED_DESCRIPTOR } : isMpp ? { ...mppEvidence.descriptor } : {
     ...APPROVED_DESCRIPTOR, asset: usdcSac, amountBoundStroops: '100000',
   };
+  const url = commitment.origin + commitment.path;
   const purchase = { url, contractId, mandateId, maxAmount, commitment };
   const receipt = blocked ? {} : {
     invoiceId: evidence.invoiceId,

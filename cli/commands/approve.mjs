@@ -69,10 +69,14 @@ export async function run({ values, positionals, io }) {
       hint: 'Create a vault with stellar agentpay vault create, or turn on invoice-only mode.',
     });
   }
-  const { offer, reasons } = selectOffer(quote, {
-    asset: state.token, amountBoundStroops: price, maxTotalStroops: total, now: io.now,
-  });
-  if (!offer) throw refused(reasons.join(' '), { code: 'MandateMismatch' });
+  const pick = (candidate) => {
+    const { offer, reasons } = selectOffer(candidate, {
+      asset: state.token, amountBoundStroops: price, maxTotalStroops: total, now: io.now,
+    });
+    if (!offer) throw refused(reasons.join(' '), { code: 'MandateMismatch' });
+    return offer;
+  };
+  const offer = pick(quote);
   const expiryLedger = await currentLedger(io.fetchImpl) + Number(ledgers);
   if (expiryLedger > 0xffff_ffff) throw usageError('--expires-in would exceed the ledger limit.');
   const amountBoundStroops = price ?? offer.amount;
@@ -92,6 +96,7 @@ export async function run({ values, positionals, io }) {
   ];
   if (dryRun) return { data: { ...draft, dryRun }, text: [...preview, 'Dry run. No mandate or file created.'] };
 
+  pick({ ...quote, offers: [offer] }); // The ledger read may have outlasted the quote.
   for (const line of preview) io.note(line);
   const id = await io.stellar.invoke({
     contractId: vault, source, fn: 'register_mandate',

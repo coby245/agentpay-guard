@@ -70,11 +70,11 @@ for (const lib of new Set([sdk, requireX402('@stellar/stellar-sdk')])) {
   }));
 }
 
-function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent, offers, shop, quoteStatus } = {}) {
+function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent, offers, shop, quoteStatus, onSigned } = {}) {
   const events = [];
   const values = { order: protocol + '.json', invoice: invoiceId.toUpperCase(), source: 'agent', ...args };
   const io = {
-    now: () => Date.UTC(2026, 0, 1) + (events.includes('invoice') ? 2_000 : 0), note() {},
+    now: () => Date.UTC(2026, 0, 1) + (events.includes('invoice') ? 2_000 : 0) + (events.includes('key') ? 2_000 : 0), note() {},
     stellar: {
       async publicKey(name) {
         assert.equal(name, 'agent');
@@ -109,7 +109,8 @@ function attempt({ protocol = 'x402', invoice, args, target = url, change, reply
       if (init.headers) {
         events.push('signed');
         const header = new Headers(init.headers).get(mpp ? 'authorization' : 'payment-signature');
-        const { payload } = JSON.parse(Buffer.from(header.replace(/^Payment /, ''), 'base64url'));
+        const { payload, accepted } = JSON.parse(Buffer.from(header.replace(/^Payment /, ''), 'base64url'));
+        onSigned?.(accepted);
         const signed = new sdk.Transaction(payload.transaction, passphrase);
         const proof = sdk.scValToNative(signed.operations[0].auth[0].credentials.addressV2.signature);
         assert.equal(Buffer.from(proof.invoice_id).toString('hex'), invoiceId);
@@ -138,10 +139,21 @@ test('bad arguments and a different URL stop before the quote and key lookup', a
   assert.deepEqual(events, []);
 });
 
+test('a price that expires while the key is read is replaced by the one still valid', async () => {
+  const at = ms => new Date(Date.UTC(2026, 0, 1) + ms).toISOString();
+  let signed;
+  const { result } = attempt({
+    offers: [{ ...offer, expires: at(3_000) }, { ...offer, expires: at(60_000) }], onSigned: accepted => { signed = accepted; },
+  });
+  await result;
+  assert.equal(signed.expires, at(60_000));
+});
+
 test('a malformed URL and a shop outage are not reported as a mismatch', async () => {
   for (const [options, expected, seen] of [
     [{ target: 'not-a-url' }, { exitCode: 2 }, []],
     [{ quoteStatus: 503 }, { exitCode: 1, code: 'HTTP_503' }, ['quote']],
+    [{ quoteStatus: 408 }, { exitCode: 1, code: 'HTTP_408' }, ['quote']],
     [{ quoteStatus: 429 }, { exitCode: 1, code: 'HTTP_429' }, ['quote']],
     [{ quoteStatus: 200 }, { exitCode: 3, code: 'MandateMismatch' }, ['quote']],
   ]) {

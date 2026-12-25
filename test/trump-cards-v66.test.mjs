@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import {
   COCKPIT_VERSION,
   MCP_SCENARIOS,
@@ -266,4 +267,7 @@ test('Stellar Agent Skill (SKILL.md) and npx agentpay-guard CLI subcommands work
   assert.ok(MCP_SCENARIOS.some((s) => s.id === 'mpp-sponsored-charge'));
   const mppSteps = runMcpWalkthrough('mpp-sponsored-charge');
   assert.equal(mppSteps[3].explorerTxHash, mppEvidence.transactions.mppSponsoredSettlement);
+  // The order on screen is the one behind the recorded transaction.
+  const { recordedOnChainPurposeHash } = mppSteps[1].response.result;
+  assert.equal(computePurchaseCommitment(mppSteps[2].request.params.arguments.commitment), recordedOnChainPurposeHash);
 });

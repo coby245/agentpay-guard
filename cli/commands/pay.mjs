@@ -49,7 +49,7 @@ async function requestInvoice({ vault, mandateId, descriptor: d }, url, { fetchI
   let res, body;
   try {
     res = await fetchImpl(d.origin + INVOICE_PATH, {
-      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(90_000),
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(120_000),
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ vault, mandateId, url, amountBoundStroops: d.amountBoundStroops, expiryLedger: d.expiryLedger }),
     });
@@ -178,7 +178,7 @@ export async function run({ values, positionals, io }) {
     if (quote.offers.some(o => o.amount === amount)) throw mismatch(reasons);
     throw refused('The invoice amount differs from the quote.', { code: 'InvoiceMismatch' });
   };
-  const offer = invoicedOffer();
+  invoicedOffer(); // Refuse before reading the key.
   const pay = order.protocol === 'mpp'
     ? (await import('../../x402/vault-mpp.mjs')).payMppFromVault
     : (await import('../../x402/vault-x402.mjs')).payHttp402FromVault;
@@ -188,7 +188,7 @@ export async function run({ values, positionals, io }) {
     if (error instanceof CliError) throw error;
     throw new CliError('Could not read the agent key from Stellar CLI.');
   }
-  invoicedOffer(); // Reading the key can take a while.
+  const offer = invoicedOffer(); // Reading the key can take long enough for the first match to expire.
   let sent = false;
   let result, responseStatus;
   try {

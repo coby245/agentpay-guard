@@ -17,9 +17,10 @@ const approved = sku => computePurchaseCommitment({
 });
 
 function desk({ sku = 'daily-signal', published = true, buyerSku = 'daily-signal', ...api } = {}) {
-  const state = { ledger: 1000, calls: [], invoice: { used: false, cancelled: false }, active: 0 };
+  const state = { ledger: 1000, calls: [], missed: 0, invoice: { used: false, cancelled: false }, active: 0 };
   const shop = createInvoiceDesk({ merchantKeypair, catalog: [{ url, sku, price: '1.5', asset }] }, {
-    latestLedger: async () => state.ledger, isGuardVault: async () => published, readInvoice: async () => state.invoice,
+    latestLedger: async () => state.ledger, isGuardVault: async () => published, retryMs: 1,
+    readInvoice: async () => (state.missed-- > 0 ? null : state.invoice),
     async registerInvoice(call) {
       assert.equal(++state.active, 1, 'The merchant account signs one transaction at a time.');
       state.calls.push(call);
@@ -89,11 +90,27 @@ test('near the end of the approval the shop does not register a second invoice',
   const first = await shop.issue(request);
   assert.equal(first.expiryLedger, 3000);
   assert.deepEqual(await shop.issue(request), first);
+  state.ledger = 2999; // Too late for a new invoice, but this one can still be paid.
+  assert.deepEqual(await shop.issue(request), first);
+  state.ledger = 3000;
+  assert.deepEqual(await shop.issue(request), { ok: false, code: 'MandateExpired' });
+  assert.equal(state.calls.length, 1);
+});
+
+test('a slow Testnet read never leads to a second invoice', async () => {
+  const { shop, state } = desk();
+  const first = await shop.issue(request);
+  state.missed = 2;
+  assert.deepEqual(await shop.issue(request), first);
+  state.missed = 99;
+  await assert.rejects(shop.issue(request), /already registered/);
+  state.missed = 0;
+  assert.deepEqual(await shop.issue(request), first);
   assert.equal(state.calls.length, 1);
 });
 
 test('the catalog rejects prices the ledger cannot represent, and Testnet reads time out', () => {
-  for (const price of ['1.50000006', '0', '-1', 'free', undefined]) {
+  for (const price of ['1.50000006', '0', '-1', 'free', undefined, String(2n ** 127n)]) {
     assert.throws(() => createInvoiceDesk({ merchantKeypair, catalog: [{ url, sku: 'a', price, asset }] }), /positive price/);
   }
   assert.equal(rpc.httpClient.defaults.timeout, 30_000);

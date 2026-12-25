@@ -6,6 +6,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import {
   canonicalizeQuery, computePurchaseCommitment, normalizePurchaseDescriptor,
 } from '../../sdk/purchase-commitment.mjs';
+import { assertValidRfc3339 } from '../../sdk/mpp-wire.mjs';
 import { CliError, refused, usage } from './errors.mjs';
 
 export const SCHEMA = 'agentpay-guard/order/1';
@@ -114,6 +115,8 @@ export function urlDifferences(descriptor, url) {
 
 function expiryTime(value) {
   if (/^\d{1,13}$/.test(value)) return Number(value) * (Number(value) < 1e12 ? 1000 : 1);
+  // Date.parse would read February 30 as March 2.
+  try { assertValidRfc3339(value, 'Quote expiry'); } catch { return NaN; }
   return Date.parse(value);
 }
 

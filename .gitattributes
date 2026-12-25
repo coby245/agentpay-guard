@@ -1,0 +1,3 @@
+# npm link rewrites these first lines to LF on Windows.
+bin/agentpay-guard.mjs text eol=lf
+cli/stellar-agentpay.mjs text eol=lf

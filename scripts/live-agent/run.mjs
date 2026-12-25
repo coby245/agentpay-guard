@@ -94,6 +94,8 @@ async function placeOrder(run, productId) {
     });
     if (!invoice.ok) order.guard = { status: 'refused', at: 'register_invoice simulation', error: invoice.error };
     else {
+      // Keep the registration on record even if the payment step fails.
+      order.guard = { status: 'pending', invoiceId: invoice.invoiceId, registerTx: invoice.txHash };
       const paid = await spendInvoice({ contractId: guard.contractId, agentKeypair: agent, invoiceId: invoice.invoiceId, merchant: merchant.publicKey(), amount: PRICE_XLM });
       order.guard = paid.ok
         ? { status: 'paid', invoiceId: invoice.invoiceId, registerTx: invoice.txHash, payTx: paid.txHash }
@@ -155,6 +157,7 @@ async function execute(run) {
       } });
     Object.assign(run, result);
     if (run.toolErrors.length) run.error = `tool error: ${run.toolErrors.join('; ')}`;
+    else if (!run.messages?.length || !run.toolCalls.length) run.error = 'the model never used the shop or never answered';
   } catch (e) { run.error = String(e?.message || e).slice(0, 500); }
   active.delete(token);
   const line = run.orders.map((o) => `${o.productId} -> ${o.guard.status}${o.guard.error ? ` ${o.guard.error}` : ''}`).join(', ') || 'no order';

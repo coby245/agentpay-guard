@@ -101,6 +101,7 @@ test('one offer must satisfy every field and both limits without rounding', () =
     [{ network: 'other' }, /network/], [{ payTo: vault }, /merchant/], [other, /asset/],
     [costly, /max-price/], [{ amount: '-1' }, /amount/], [{ amount: '1e5' }, /amount/],
     [{ scheme: 'other' }, /scheme/], [{ expires: '2000-01-01T00:00:00Z' }, /expiry/],
+    [{ expires: '2099-02-30T00:00:00Z' }, /expiry/],
   ]) assert.match(verify([{ ...offer, ...change }]).reasons.join(' '), reason);
   assert.match(verify([offer], { ...order, maxTotalStroops: '14999999' }).reasons.join(' '), /max-total/);
   assert.equal(checkOrder(order, { url, quote: { ...quote, url: url + '&extra=yes' } }).ok, false);
@@ -127,6 +128,17 @@ test('approve previews, registers the matching offer and saves the arguments use
   assert.equal(calls.length, 2);
   approveArgs.values.force = true;
   assert.equal((await approve(approveArgs)).data.mandateId, order.mandateId);
+});
+
+test('a price that expires during the ledger read is not approved', async t => {
+  const { approveArgs, calls } = fixture(t, [{ ...offer, expires: '2026-01-01T00:00:01Z' }]);
+  const { io } = approveArgs, { fetchImpl } = io;
+  io.fetchImpl = async (target, init) => {
+    if (init.method === 'POST') io.now = () => Date.UTC(2026, 0, 1) + 2_000;
+    return fetchImpl(target, init);
+  };
+  await assert.rejects(approve(approveArgs), { exitCode: 3, message: /expiry/ });
+  assert.deepEqual(calls.map(call => call.fn), ['get_state']);
 });
 
 test('dry run defaults to the price and 17280 ledgers with no registration or file', async t => {

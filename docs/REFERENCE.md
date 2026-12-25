@@ -219,8 +219,8 @@ Soroban vault contract plus a human-in-the-loop policy layer:
   invoice, exactly once (`spend_invoice`). **Direct `spend()` is rejected
   (`InvoiceOnlyMode`)** — this applies while the owner keeps invoice-only mode enabled. Invented
   purpose → `MandateMismatch`; cumulative spend past the mandate max →
-  `MandateExceeded`; revoked/expired mandate → `MandateRevoked` /
-  `MandateExpired`; replay → `InvoiceAlreadyUsed`; tampered amount →
+  `MandateExceeded`; revoked mandate → `MandateRevoked`; expired mandate →
+  `MandateExpired` at registration, `InvoiceExpired` at payment; replay → `InvoiceAlreadyUsed`; tampered amount →
   `InvoiceMismatch`. Purpose is bound to *buyer* authority, not merchant
   or agent say-so.
 - **Canonical purchase commitment (v2)** — the mandate `purpose_hash` is
@@ -245,10 +245,11 @@ Soroban vault contract plus a human-in-the-loop policy layer:
   decision is always deterministic. A model cannot widen the budget.
 - **Injection containment demo** — a scripted agent acts as if poisoned merchant data
   had fooled it and attempts a 50 XLM payment to a stranger; the contract rejects it
-  (`InvoiceOnlyMode` — direct spend no longer exists as a path). To be
+  (`InvoiceOnlyMode` — direct spend stays blocked while the owner keeps
+  invoice-only mode on). To be
   precise: this does not "prevent prompt injection" — it **limits the
   financial damage of a compromised or injected agent** to what the buyer
-  mandated: this merchant, this purpose, this total, before this expiry.
+  mandated: this merchant, this purpose, this total, through the expiry ledger.
 - **Token-generic vault** — the flagship uses the XLM SAC. Earlier deployments used Circle Testnet USDC and self-issued APGUSD. Other SEP-41 tokens require integration testing.
 - **Two x402 Exact payment modes** — v6.4 enforces purchases on-chain when the vault pays, including the hosted HTTP USDC flow. The earlier agent-wallet USDC mode checks policy before signing in the client. [x402 integration](../x402/README.md)
 - **Five MCP tools for multi-merchant purchases** — `catalog_list` discovers sample offers, `mandate_status` reads a mandate, and `check_purchase` checks purchase eligibility without calling the merchant or signing. `guarded_fetch` checks the mandate before using a checkout adapter or webhook. `verify_receipt` reconciles available order and settlement evidence before a retry. Issue each merchant its own v2 commitment mandate and sub-cap. [MCP guide](../mcp/README.md) · [Catalog source](../src/catalog.mjs) · [guardedFetch SDK](../sdk/guarded-fetch.mjs)
@@ -270,7 +271,7 @@ Spending limits, pre-approved invoices and request-bound payments for agents on 
 - **SpendGuard** (Stellar Hacks, Apr 2026) built Soroban agent payments with
   daily/per-transaction caps, merchant whitelist, pause, USDC and x402 ([repo](https://github.com/deegalabs/stellar-402-spendguard)).
 - **Beaver402** (Stellar, Mainnet since October 2026) binds an x402 payment to
-  the exact HTTP request. Its smart account verifies a merchant-signed challenge
+  the HTTP request (method, URL and body hash). Its smart account verifies a merchant-signed challenge
   and the agent's signature, within owner-set merchants and limits
   ([contract](https://github.com/emirykl/Beaver402/blob/f5159c2120b1e7511961a07f76e48fc36ad3e5ff/contracts/payment_policy/src/lib.rs)). It proves that agent
   and merchant agreed on a request. The reviewed contract does not store an
@@ -366,7 +367,7 @@ The target users are developers integrating paid API calls into agents. Use the 
 | Direct `spend()` cannot bypass invoices | `invoice_only_mode_rejects_direct_spend_but_pays_mandate_invoice` | `npm run verify:drills` | reject `InvoiceOnlyMode` | simulation reject (XLM + USDC vaults, `deployment*.json` demoEvidence) |
 | Different purchase hash is refused at registration | `merchant_cannot_issue_invoice_outside_buyer_mandate` + `test/purchase-commitment.test.mjs` | `npm run compare` (changed SKU and query) | reject `MandateMismatch` | simulation reject on the flagship XLM vault |
 | Mandate budget is cumulative across invoices | `mandate_budget_is_cumulative_across_invoices` | `node scripts/demo-mandate.mjs` | `spent` increases, never exceeds max | compare the command's `mandate before` and `mandate after` output |
-| Revoked/expired mandate blocks payment | `revoked_or_expired_mandate_blocks_registration_and_payment` | `npm run test:contract` | reject `MandateRevoked`/`MandateExpired` | — (test only; demo mandate left live) |
+| Revoked/expired mandate blocks payment | `revoked_or_expired_mandate_blocks_registration_and_payment` | `npm run test:contract` | reject `MandateRevoked`; expired: `MandateExpired` at registration, `InvoiceExpired` at payment | — (test only; demo mandate left live) |
 | Invoice pays exactly once; tamper/replay rejected | `invoice_bound_spend_pays_exactly_once`, `invoice_amount_or_merchant_tampering_is_rejected` | `npm run verify:drills` (replay simulation) | reject `InvoiceAlreadyUsed` for a previously paid invoice | paid [`dfcc6644…`](https://stellar.expert/explorer/testnet/tx/dfcc664458b044aded3f197cb34a95b5552b2c761954c8b29b9639dde54cdff2); simulation: `InvoiceAlreadyUsed` for replay and `InvoiceMismatch` for a changed amount |
 | Caps + per-merchant sub-cap still stack on invoice spend | `invoice_spend_still_obeys_caps`, `merchant_sub_cap_*` | live verifier | caps 10/25, sub-cap 5/day shown from chain | live page reads caps from Soroban RPC |
 | x402 payment gated by vault policy + mandate before signing | `x402/policy-gate.test.mjs` (14 tests) | `cd x402 && npm run demo` | over-cap request blocked pre-signing; $0.01 settles; replay rejected | settlement [`74a76c3b…`](https://stellar.expert/explorer/testnet/tx/74a76c3b853253d9fabcb048afaaae596828daf7b5ab01f656cd803045e51683) |

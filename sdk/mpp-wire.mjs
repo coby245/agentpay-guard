@@ -28,7 +28,7 @@ function daysInGregorianMonth(year, month) {
   return [4, 6, 9, 11].includes(month) ? 30 : 31;
 }
 
-function assertValidRfc3339(ts, label) {
+export function assertValidRfc3339(ts, label) {
   if (typeof ts !== 'string') {
     throw new TypeError(`${label} must be an RFC 3339 / ISO-8601 timestamp string`);
   }
@@ -289,11 +289,13 @@ function parseSingleChallengeParams(paramsStr) {
   };
 }
 
-/** Every Payment challenge in the header, in order. */
-export function deserializeMppChallenges(headerValue) {
+/** Every Payment challenge in the header, in order. `onError` can replace an unreadable one instead of rejecting them all. */
+export function deserializeMppChallenges(headerValue, onError = (error) => { throw error; }) {
   const segments = extractAllPaymentChallenges(headerValue);
   if (segments.length === 0) throw new Error('Missing Payment scheme in WWW-Authenticate header');
-  return segments.map(parseSingleChallengeParams);
+  return segments.map((segment) => {
+    try { return parseSingleChallengeParams(segment); } catch (error) { return onError(error); }
+  });
 }
 
 export function deserializeMppChallenge(

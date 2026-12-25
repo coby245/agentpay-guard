@@ -70,7 +70,9 @@ function x402(doc) {
 }
 
 function mppHeaders(challenge) {
-  if (challenge.request.methodDetails?.feePayer !== true) return null;
+  const { feePayer, credentialTypes } = challenge.request.methodDetails ?? {};
+  // A vault sends a signed transaction for the shop to submit, never the hash of one it submitted.
+  if (feePayer !== true || (credentialTypes !== undefined && !credentialTypes?.includes?.('transaction'))) return null;
   try {
     const header = serializeMppChallenge(challenge);
     deserializeMppChallenge(header); // The payment client must be able to read it back.
@@ -82,8 +84,11 @@ function mppHeaders(challenge) {
 
 function mpp(challenges) {
   const charges = challenges.filter(c => c.method === 'stellar' && c.intent === 'charge');
-  const shown = charges.length ? charges : [challenges.find(c => c.method === 'stellar') ?? challenges[0]];
+  const other = challenges.find(c => c.method === 'stellar') ?? challenges.find(c => !(c instanceof Error));
+  const unreadable = challenges.filter(c => c instanceof Error);
+  const shown = [...unreadable, ...(charges.length ? charges : other ? [other] : [])];
   return readOffers('mpp', shown, challenge => {
+    if (challenge instanceof Error) throw challenge;
     const { method, intent } = challenge;
     const request = typeof challenge.request === 'string' ? deserializeMppRequest(challenge.request) : challenge.request;
     if (typeof method !== 'string' || typeof intent !== 'string') throw new CliError('Invalid MPP challenge.');
@@ -108,7 +113,7 @@ function parseQuote(headers, body, protocol) {
       if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(encoded)) throw new CliError('Invalid x402 header.');
       return x402(JSON.parse(Buffer.from(encoded, 'base64').toString('utf8')));
     }
-    if (hasMpp) return mpp(deserializeMppChallenges(auth));
+    if (hasMpp) return mpp(deserializeMppChallenges(auth, error => error));
     if (body?.method && body.intent && body.request) return mpp([body]);
     if (body?.accepts || body?.scheme) return x402(body);
   } catch (error) {
@@ -117,8 +122,8 @@ function parseQuote(headers, body, protocol) {
   throw new CliError('Expected an x402 or MPP offer in the HTTP 402 response.');
 }
 
-/** True when the page answered but asked for no payment. A server error says nothing about the order. */
-export const asksNoPayment = ({ details }) => details?.status < 500 && details.status !== 429;
+/** True when the page answered but asked for no payment. A timeout, rate limit or server error says nothing about the order. */
+export const asksNoPayment = ({ details }) => details?.status < 500 && ![408, 429].includes(details.status);
 
 /** `protocol` picks one when the shop offers both. */
 export async function readQuote(url, { fetchImpl = fetch, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS, protocol = null } = {}) {

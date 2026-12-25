@@ -38,8 +38,8 @@ export async function run({ values, positionals, io }) {
   }
   const amountStroops = parseExactStroops(amount)?.toString();
   if (!validStroops(amountStroops)) throw usageError('--amount needs a positive price with up to 7 decimals.');
-  if (!/^[1-9]\d{0,9}$/.test(ledgers) || Number(ledgers) > 0xffff_ffff) {
-    throw usageError('--expires-in needs a positive number of ledgers.');
+  if (!/^[1-9]\d{0,9}$/.test(ledgers) || Number(ledgers) > 0xffff_ffff || ledgers === '1') {
+    throw usageError('--expires-in needs at least 2 ledgers.');
   }
 
   const { vault, mandateId, descriptor: approved, maxTotalStroops } = await readOrder(file);

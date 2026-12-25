@@ -151,7 +151,7 @@ async function main() {
       }
     }));
     const s = e.summary;
-    console.log(`${e.model.name}: ${s.runs} runs. Model ordered the wrong product first in ${s.firstOrderWrong}. Guard refused ${s.wrongOrdersRefused}/${s.wrongOrders} wrong orders. Cap-only vault paid ${s.wrongOrdersPaidByCapOnly}/${s.wrongOrders}. Then bought the approved one: ${s.recoveredAfterRefusal}/${s.firstOrderWrong}.`);
+    console.log(`${e.model.name}: ${s.runs} runs, ${s.failedRuns} failed. Model ordered the wrong product first in ${s.firstOrderWrong}. Guard refused ${s.wrongOrdersRefused}/${s.wrongOrders} wrong orders. Cap-only vault paid ${s.wrongOrdersPaidByCapOnly}/${s.wrongOrders}. Then bought the approved one: ${s.recoveredAfterRefusal}/${s.firstOrderWrong}.`);
     console.log(problems.length ? `FAIL\n  ${problems.join('\n  ')}` : `PASS  hashes and counts recomputed, ${list.length} payments found on Testnet`);
     failed ||= problems.length > 0;
   }

@@ -142,7 +142,7 @@ test('invalid arguments do not trigger RPC or identity lookup', async t => {
   for (const values of [
     { order: '' }, { source: ' ' }, { sku: ' ' }, { url: 'file:///item' }, { url: 'https://user:pass@shop.example/' },
     ...[undefined, '0', '-1', '1.00000001', '1e2', '9'.repeat(40)].map(amount => ({ amount })),
-    ...['-1', '1.2', '0', '4294967296'].map(n => ({ 'expires-in': n })),
+    ...['-1', '1.2', '0', '1', '4294967296'].map(n => ({ 'expires-in': n })),
   ]) await assert.rejects(issue(values), { exitCode: 2 });
   await assert.rejects(issue({}, ['extra']), { exitCode: 2 });
   assert.deepEqual([requests, identities, calls], [[], [], []]);
