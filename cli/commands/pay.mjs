@@ -65,7 +65,7 @@ async function requestInvoice({ vault, mandateId, descriptor: d }, url, { fetchI
   }
   const code = Object.hasOwn(shopRefusals, String(body?.code)) ? body.code : classifySorobanContractError(body?.code)?.code;
   if (res.status === 409 && code) {
-    const reason = code === 'MandateMismatch' ? 'The shop sells a different item here than the one you approved.'
+    const reason = code === 'MandateMismatch' ? 'The shop\'s invoice does not match your approval. It may be for a different item.'
       : shopRefusals[code] ?? `The vault rejected the shop's invoice (${code}).`;
     throw refused(reason + ' Nothing was paid.', { code });
   }
