@@ -306,6 +306,17 @@ Spending limits, pre-approved invoices and request-bound payments for agents on 
   ([contract](https://github.com/crypto-mma/orbittoll/blob/6515d17ee2314ad310516c0fd582680aa0826fa7/contracts/receipt_escrow/src/lib.rs)).
   It has no separate owner approval before the agent pays. Its expiry refund
   works without the merchant; ours needs the merchant to issue it.
+- **Tollgate** has an optional [client check](https://github.com/weq34293/tollgate/blob/747828359e254be16a75ddfab2ef669118b8f786/src/intent.js#L267-L306).
+  It compares the category the agent declares with the owner's rule for that shop.
+  The owner can also restrict hosts and price. For payments above a set threshold,
+  the owner approves a queued request. The [vault](https://github.com/weq34293/tollgate/blob/747828359e254be16a75ddfab2ef669118b8f786/contracts/policy-vault/src/lib.rs#L976-L1000)
+  checks the payee and amount again before paying.
+- **Quittance** checks the [request hash at the shop](https://github.com/oxkirisaki/quittance-stellar/blob/f8c55411f26b07956c84ed767c82e4b9ebdc54dd/server/seller.mjs#L343-L348).
+  Its [escrow contract](https://github.com/oxkirisaki/quittance-stellar/blob/f8c55411f26b07956c84ed767c82e4b9ebdc54dd/contracts/delivery-escrow/src/lib.rs#L203-L217)
+  checks the response bytes against a hash supplied at payment. If the delivery
+  deadline passes, [locked funds can be refunded](https://github.com/oxkirisaki/quittance-stellar/blob/f8c55411f26b07956c84ed767c82e4b9ebdc54dd/contracts/delivery-escrow/src/lib.rs#L375-L396).
+  AgentPay Guard checks the shop's invoice against earlier buyer approval.
+  Delivery still depends on the shop.
 - **AP2 (Agent Payments Protocol)** standardizes signed Checkout/Payment
   Mandates off-chain ([spec](https://ap2-protocol.org/ap2/specification/));
   AgentPay Guard is a contract-enforced analogue, not an AP2
@@ -320,6 +331,7 @@ AgentPay Guard deliberately extends that base in three ways:
    outside it cannot even be registered, and invoice-only mode removes the
    direct-spend path entirely. The agent key alone cannot change the buyer mandate.
 2. **Per-merchant sub-caps** nested inside global caps, enforced on-chain.
+   [Tollgate also enforces per-merchant caps](https://github.com/weq34293/tollgate/blob/747828359e254be16a75ddfab2ef669118b8f786/contracts/policy-vault/src/lib.rs#L450-L466).
 3. **Containment demonstrated, not asserted** — direct-spend, outside-mandate,
    tamper, replay and scripted injection attempts all run against the live contract
    with simulation codes for rejects and transaction hashes for payments, plus a

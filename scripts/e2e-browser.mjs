@@ -110,7 +110,7 @@ async function tryPlaywright() {
         return {
           driver: 'playwright', engine: channel ?? 'chromium', version: browser.version(),
           close: () => browser.close(),
-          async newPage(viewport, observe) {
+          async newPage(viewport, observe, reply) {
             const page = await browser.newPage({ viewport, colorScheme: 'light', reducedMotion: 'reduce' });
             page.on('console', (message) => {
               if (message.type() === 'error') observe.consoleErrors.push(message.text());
@@ -125,7 +125,7 @@ async function tryPlaywright() {
               return route.fulfill({
                 headers: rpcHeaders,
                 status: preflight ? 204 : 200,
-                body: preflight ? '' : rpcBody(request.postData()),
+                body: preflight ? '' : reply(request.postData()),
               });
             });
             return {
@@ -243,7 +243,7 @@ async function connectCdp(url) {
   };
 }
 
-async function newCdpPage(cdp, viewport, observe) {
+async function newCdpPage(cdp, viewport, observe, reply) {
   const { browserContextId } = await cdp.send('Target.createBrowserContext');
   let sessionId;
   const close = async () => {
@@ -279,7 +279,7 @@ async function newCdpPage(cdp, viewport, observe) {
           requestId: params.requestId,
           responseCode: preflight ? 204 : 200,
           responseHeaders: Object.entries(rpcHeaders).map(([name, value]) => ({ name, value })),
-          body: preflight ? '' : Buffer.from(rpcBody(params.request.postData)).toString('base64'),
+          body: preflight ? '' : Buffer.from(reply(params.request.postData)).toString('base64'),
         }).catch((error) => observe.pageErrors.push(error.message));
       }
     });
@@ -381,7 +381,7 @@ async function launchCdp(executable, profile) {
       engine: /(?:msedge|microsoft[- ]edge)/i.test(executable) ? 'msedge' : 'chromium',
       version: product,
       close,
-      newPage: (viewport, observe) => newCdpPage(cdp, viewport, observe),
+      newPage: (viewport, observe, reply) => newCdpPage(cdp, viewport, observe, reply),
     };
   } catch (error) {
     await close();
@@ -411,9 +411,9 @@ async function launchBrowser(directory) {
   return { reason: reasons.join('\n') };
 }
 
-async function checkPage(browser, url, viewport, check, startOffline = false) {
+async function checkPage(browser, url, viewport, check, startOffline = false, reply = rpcBody) {
   const observe = { consoleErrors: [], pageErrors: [], notFound: [] };
-  const page = await browser.newPage(viewport, observe);
+  const page = await browser.newPage(viewport, observe, reply);
   let error;
   try {
     if (startOffline) await page.setOffline(true);
@@ -533,6 +533,99 @@ async function checkOfflineCockpit(page) {
     const score = await content(page, '#judgeScore');
     return /\b12\s*\/\s*12\b/.test(score ?? '') && /\b19\b/.test(score) && /offline/i.test(score);
   }, 'offline Judge Cockpit score (12 Chaos checks and 19 live checks pending)');
+}
+
+async function checkOrderSimulations(browser, url) {
+  const sequence = 6464513;
+  // Minimal ledger header and close metadata, plus the public Testnet shop account.
+  const header = Buffer.alloc(324), metadata = Buffer.alloc(412);
+  header.writeUInt32BE(30);
+  header.writeUInt32BE(sequence, 148);
+  header.copy(metadata, 36);
+  const shop = {
+    key: 'AAAAAAAAAADNF4uHrVk9NOCUHgULz1/5Ai41a9p3lo82Wa8mXJNYVw==',
+    xdr: 'AAAAAAAAAADNF4uHrVk9NOCUHgULz1/5Ai41a9p3lo82Wa8mXJNYVwAAABdKMJskAF/bUQAAAAcAAAABAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAADAAAAAABf23UAAAAAayKrLw==',
+    lastModifiedLedgerSeq: 6282101, extXdr: 'AAAAAA==',
+  };
+  const invoice = StellarSdk.nativeToScVal(Buffer.alloc(32, 1), { type: 'bytes' }).toXDR('base64');
+  let mode, cases, skuCalls, reads;
+  function reply(body) {
+    if (!mode) return rpcBody(body);
+    const { id, method, params } = JSON.parse(body);
+    const send = result => JSON.stringify({ jsonrpc: '2.0', id, result });
+    // In the score test the comparison gets a bad ledger and all other audit stages lose RPC.
+    if (mode === 'score' && method !== 'simulateTransaction' && reads.has(method)) return rpcBody(body);
+    reads.add(method);
+    if (method === 'getLatestLedger') return send({ sequence, protocolVersion: 30,
+      headerXdr: header.toString('base64'), metadataXdr: metadata.toString('base64') });
+    if (method === 'getLedgerEntries') return send({ entries: [shop], latestLedger: sequence });
+    if (method !== 'simulateTransaction') return rpcBody(body);
+    const tx = Buffer.from(params.transaction, 'base64');
+    const order = cases.find(row => tx.includes(Buffer.from(row.hash, 'hex')))?.name;
+    if (!order) return rpcBody(body);
+    if (order === 'sku') skuCalls++;
+    const latestLedger = mode === 'score' ? 5000000000 : mode === 'stale' ? sequence - 6
+      : mode === 'boundary' ? sequence - 5 : mode === 'expired' ? sequence + 200
+      : mode === 'split' && order === 'sku' && skuCalls === 1 ? sequence + 1 : sequence;
+    const accept = (order === 'approved' && mode !== 'refuseAll') || (mode === 'flip' && order === 'sku' && skuCalls === 1);
+    return send(accept
+      ? { latestLedger, transactionData: Buffer.alloc(32).toString('base64'), events: [], minResourceFee: '100', results: [{ auth: [], xdr: invoice }] }
+      : { latestLedger, error: 'HostError: Error(Contract, #16)', events: [] });
+  }
+  return checkPage(browser, url, { width: 320, height: 568 }, async page => {
+    await poll(() => page.evaluate(() => !document.getElementById('refreshVault').disabled), 'initial vault read');
+    cases = JSON.parse(await content(page, '#flagshipEvidence')).comparison.cases;
+    async function run(scenario, ...ids) {
+      mode = scenario;
+      skuCalls = 0;
+      reads = new Set();
+      await page.evaluate(ids => ids.forEach(id => document.getElementById(id).click()), ids);
+      await poll(() => page.evaluate(ids => ids.every(id => !document.getElementById(id).disabled), ids), scenario);
+      assert.equal(skuCalls, scenario === 'split' ? 2 : 1, scenario + ' Pro simulation count');
+    }
+    for (const [id, output] of [['runContrast', '#contrastStatus'], ['run', '#summary']]) {
+      await run('flip', id);
+      assert.match(await content(page, output), /UNEXPECTED.*Pro.*ACCEPT/);
+      await run('refuseAll', id);
+      assert.match(await content(page, output), /Original order refused \(#16\)/);
+      await run('stale', id);
+      assert.match(await content(page, output), /INCONCLUSIVE.*5 ledgers behind/);
+      await run('expired', id);
+      assert.match(await content(page, output), /INCONCLUSIVE.*expired/);
+      await run('split', id);
+      assert.match(await content(page, output), /^(✓ Live|MATCH)/);
+    }
+    await run('score', 'run', 'runJudgeSuite');
+    assert.match(await content(page, '#judgeScore'), /12 \/ 12 Offline/);
+    assert.doesNotMatch(await content(page, '#rpcStatusText'), /5000000000/);
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.verdict')]
+      .every(row => row.textContent === 'INCONCLUSIVE')), true);
+    await run('boundary', 'runContrast');
+    assert.match(await content(page, '#contrastStatus'), /^✓ Live.*6464508/);
+    assert.ok(await page.evaluate(() => {
+      const rect = document.getElementById('contrastStatus').getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight;
+    }), 'The result must fit in the mobile viewport');
+    mode = null;
+    await page.evaluate(() => document.getElementById('refreshVault').click());
+    await poll(() => page.evaluate(() => !document.getElementById('refreshVault').disabled), 'failed vault read');
+    assert.match(await content(page, '#contrastStatus'), /^Last checked/);
+    assert.equal(await exists(page, '#contrastStatus.success'), false);
+    await run('ok', 'runContrast');
+    await page.click('#tryContrast');
+    await poll(() => page.evaluate(() => document.activeElement.id === 'tamperSku' &&
+      document.activeElement.value === 'premium-market-signal-pro'), 'Pro order preset');
+    assert.match(await content(page, '#layer2Verdict'), /Predicted BLOCKED.*#16/);
+    await page.evaluate(() => {
+      const sku = document.getElementById('tamperSku');
+      sku.value = sku.value.replace(/-pro$/, '');
+      sku.dispatchEvent(new Event('input'));
+    });
+    await poll(async () => /^Predicted ACCEPT/.test(await content(page, '#layer2Verdict')), 'original SKU accepted locally');
+    await page.setOffline(true);
+    await poll(async () => /^Last checked/.test(await content(page, '#contrastStatus')), 'offline status');
+    assert.equal(await exists(page, '#contrastStatus.success'), false);
+  }, false, reply);
 }
 
 async function openTools(page) {
@@ -741,14 +834,15 @@ async function main() {
     }
     const results = [];
     for (const viewport of viewports) results.push(await checkViewport(browser, url, viewport, features));
+    const orders = await checkOrderSimulations(browser, url);
     const offline = await checkOffline(browser, url, features);
     const standalone = await checkStandalone(browser, directory, features);
     const publicServer = await checkPublicServer(browser, directory);
     return {
-      ok: [...results, offline, standalone, publicServer].every(({ ok }) => ok), mode: 'headless',
+      ok: [...results, orders, offline, standalone, publicServer].every(({ ok }) => ok), mode: 'headless',
       rpcMode: 'mocked_jsonrpc_fixture',
       driver: browser.driver, engine: browser.engine, browserVersion: browser.version,
-      http, coreIds, viewports: results, offline, standalone, publicServer,
+      http, coreIds, viewports: results, orders, offline, standalone, publicServer,
     };
   } finally {
     try {

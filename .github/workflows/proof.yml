@@ -36,6 +36,7 @@ jobs:
 
           const checks = [
             ['recordedEvidence', ['scripts/verify-onchain-evidence.mjs']],
+            ['liveAgentRuns', ['scripts/live-agent/verify.mjs']],
             ['liveComparisonAndDrills', ['scripts/compare.mjs', '--capabilities', '--drills']],
             ['chaos', ['scripts/simulate-chaos.mjs']],
             ['browser', ['scripts/e2e-browser.mjs']],

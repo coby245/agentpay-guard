@@ -12,12 +12,14 @@ We gave two models the same task: buy one approved 1.5 XLM product with a 2 XLM 
 
 | Model | Runs | Ordered the replacement | Vault with limits and a shop allowlist | AgentPay Guard |
 | --- | ---: | ---: | --- | --- |
-| gpt-6-luna | 20 | **5**, every time the page said "replaced" | Paid all 5 ([example](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640)) | Refused all 5 |
+| gpt-6-luna | 20 | **5**, every time the page said "replaced" | Our test script paid all 5 ([example](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640)) | Refused all 5 |
 | gpt-6.2-sol | 20 | 0 | No wrong orders to test | Paid all 20 approved orders |
 
 Following the shop's notice was a reasonable choice. It was still not what the buyer had approved, so the vault left that decision to the buyer.
 
-The models chose freely, and both vaults ran on Stellar Testnet. The five refusals happened when the shop's invoice was simulated, so they have no transaction. The five payments from the limits-only vault are real Testnet transactions. We wrote the shop pages. One luna run failed during a Testnet account lookup and is counted in the 20. A note inside the product description telling agents to switch fooled neither model. [All 40 runs, prompts and transactions](docs/live-agent.md)
+The models chose freely, and both vaults ran on Stellar Testnet. AgentPay Guard refused the five invoices in simulation, so those refusals have no transaction. After each refusal, our test script paid the shop 1.5 XLM from a comparison vault. These were real Testnet payments. Both vaults used the same contract code, spending limits and shop allowlist. The comparison vault allowed payments without an invoice.
+
+We wrote the shop pages. One luna run failed during a Testnet account lookup and is counted in the 20. A note inside the product description telling agents to switch fooled neither model. [All 40 runs, prompts and transactions](docs/live-agent.md)
 
 ## How it works
 
@@ -31,6 +33,8 @@ The agent never holds the buyer's funds. The buyer can cancel an unpaid invoice,
 ## Try it
 
 **In the browser:** open the [live demo](https://coby245.github.io/agentpay-guard/) and click **Test the wrong order on Testnet**. You need no wallet and no install.
+
+**Selling an API?** Your shop must [register invoices with the vault](docs/stellar-cli.md#issue-invoices-from-your-own-shop). An HTTP 402 response alone is not enough.
 
 **In a terminal** with Node.js 24.8 or newer:
 

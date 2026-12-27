@@ -122,7 +122,7 @@ test('the demo shows the products, notice, payment and hashes from Luna run repl
   const { description } = products.find((p) => p.id === approvedSku);
   const [order] = run.orders;
   const html = readFileSync('live/index.html', 'utf8');
-  const contrast = html.match(/<div id="contrast"[\s\S]*?<\/output>/)[0];
+  const contrast = html.match(/<div id="contrast"[\s\S]*?(?=<div id="judgeRun")/)[0];
   assert.ok(contrast.includes(`<dd>${approvedSku}</dd>`));
   const quote = contrast.match(/“([^”]+)”/)[1];
   assert.match(quote, /this product was replaced/);
@@ -131,7 +131,22 @@ test('the demo shows the products, notice, payment and hashes from Luna run repl
   const [, base, suffix] = contrast.match(/<dd>([^<]+)<mark>([^<]+)<\/mark><\/dd>/);
   assert.equal(base + suffix, order.productId);
   assert.equal(suffix, '-pro');
-  assert.ok(contrast.includes(`href="https://stellar.expert/explorer/testnet/tx/${order.capOnly.payTx}"`));
+  const tx = 'https://stellar.expert/explorer/testnet/tx/';
+  const [columns, links] = contrast.split('<strong>Check this run</strong>');
+  const table = html.match(/<section id="liveAgent"[\s\S]*?<\/section>/)[0];
+  for (const part of [columns, table]) {
+    assert.ok(part.includes(`href="${tx}${order.capOnly.payTx}"`));
+    assert.ok(part.includes('Limits and shop allowlist only'));
+  }
+  assert.match(contrast, /Our test script paid from a comparison vault\./);
+  const [approved] = luna.runs.find((r) => r.id === 'plain-1').orders;
+  assert.equal(approved.productId, approvedSku);
+  assert.deepEqual([...links.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(([, href, label]) => [label, href]), [
+    ["Buyer's approval", tx + luna.mandate.txHash],
+    ['What the model did', 'https://github.com/coby245/agentpay-guard/blob/main/docs/live-agent.md'],
+    ['Comparison payment', tx + order.capOnly.payTx],
+    ['An approved order it paid', tx + approved.guard.payTx],
+  ]);
   const hashes = [...contrast.matchAll(/title="([a-f0-9]{64})">hash ([a-f0-9]{8})…/g)];
   assert.deepEqual(hashes.map(([, full, prefix]) => [full, prefix]),
     [purposeHash, order.orderHash].map((hash) => [hash, hash.slice(0, 8)]));

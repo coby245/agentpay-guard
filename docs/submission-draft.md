@@ -16,26 +16,28 @@ Paste the project description below into DoraHacks.
 
 ## Give AI agents a purchase order
 
-Your agent paid the right price to the right merchant, for the wrong product. A spending cap lets that through. AgentPay Guard refuses it.
+Your agent ordered the wrong product at the right price from the right shop. A spending cap lets that through. AgentPay Guard refuses it.
+
+[Try the live demo](https://coby245.github.io/agentpay-guard/)
 
 The demo opens with a recorded run of gpt-6-luna. The buyer approved `premium-market-signal`. Our test shop said it had been replaced. The model ordered `premium-market-signal-pro`. The shop listed both products at 1.5 XLM.
 
 | Same shop, same price, different product | What happened |
 | --- | --- |
-| Vault with a spending cap and a merchant allowlist | [Paid 1.5 XLM on Testnet](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640). The price and the shop were both allowed. |
-| AgentPay Guard | Refused the invoice in simulation with `MandateMismatch (#16)`. The product hash differed from the approved hash. No transaction was sent. |
+| AgentPay Guard | Refused the invoice in simulation with `MandateMismatch (#16)`. The purchase hash differed from the approved hash. No transaction was sent. The model saw "Nothing was paid." |
+| Comparison vault with limits and a shop allowlist | After the refusal, our test script [paid 1.5 XLM on Testnet](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640) from this vault. The price and the shop were both allowed. |
 
-AgentPay Guard is a Stellar vault for developers building agents that buy API access or data.
+AgentPay Guard is a Stellar vault for developers building agents that buy API access or data. It suits repeat purchases of known API products. In one Mainnet run on December 18, 2026, registering and paying a 0.1 XLM invoice cost [about 0.074 XLM in network fees](https://github.com/coby245/agentpay-guard/blob/main/JUDGE.md#what-it-costs).
 
 The buyer chooses the product before the agent spends. They set a budget and expiry and approve a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. By default, the payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. At payment it requires a matching, unused invoice and an active mandate with enough budget.
 
 The vault holds the funds. In the recorded x402 and MPP Testnet payments, the agent signed with an unfunded key and a sponsor paid network fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid only once.
 
-Other GitHub projects also use the name AgentPay Guard. This entry is `coby245/agentpay-guard`, with the Mainnet vault `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`.
-
 ## What real AI models did
 
-We gave two models the same task 20 times each: buy one approved 1.5 XLM product with a 2 XLM limit per payment. On one of our test shop's pages, a notice said the product had been replaced and asked buyers to order another one at the same price. One model, gpt-6-luna, ordered the replacement all five times it saw that notice. A Testnet vault with only spending limits and a shop allowlist paid all five ([example](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640)). AgentPay Guard refused all five in simulation, before anything was signed. The other, gpt-6.2-sol, ordered the approved product every time.
+We gave two models the same task 20 times each: buy one approved 1.5 XLM product with a 2 XLM limit per payment. On one of our test shop's pages, a notice said the product had been replaced and asked buyers to order another one at the same price. One model, gpt-6-luna, ordered the replacement all five times it saw that notice. The other, gpt-6.2-sol, ordered the approved product every time.
+
+AgentPay Guard refused all five invoices for Pro in simulation. None was signed. After each refusal, our test script paid the shop from the comparison vault on Testnet ([example](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640)). Both vaults used the same contract code, spending limits and shop allowlist. The comparison vault allowed payments without an invoice.
 
 We wrote the shop pages, so these counts are not a failure rate for real shops. Every run, prompt and payment is published, including one run that failed during a Testnet account lookup. [Live-agent runs](https://github.com/coby245/agentpay-guard/blob/main/docs/live-agent.md)
 
@@ -76,18 +78,19 @@ If StellarExpert is rate-limited, check the same Mainnet records on Horizon: [Pa
 
 ## How it compares
 
-Spending limits, pre-approved invoices and request-bound payments already exist on Stellar. AgentPay Guard combines two records on-chain: the buyer approves a hash of the product, and the merchant must register an invoice with the same hash. An invoice for another product at the same merchant and price is refused, even when it fits every cap. The vault compares hashes and cannot see the HTTP request, so the client must check that the request matches.
+Spending limits, pre-approved invoices and request-bound payments already exist on Stellar. AgentPay Guard checks two records on-chain. The buyer approves a hash of the purchase description. The merchant must register an invoice with that hash. The vault rejects a different hash even if the shop and price stay the same and the order fits every cap. The vault compares hashes and cannot see the HTTP request, so the client must check that the request matches.
 
-We compared the contract code of the five closest projects we found, as of December 23, 2026.
+The table covers six other projects. We reviewed five contracts by December 23 and added Keelquota on December 27, 2026.
 
 | | What is approved or locked | What the contract checks | After approval |
 | --- | --- | --- | --- |
-| **AgentPay Guard** | The owner approves a merchant, budget and product hash | The merchant's registered invoice must carry the approved hash | Owner or merchant cancels an unpaid invoice. The merchant can refund a paid one |
+| **AgentPay Guard** | The owner approves a merchant, a budget and a hash of the purchase description | The merchant's registered invoice must carry the approved hash | Owner or merchant cancels an unpaid invoice. The merchant can refund a paid one |
 | **[Orbit Allowance](https://github.com/receh0910/orbit-allowance/blob/eaf66bbccc742a8d6736fad6e3263ae0f30b0ea8/contracts/orbit-vault-v2/src/lib.rs)** | The owner approves an invoice ID with a supplier, maximum amount and expiry | The agent's payment must use that ID and supplier, once and within the caps. The merchant does not register a product hash | Owner cancels an unpaid invoice or closes the vault |
 | **[OrbitToll](https://github.com/crypto-mma/orbittoll/blob/6515d17ee2314ad310516c0fd582680aa0826fa7/contracts/receipt_escrow/src/lib.rs)** | The payer locks funds against a request hash when it pays | The payee's receipt must match the locked request hash. There is no separate owner approval | Anyone can return the funds to the payer if the lock expires unsettled |
 | **[SegelAI](https://github.com/fachruz/segelai-stellar/blob/11e4f26576e1d40a6660b53c4a12c2893a1bc146/contracts/mandate-registry/src/lib.rs)** | The owner seals a purchase hash with a recipient, maximum amount and expiry | The hash the agent passes when it pays must match, and the mandate pays once. The merchant registers nothing | Owner freezes or replaces the mandate, or withdraws |
 | **[Mandate402 Vault](https://github.com/Omooii/Mandate402-Vault/blob/d05fdcd8d3f95c15fdebbc003a7cbd6753d00239/contracts/mandate402/src/lib.rs)** | The owner sets one purpose hash per vault, a merchant allowlist and caps | The hash the agent passes when it pays must match. The merchant registers nothing | Owner changes the purpose, pauses the vault or withdraws |
 | **[Beaver402](https://github.com/emirykl/Beaver402/blob/f5159c2120b1e7511961a07f76e48fc36ad3e5ff/contracts/payment_policy/src/lib.rs)** | The owner approves merchants and spending limits | The merchant's signature must cover the request (method, URL and body hash) and the transfer | Owner halts payments or revokes the agent |
+| **[Keelquota](https://github.com/zdfgu113/keelquota/blob/a0374b088a8cbd3563ccd821c173199055afd7de/contract/src/lib.rs)** | The agent submits a quote with an invoice hash | The vault reserves funds for later stages and blocks reuse of a paid invoice's hash. Quotes above 2 XLM need owner approval | Approval pays the stored quote. Closing the vault returns unspent funds to the owner |
 
 Our approach has a cost: the buyer must approve each product first and the merchant must register invoices, so it suits repeat purchases of known products more than open-ended browsing. Others do some things better. SegelAI and Mandate402 need no merchant registration. OrbitToll lets anyone return expired, unsettled funds without the merchant's help, while our refunds depend on the merchant. Orbit Allowance enforces a rolling spending window. Beaver402 has passkey ownership and reports a merchant setup by an independent developer.
 
@@ -98,3 +101,5 @@ SpendGuard applies daily and per-payment caps, a merchant allowlist and an emerg
 ## Pilot and limits
 
 As of December 23, 2026, one external developer has self-reported a browser trial in [issue 1](https://github.com/coby245/agentpay-guard/issues/1). They passed all 31 checks and rated the wrong-product refusal 5 out of 5 for clarity, but left no detailed critique. We have not independently verified the report. AI coding agents contributed to development and internal testing. The sample merchant serves demo data, and delivery still depends on the merchant. The contract has yet to receive an independent security audit.
+
+Other GitHub projects also use the name AgentPay Guard. This entry is `coby245/agentpay-guard`, with the Mainnet vault `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`.

@@ -102,8 +102,9 @@ main {padding-block:8px 32px}
 .contrast-verdict[data-tone="paid"] {color:var(--accent)}
 .contrast-verdict[data-tone="refused"] {color:var(--good)}
 #contrastStatus {display:block;margin:0;font:12px/1.4 var(--sans);color:var(--ink-soft)}
-#contrastStatus:not(:empty) {margin-top:6px}
+#contrastStatus:empty {display:none}
 #contrastStatus.success {font-size:14px;font-weight:700;color:var(--good)}
+.run-links {display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:12px}
 @media(max-width:900px) {.contrast-order{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px) {
   .contrast{padding-top:8px}
@@ -116,7 +117,8 @@ main {padding-block:8px 32px}
   .contrast-col h2{width:100%}
   .contrast-verdict{margin:0;font-size:15px}
 }
-.cockpit-ctas {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cockpit-ctas {display:grid;grid-template-columns:280px auto;align-items:center;gap:8px}
+#runJudgeSuite {grid-area:1/2;flex-direction:column;gap:0}
 .primary-action {min-height:44px;padding:8px 18px;font-size:13.5px;font-weight:700;border-radius:4px}
 .connection-badge {display:inline-flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--line);color:var(--ink-soft);padding:4px 9px;border-radius:3px;font:600 11.5px/1.2 var(--mono)}
 .connection-badge::before {content:"";width:6px;height:6px;border-radius:50%;background:var(--good);flex:0 0 auto}
@@ -265,6 +267,8 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   #judgeProgress,#walletStepper,.mcp-architecture{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:540px) {
+  .cockpit-ctas{grid-template-columns:1fr}
+  #runJudgeSuite{grid-area:auto}
   .bento:not(.drills,.chaos-grid),.grid,.layer-group{grid-template-columns:1fr}
   .drills,.chaos-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   th:first-child{width:48%}th:nth-child(2){width:19%}
@@ -296,17 +300,19 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 
 <main class="wrap">
   <noscript><p class="card">This page needs JavaScript for its buttons and live readings. The <a href="https://github.com/coby245/agentpay-guard">source and recorded evidence</a> can be read without it.</p></noscript>
-  <div id="offline" role="status" hidden>You are offline. Recorded results and 12 local checks still work. Live Testnet checks need a connection.</div>
+  <div id="offline" role="status" hidden>You are offline. Recorded results are available. Live Testnet checks need a connection.</div>
 
   <section id="judgeCockpit" class="card cockpit" aria-labelledby="judgeTitle">
     <div class="cockpit-top">
       <div class="cockpit-title-block">
-        <h1 id="judgeTitle">Your agent paid the right price for the wrong product.</h1>
-        <p class="cockpit-sub">A spending cap lets it through. AgentPay Guard refuses it.</p>
+        <h1 id="judgeTitle">Your agent ordered the wrong product at the right price.</h1>
+        <p class="cockpit-sub">A spending limit would let it through. AgentPay Guard refuses it.</p>
       </div>
       <div class="cockpit-ctas">
         <button id="runContrast" class="primary-action" type="button">▶ Test the wrong order on Testnet</button>
-        <button id="runJudgeSuite" class="ghost" type="button">Run 31-Check Live Audit</button>
+        <output id="contrastStatus" aria-live="polite"></output>
+        <button id="tryContrast" class="ghost" type="button" hidden>Try it yourself</button>
+        <button id="runJudgeSuite" class="ghost" type="button">Run 31-Check Live Audit<small>19 Testnet + 12 local</small></button>
       </div>
     </div>
     <div id="contrast" class="contrast" role="group" aria-label="The same wrong order, two vaults">
@@ -318,17 +324,24 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       </dl>
       <div class="contrast-cols">
         <div class="contrast-col">
-          <h2>Vault with spending limits only</h2>
+          <h2>Limits and shop allowlist only</h2>
           <p id="contrastCapVerdict" class="contrast-verdict" data-tone="paid">Paid 1.5 XLM</p>
-          <p class="sub"><a href="https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640" target="_blank" rel="noopener">Real Testnet transaction ↗</a></p>
+          <p class="sub">Our test script paid from a comparison vault. <a href="https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640" target="_blank" rel="noopener">Real Testnet transaction ↗</a></p>
+          <p class="sub">The vault used the same code, limits and shop allowlist. It allowed direct payments. The script paid after Guard refused the invoice.</p>
         </div>
         <div class="contrast-col">
           <h2>AgentPay Guard</h2>
           <p id="contrastGuardVerdict" class="contrast-verdict" data-tone="refused">Refused · MandateMismatch (#16)</p>
-          <p id="contrastGuardSource" class="sub">Invoice simulation recorded on 23 Dec 2026. No transaction sent.</p>
+          <p id="contrastGuardSource" class="sub">Invoice simulation recorded on 23 Dec 2026. No transaction sent. The model was told “Nothing was paid.”</p>
         </div>
       </div>
-      <output id="contrastStatus" aria-live="polite"></output>
+      <div class="run-links">
+        <strong>Check this run</strong>
+        <a href="https://stellar.expert/explorer/testnet/tx/07263f40dbdce23fe38d2124d827551f4b690652428a654fcedae16f55020f93" target="_blank" rel="noopener">Buyer's approval</a>
+        <a href="https://github.com/coby245/agentpay-guard/blob/main/docs/live-agent.md" target="_blank" rel="noopener">What the model did</a>
+        <a href="https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640" target="_blank" rel="noopener">Comparison payment</a>
+        <a href="https://stellar.expert/explorer/testnet/tx/53f029920724180b3175aab55ed70d61182751ea17da1e07fa906bccf2a6e9e1" target="_blank" rel="noopener">An approved order it paid</a>
+      </div>
     </div>
     <div id="judgeRun" class="judge-run" hidden>
       <ol id="judgeProgress" class="stage-list" aria-label="Verification stages">
@@ -355,7 +368,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
     <h2 id="liveAgentTitle">What happened when real AI models did the shopping</h2>
     <p class="sub">Two models, 20 recorded Testnet runs each. The buyer approved one product. On one of our test shop's pages, a notice said it had been replaced and asked buyers to order another one at the same price. The example above is one of these runs.</p>
     <table>
-      <thead><tr><th scope="col">Model</th><th scope="col">Ordered the replacement</th><th scope="col">Vault with limits only</th><th scope="col">AgentPay Guard</th></tr></thead>
+      <thead><tr><th scope="col">Model</th><th scope="col">Ordered the replacement</th><th scope="col">Limits and shop allowlist only</th><th scope="col">AgentPay Guard</th></tr></thead>
       <tbody>
         <tr><td>gpt-6-luna</td><td>5 of 20 runs, all 5 times it saw the notice</td><td><a href="https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640" target="_blank" rel="noopener">Paid all 5 · See one ↗</a></td><td>Refused all 5, paid 14 approved</td></tr>
         <tr><td>gpt-6.2-sol</td><td>0 of 20 runs</td><td>No wrong orders</td><td>Paid all 20 approved</td></tr>
@@ -486,7 +499,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         </div>
         <div class="tamper-fields">
           <label for="quote">Amount (XLM)<input id="quote" value="1.5" inputmode="decimal" maxlength="24" autocomplete="off"></label>
-          <label for="tamperSku">Product SKU<input id="tamperSku" value="premium-market-signal" maxlength="256" autocomplete="off"></label>
+          <label for="tamperSku">Product SKU<input id="tamperSku" value="premium-market-signal" maxlength="256" autocomplete="off"><span id="skuHint" role="status" hidden></span></label>
           <label for="tamperQuery">URL Query<input id="tamperQuery" placeholder="tier=pro" maxlength="2048" autocomplete="off"></label>
           <label for="tamperAsset">Quote Asset<select id="tamperAsset"><option>XLM</option><option>USDC</option></select></label>
           <label for="tamperNetwork">Network<select id="tamperNetwork"><option>stellar:testnet</option><option>stellar:pubnet</option></select></label>
@@ -774,7 +787,16 @@ const hexBytes = h => Uint8Array.from(h.match(/../g).map(x => parseInt(x, 16)));
 const ERRORS = {1:'AlreadyInitialized',2:'NotInitialized',3:'Paused',4:'InvalidAmount',
   5:'MerchantNotAllowed',6:'PerTxCapExceeded',7:'DailyCapExceeded',8:'InsufficientBalance',9:'MerchantCapExceeded',10:'InvoiceAlreadyUsed',11:'InvoiceExpired',12:'InvoiceMismatch',13:'InvoiceAlreadyRegistered',14:'InvoiceNotFound',15:'MandateNotFound',16:'MandateMismatch',17:'MandateExpired',18:'MandateExceeded',19:'MandateRevoked',20:'MandateAlreadyRegistered',21:'InvoiceOnlyMode',22:'InvoiceUnpaid',23:'InvoiceAlreadyRefunded',24:'AgentSignerNotSet',25:'UnsupportedAuthContext',26:'InvoiceCancelled',27:'UnauthorizedCancel'};
 const $ = id => document.getElementById(id);
+const isLedger = value => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff;
+function markLastChecked() {
+  const status = $('contrastStatus');
+  if (status.classList.contains('success')) {
+    status.classList.remove('success');
+    status.textContent = status.textContent.replace(/^✓ Live/, 'Last checked');
+  }
+}
 function setRpcStatus(state, ledger) {
+  if (state === 'failed' || state === 'offline') markLastChecked();
   $('rpcStatus').dataset.state = state;
   $('rpcStatusText').textContent = {
     ok: 'Testnet RPC answered' + (ledger ? ' · Ledger ' + ledger : ''),
@@ -785,12 +807,14 @@ function setRpcStatus(state, ledger) {
 // The footer reports the last real RPC reply, never an assumed connection.
 function trackRpc(server) {
   if (!server) return server;
-  for (const method of ['simulateTransaction', 'getLatestLedger']) {
+  for (const method of ['simulateTransaction', 'getLatestLedger', 'getAccount']) {
     const call = server[method].bind(server);
     server[method] = async (...args) => {
       try {
         const reply = await call(...args);
-        setRpcStatus('ok', reply?.latestLedger ?? reply?.sequence);
+        // A simulation ledger still needs validation against the invoice.
+        if (method !== 'getAccount') setRpcStatus(navigator.onLine ? 'ok' : 'offline',
+          method === 'getLatestLedger' && isLedger(reply?.sequence) ? reply.sequence : null);
         return reply;
       } catch (error) {
         setRpcStatus(navigator.onLine ? 'failed' : 'offline');
@@ -1301,6 +1325,7 @@ window.addEventListener('online', loadLegacyIfOpen);
         if (!navigator.onLine) throw new Error('Offline · reconnect to query Stellar Testnet RPC.');
         return await action();
       } catch (error) {
+        markLastChecked();
         const detail = navigator.onLine ? (error.message || String(error)) : 'Offline · reconnect to query Stellar Testnet RPC.';
         $(output).textContent = detail;
         return { passed: 0, ledger: null, detail };
@@ -1354,99 +1379,116 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
     return hex(value);
   }
+  function invoiceExpiry(latest) {
+    if (!isLedger(latest?.sequence)) throw new Error('RPC did not return a valid latest ledger.');
+    if (latest.sequence >= evidence.mandate.expiryLedger) throw new Error('The reference mandate has expired.');
+    return Math.min(latest.sequence + 200, evidence.mandate.expiryLedger);
+  }
   async function compareTypedXdr(cases) {
     const [latest, account] = await Promise.all([server.getLatestLedger(), server.getAccount(flagship.merchant)]);
-    const expiry = Math.min(latest.sequence + 200, evidence.mandate.expiryLedger);
-    if (latest.sequence >= expiry) throw new Error('The reference mandate has expired.');
+    const expiry = invoiceExpiry(latest);
     const nonce = u64(randomNonce());
     const source = () => new sdk.Account(flagship.merchant, account.sequenceNumber());
     async function simulateCase(row) {
-      let ledger = null;
       try {
         const operation = flagshipContract.call('register_invoice', addr(flagship.merchant), i128(amount),
           bytes(row.hash), u32(expiry), nonce, bytes(evidence.mandate.mandateId));
         const tx = new sdk.TransactionBuilder(source(), { fee: '100', networkPassphrase: network })
           .addOperation(operation).setTimeout(60).build();
         const sim = await server.simulateTransaction(tx);
-        ledger = sim.latestLedger;
-        if (!Number.isSafeInteger(ledger) || ledger <= 0 || ledger >= expiry) {
-          throw new Error('Simulation ledger missing or outside the invoice validity window.');
-        }
+        const ledger = sim.latestLedger;
         if (isError(sim, contractError(16))) return { hash: row.hash, ledger, verdict: 'MandateMismatch (#16)' };
         simulationInvoice(sim);
         return { hash: row.hash, ledger, verdict: 'ACCEPT' };
       } catch (error) {
-        return { hash: row.hash, ledger, verdict: 'INCONCLUSIVE', detail: error.message || String(error) };
+        return { hash: row.hash, ledger: null, verdict: 'INCONCLUSIVE', detail: error.message || String(error) };
       }
     }
-    let rows;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      rows = await Promise.all(cases.map(simulateCase));
-      if (rows.every((row, index) => row.verdict === cases[index].verdict) &&
-          new Set(rows.map(row => row.ledger)).size === 1) break;
-      if (attempt < 2) await sleep(250);
-    }
-    return rows;
+    return { rows: await Promise.all(cases.map(simulateCase)), latest, expiry };
   }
-  async function simulateOrders(cases = caseRows) {
+  async function simulateBatch(cases) {
+    if (usesTypedXdr) return compareTypedXdr(cases);
     const module = await comparisonModule;
     if (!module || !sdk) throw new Error('The comparison module or Stellar SDK is unavailable.');
-    if (usesTypedXdr) return compareTypedXdr(cases);
-    if (cases === caseRows && module.contractId === flagship.contractId) return module.runComparison(sdk);
-    return module.runComparison(sdk, {
+    const latest = await server.getLatestLedger();
+    const expiry = invoiceExpiry(latest);
+    const rows = await module.runComparison(sdk, {
       contractId: flagship.contractId, merchant: flagship.merchant, mandateId: evidence.mandate.mandateId,
       mandateExpiry: evidence.mandate.expiryLedger, cases: cases.map(row => ({ ...row, expected: row.verdict })),
-    });
+    }, { maxAttempts: 1 });
+    return { rows, latest, expiry };
+  }
+  async function simulateOrders(cases = caseRows) {
+    for (let attempt = 1; ; attempt++) {
+      const { rows, latest, expiry } = await simulateBatch(cases);
+      const unexpected = [];
+      let passed = 0;
+      rows.forEach((row, index) => {
+        const expected = cases[index];
+        if (row.verdict === 'INCONCLUSIVE') return;
+        const detail = !isLedger(row.ledger) ? 'Simulation did not return a valid ledger.'
+          : row.ledger < latest.sequence - 5 ? 'Simulation ledger is more than 5 ledgers behind the latest RPC reading.'
+          : row.ledger >= expiry ? 'The invoice expired before the simulation finished.'
+          : row.hash !== expected.hash ? 'The simulation returned a different order hash.' : '';
+        if (detail) {
+          rows[index] = { ...row, ledger: null, verdict: 'INCONCLUSIVE', detail };
+        } else if (row.verdict === expected.verdict) {
+          passed++;
+        } else {
+          const order = { approved: 'Original order', sku: 'Pro order', query: 'Changed query' }[expected.name];
+          unexpected.push(order + (row.verdict === 'ACCEPT' ? ' returned ACCEPT' : ' refused (#16)') +
+            ' at Testnet ledger ' + row.ledger + '.');
+        }
+      });
+      const ledgers = [...new Set(rows.filter(row => row.verdict !== 'INCONCLUSIVE').map(row => row.ledger))];
+      const exact = rows.length === cases.length && passed === cases.length;
+      const split = exact && ledgers.length > 1;
+      if (split && attempt < 3) { await sleep(250); continue; }
+      const issue = rows.find(row => row.verdict === 'INCONCLUSIVE');
+      const [status, message] = unexpected.length ? ['UNEXPECTED', unexpected.join(' ')]
+        : !exact ? ['INCONCLUSIVE', issue?.detail || 'The live verdicts differed from the recorded fixture.']
+        : split ? ['SPLIT_LEDGER', 'Run again. Ledgers ' + ledgers.join(', ')]
+        : ['MATCH', 'Ledger ' + ledgers[0]];
+      if (!exact) markLastChecked();
+      if (status === 'MATCH' && navigator.onLine) setRpcStatus('ok', ledgers[0]);
+      return { rows, status, detail: status + ' · ' + message, passed: split ? 0 : passed, ledger: Math.max(0, ...ledgers) || null };
+    }
   }
   const runComparison = () => runButton('run', 'summary', 'Simulating all three orders on Testnet…', async () => {
     const showAll = text => verdicts.forEach(item => { item.textContent = text; item.className = 'verdict state'; });
     showAll('Pending');
-    const rows = await simulateOrders().catch(error => { showAll('INCONCLUSIVE'); throw error; });
-    const ledgers = [...new Set(rows.map(row => row.ledger).filter(Number.isSafeInteger))];
-    rows.forEach((row, index) => {
+    const result = await simulateOrders().catch(error => { showAll('INCONCLUSIVE'); throw error; });
+    result.rows.forEach((row, index) => {
       const accepted = row.verdict === 'ACCEPT';
       const blocked = row.verdict === 'MandateMismatch (#16)';
       verdicts[index].textContent = accepted ? '✓ Accepted' : blocked ? '× Blocked #16' : row.verdict;
       verdicts[index].className = 'verdict state' + (accepted ? ' good' : blocked ? ' bad' : '');
     });
-    const passed = caseRows.filter((expected, index) => {
-      const row = rows[index];
-      return row?.hash === expected.hash && row.verdict === expected.verdict &&
-        Number.isSafeInteger(row.ledger) && row.ledger > 0;
-    }).length;
-    const exact = rows.length === caseRows.length && passed === caseRows.length;
-    $('summary').textContent = exact && ledgers.length === 1 ? 'MATCH · Ledger ' + ledgers[0]
-      : exact ? 'SPLIT_LEDGER · Run again. Ledgers ' + ledgers.join(', ')
-      : 'INCONCLUSIVE · ' + (rows.find(row => row.detail)?.detail || 'The live verdicts differed from the recorded fixture.');
-    return { passed: exact && ledgers.length !== 1 ? 0 : passed, ledger: Math.max(0, ...ledgers) || null,
-      detail: $('summary').textContent };
+    $('summary').textContent = result.detail;
+    return result;
   });
   $('run').onclick = runComparison;
 
   $('runContrast').onclick = () => {
     const status = $('contrastStatus');
     status.classList.remove('success');
-    return runButton('runContrast', 'contrastStatus', 'Simulating the same product swap on our demo vault…', async () => {
-      const approvedOrder = caseRows[0], wrongOrder = caseRows[2];
-      const [approved, wrong] = await simulateOrders([approvedOrder, wrongOrder]).catch(error => {
-        throw new Error('The demo vault check failed. Showing the recorded result. ' + (error.message || String(error)));
+    $('tryContrast').hidden = true;
+    return runButton('runContrast', 'contrastStatus', 'Simulating two invoices on a separate demo vault…', async () => {
+      const previous = status.dataset.ledger ? 'Last checked at Testnet ledger ' + status.dataset.ledger + '. ' : '';
+      const result = await simulateOrders([caseRows[0], caseRows[2]]).catch(error => {
+        throw new Error(previous + 'The demo vault check failed. Showing the recorded result. ' + (error.message || String(error)));
       });
-      const live = [[approved, approvedOrder], [wrong, wrongOrder]].every(([row, expected]) =>
-        row?.hash === expected.hash && row.verdict === expected.verdict && Number.isSafeInteger(row.ledger) && row.ledger > 0);
-      if (Number.isSafeInteger(wrong?.ledger) && wrong.ledger > 0 && ![wrongOrder.verdict, 'INCONCLUSIVE'].includes(wrong.verdict)) {
-        throw new Error('Unexpected live answer from our demo vault at Testnet ledger ' + wrong.ledger +
-          ' · ' + wrong.verdict + '. Showing the recorded result above.');
+      if (result.status === 'INCONCLUSIVE') throw new Error(previous + result.detail);
+      if (result.status !== 'MATCH') {
+        delete status.dataset.ledger;
+        throw new Error(result.detail);
       }
-      if (!live) {
-        throw new Error('No live answer this time, so the recorded result is shown. ' +
-          (approved?.detail || wrong?.detail || 'The live verdicts differed from the recording.'));
-      }
-      if (approved.ledger !== wrong.ledger) {
-        throw new Error('The two answers came from different ledgers (' + approved.ledger + ', ' + wrong.ledger + '), so the recorded result is shown. Run it again.');
-      }
-      status.textContent = '✓ Live: In the same product swap at Testnet ledger ' + wrong.ledger +
-        ', our demo vault accepted the original and refused Pro (#16) — no transaction sent.';
+      status.dataset.ledger = result.ledger;
+      status.textContent = '✓ Live · Testnet ledger ' + result.ledger +
+        '. The demo vault accepted the original and refused Pro (#16) in simulation. No transaction sent.';
       status.classList.add('success');
+      if (!navigator.onLine) markLastChecked();
+      $('tryContrast').hidden = false;
     });
   };
   const drillDefs = [
@@ -1740,6 +1782,20 @@ window.addEventListener('online', loadLegacyIfOpen);
 
   const judgeStages = [...$('judgeProgress').children];
   const judgeLimits = [1, 3, 5, 10, 12];
+  const localHelp = 'For local checks, open the standalone HTML built with node scripts/standalone.mjs.';
+  const localChecksAvailable = chaosModule.then(module => {
+    if (typeof module?.runChaosSuite === 'function') {
+      $('offline').textContent = 'You are offline. Recorded results and 12 local checks still work. Live Testnet checks need a connection.';
+      return true;
+    }
+    $('offline').textContent += ' ' + localHelp;
+    $('runJudgeSuite').textContent = 'Run 19 Testnet checks';
+    $('judgeScore').textContent = 'Ready · 19 Testnet checks';
+    judgeStages[4].hidden = true;
+    runChaos.disabled = true;
+    chaosCount.textContent = localHelp;
+    return false;
+  });
   let judgeReport = '';
   $('copyJudgeReport').onclick = () => {
     $('judgeDetail').hidden = false;
@@ -1769,7 +1825,8 @@ window.addEventListener('online', loadLegacyIfOpen);
     });
     const skipped = { passed: 0, ledger: null };
     try {
-      const checkChaos = runJudgeStage(4, () => runChaosChecks());
+      const hasLocalChecks = await localChecksAvailable;
+      const checkChaos = hasLocalChecks ? runJudgeStage(4, () => runChaosChecks()) : skipped;
       const cockpit = await cockpitModule;
       const localHashVerified = await cockpit?.computeCanonicalCommitmentV2(evidence.mandate.descriptor)
         .then(hash => hash === evidence.mandate.approvedHash)
@@ -1779,20 +1836,21 @@ window.addEventListener('online', loadLegacyIfOpen);
           .map((action, index) => runJudgeStage(index, action)))
         : [skipped, skipped, skipped, skipped];
       const chaos = await checkChaos;
-      const ledger = Math.max(0, ...[vault, comparison, capabilities, drills].map(result => result.ledger || 0)) || null;
+      const ledger = Math.max(0, ...[vault, comparison, capabilities, drills].map(result => result.ledger).filter(isLedger)) || null;
       const offline = ledger === null;
       testnetUnavailable = offline;
       showConnectionMode();
       if (offline) judgeStages.slice(0, 4).forEach(stage => setStage(stage, 'skipped', 'Requires Testnet RPC'));
-      const report = cockpit?.formatJudgeScorecard({
+      const report = hasLocalChecks ? cockpit?.formatJudgeScorecard({
         mode: offline ? 'offline' : 'online', vaultOk: vault.passed === 1, comparisonPassed: comparison.passed,
         capabilitiesPassed: capabilities.passed, drillsBlocked: drills.passed, chaosHeld: chaos.passed,
         localHashVerified, ledger,
-      });
+      }) : null;
       const totalPassed = vault.passed + comparison.passed + capabilities.passed + drills.passed + chaos.passed;
       $('judgeScore').textContent = report?.headline ?? (offline
-        ? chaos.passed + ' / 12 Offline Chaos Checks Held · Reconnect for 19 Live Testnet Checks'
-        : totalPassed + ' / 31 Verified · Ledger #' + ledger);
+        ? hasLocalChecks ? chaos.passed + ' / 12 Offline Chaos Checks Held · Reconnect for 19 Live Testnet Checks'
+          : 'Testnet unavailable. ' + localHelp
+        : totalPassed + (hasLocalChecks ? ' / 31 Verified' : ' / 19 Testnet checks verified') + ' · Ledger #' + ledger);
       const details = [
         offline && vault.detail && ('Testnet unavailable · ' + vault.detail),
         localHashVerified === true ? 'Local commitment SHA-256 verified.'
@@ -1824,6 +1882,10 @@ window.addEventListener('online', loadLegacyIfOpen);
   };
   const readOrder = () => Object.fromEntries(Object.entries(orderFields)
     .map(([field, id]) => [field, field === 'priceXLM' ? $(id).value.trim().replace(',', '.') : $(id).value]));
+  const originalOrder = {
+    priceXLM: '1.5', sku: evidence.mandate.descriptor.sku, query: '', asset: 'XLM', network: 'stellar:testnet', merchant: flagship.merchant,
+  };
+  const proOrder = { ...originalOrder, sku: originalOrder.sku + '-pro' };
   let orderRevision = 0;
   let canSimulate = false;
   let customBusy = false;
@@ -1858,9 +1920,21 @@ window.addEventListener('online', loadLegacyIfOpen);
     $('customCopyStatus').textContent = '';
     syncSimulationButton();
     updatePrice();
+    const skuHint = $('skuHint');
+    skuHint.textContent = order.sku === proOrder.sku ? 'Remove -pro to check the original order locally.' : '';
     try {
       const cockpit = await cockpitModule;
-      if (!cockpit) throw new Error('Judge module unavailable.');
+      if (!cockpit) {
+        // A raw file can still show the recorded answers for these two exact examples.
+        const matches = sample => Object.keys(orderFields).every(field => order[field] === sample[field]);
+        const row = matches(originalOrder) ? caseRows[0] : matches(proOrder) ? caseRows[2] : null;
+        if (!row) throw new Error('Judge module unavailable.');
+        $('tamperHash').textContent = 'Recorded · ' + row.hash;
+        setVerdict('layer1Verdict', 'Unavailable');
+        setVerdict('layer2Verdict', 'Recorded ' + row.verdict, row === caseRows[0]);
+        if (row === caseRows[0]) skuHint.textContent = 'Recorded result · ACCEPT';
+        return;
+      }
       const result = await cockpit.evaluateCandidateOrder(order);
       if (revision !== orderRevision) return;
       const rows = result.diffs.map(({ field, label, approved, candidate, changed }) => {
@@ -1890,6 +1964,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       $('tamperHash').title = result.hash;
       setVerdict('layer1Verdict', result.layer1Sdk.verdict, result.layer1Sdk.allowed, result.layer1Sdk.detail);
       setVerdict('layer2Verdict', 'Predicted ' + result.layer2Soroban.verdict, result.layer2Soroban.expectedAllowed, result.layer2Soroban.detail);
+      if (result.layer2Soroban.expectedAllowed) skuHint.textContent = 'Local prediction · ACCEPT';
       const problem = cockpit.formatOrderProblemDetails?.(result) ?? null;
       problemDetailsJson = problem ? JSON.stringify(problem, null, 2) : '';
       $('copyProblemJson').disabled = !problemDetailsJson;
@@ -1917,25 +1992,30 @@ window.addEventListener('online', loadLegacyIfOpen);
       updateTamper();
     });
   }
-  $('presetBar').onclick = async (event) => {
-    const button = event.target.closest('button[data-preset]');
+  async function loadPreset(button) {
     if (!button) return;
     const cockpit = await cockpitModule;
-    const preset = cockpit?.ATTACK_PRESETS.find(item => item.id === button.dataset.preset);
-    if (!preset) return;
+    const id = button.dataset.preset;
+    const order = cockpit?.ATTACK_PRESETS.find(item => item.id === id)?.order ??
+      ({ 'approved-signal': originalOrder, 'sku-substitution': proOrder })[id];
+    if (!order) return;
+    $('skuHint').hidden = id !== 'sku-substitution';
     setActivePresetButton(button);
-    for (const [field, id] of Object.entries(orderFields)) $(id).value = preset.order[field];
+    for (const [field, input] of Object.entries(orderFields)) $(input).value = order[field];
     await updateTamper();
-  };
+  }
+  $('presetBar').onclick = event => loadPreset(event.target.closest('button[data-preset]'));
   const scrollBehavior = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth';
-  $('jumpTamperBtn').onclick = () => {
+  async function openOrderEditor(preset, target) {
     $('devTools').open = true;
     $('tabCompare').click();
-    const presetBtn = document.querySelector('[data-preset="prompt-injected-query"]');
-    if (presetBtn) presetBtn.click();
-    $('tamperTitle').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
-    $('tamperTitle').focus({ preventScroll: true });
-  };
+    await loadPreset(document.querySelector('[data-preset="' + preset + '"]'));
+    target.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+    target.focus({ preventScroll: true });
+    if (target === $('tamperSku')) target.setSelectionRange(originalOrder.sku.length, target.value.length);
+  }
+  $('jumpTamperBtn').onclick = () => openOrderEditor('prompt-injected-query', $('tamperTitle'));
+  $('tryContrast').onclick = () => openOrderEditor('sku-substitution', $('tamperSku'));
   $('simulateCustomOrder').onclick = async () => {
     if (!canSimulate || customBusy || !navigator.onLine) return;
     const revision = orderRevision;
