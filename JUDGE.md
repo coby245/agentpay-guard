@@ -4,7 +4,9 @@
 
 ## 1. See the refusal (30 seconds, browser)
 
-Open the [live demo](https://coby245.github.io/agentpay-guard/) and click **Test the wrong order on Testnet**. The live vault answers `MandateMismatch (#16)`. The order is simulated on Testnet, so no transaction is signed or submitted.
+The [live demo](https://coby245.github.io/agentpay-guard/) opens with a gpt-6-luna run recorded on December 23, 2026. The buyer approved `premium-market-signal`. Our test shop said it had been replaced. The model ordered `premium-market-signal-pro` at the same price. The limits-only vault [paid 1.5 XLM on Testnet](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640). AgentPay Guard refused the invoice in simulation with `MandateMismatch (#16)`. The simulation sent no transaction.
+
+Click **Test the wrong order on Testnet** to simulate the same product swap on a separate demo vault. The page shows the result and ledger number. No transaction is signed or submitted.
 
 To choose the wrong order yourself, click **Edit an order yourself**. Select **Approved 1.5 XLM**, change one thing, such as the SKU, and click **Simulate Order on Stellar Testnet**.
 
@@ -31,6 +33,24 @@ npm run agent:verify
 ```
 
 `judge` runs 31 checks (19 against Testnet, 12 local fault models), then checks the recorded Testnet and Mainnet evidence. `agent:verify` looks up every payment from the AI runs. If Testnet is slow, a check can report INCONCLUSIVE. Run it again.
+
+## What it costs
+
+Registering and paying the invoice cost **about 0.074 XLM** in network fees. That was **74% of the 0.1 XLM test order**. This version is a poor fit for very small orders.
+
+We measured these fees in one Mainnet run on December 18, 2026. Network fees can change. Horizon reports `fee_charged` in stroops (10 million per XLM).
+
+| Stage | When | Transaction | Who paid | Fee (XLM) |
+| --- | --- | --- | --- | ---: |
+| Setup | Once per code version | [Upload the WASM](https://horizon.stellar.org/transactions/9a957de5cc9165241e25956ad49d819f67c6c3003c49d09fe8bf77be3cc2fa7d) | Vault owner | 30.8181658 |
+| Setup | Once per vault | [Create the vault](https://horizon.stellar.org/transactions/f590641751bdf98e20fa6cfe20541f85b31b6c7cdf2640da35ce7a16789d3b26) | Vault owner | 0.0946395 |
+| Setup | Once per vault | [Allow the shop](https://horizon.stellar.org/transactions/d644011951f653c757253d5f1445e45b06453d253c01f65dace96876de7b7706) | Vault owner | 0.0504412 |
+| Setup | Once per vault | [Set the agent key](https://horizon.stellar.org/transactions/340a179c147eaeec654c078b67e55bf725a428f9e3697b0c02126fd3a2465bd5) | Vault owner | 0.012397 |
+| Setup | Once per vault | [Fund the vault](https://horizon.stellar.org/transactions/825a714d83cad21d8007f279f04bdad0a327b7fb3b9f441b33227191d1423745) | Vault owner | 0.0381807 |
+| Approval | Per approval | [Approve the product](https://horizon.stellar.org/transactions/b1f4ca1165d591060b06303a86e2a48d9d2fc89ff37489ede16ab7e65ca6f8bd) | Vault owner | 0.0652618 |
+| Order | Per order | [Register the invoice](https://horizon.stellar.org/transactions/ab8a5bed1630c0e58cf40817d9917090f534b2e661d7557c7cd38d103a7ad72d) | Shop | 0.0726417 |
+| Order | Per paid order | [Pay the invoice](https://horizon.stellar.org/transactions/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa) | Vault owner | 0.0015773 |
+| Order | If refunded | [Refund the payment](https://horizon.stellar.org/transactions/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0) | Shop | 0.0230434 |
 
 ## Where each criterion is answered
 

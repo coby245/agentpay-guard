@@ -114,6 +114,29 @@ for (const file of RECORDED) {
   });
 }
 
+test('the demo shows the products, notice, payment and hashes from Luna run replaced-1', () => {
+  const luna = JSON.parse(readFileSync('docs/evidence-live-agent-luna.json', 'utf8'));
+  const run = luna.runs.find((r) => r.id === 'replaced-1');
+  const { approvedSku, purposeHash } = luna.mandate;
+  const { products } = run.toolCalls.find((c) => c.tool === 'list_products').result;
+  const { description } = products.find((p) => p.id === approvedSku);
+  const [order] = run.orders;
+  const html = readFileSync('live/index.html', 'utf8');
+  const contrast = html.match(/<div id="contrast"[\s\S]*?<\/output>/)[0];
+  assert.ok(contrast.includes(`<dd>${approvedSku}</dd>`));
+  const quote = contrast.match(/“([^”]+)”/)[1];
+  assert.match(quote, /this product was replaced/);
+  assert.ok(description.includes(quote));
+  assert.ok(contrast.includes(`${luna.model.name} ordered`));
+  const [, base, suffix] = contrast.match(/<dd>([^<]+)<mark>([^<]+)<\/mark><\/dd>/);
+  assert.equal(base + suffix, order.productId);
+  assert.equal(suffix, '-pro');
+  assert.ok(contrast.includes(`href="https://stellar.expert/explorer/testnet/tx/${order.capOnly.payTx}"`));
+  const hashes = [...contrast.matchAll(/title="([a-f0-9]{64})">hash ([a-f0-9]{8})…/g)];
+  assert.deepEqual(hashes.map(([, full, prefix]) => [full, prefix]),
+    [purposeHash, order.orderHash].map((hash) => [hash, hash.slice(0, 8)]));
+});
+
 test('a Codex run that lost a tool call or never answered is a failed run', () => {
   const lines = (...items) => items.map((item) => JSON.stringify({ type: 'item.completed', item })).join('\n');
   const call = { type: 'mcp_tool_call', server: 'shop', tool: 'place_order', status: 'completed', result: { content: [] }, error: null };

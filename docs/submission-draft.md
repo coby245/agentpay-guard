@@ -18,12 +18,14 @@ Paste the project description below into DoraHacks.
 
 Your agent paid the right price to the right merchant, for the wrong product. A spending cap lets that through. AgentPay Guard refuses it.
 
-| Same order: 1.5 XLM, same merchant, wrong product | What happens |
-| --- | --- |
-| Vault with a spending cap and a merchant allowlist | Pays. The price and the merchant are both allowed. |
-| AgentPay Guard | Refuses with `MandateMismatch (#16)`. The product hash is not the one the buyer approved. |
+The demo opens with a recorded run of gpt-6-luna. The buyer approved `premium-market-signal`. Our test shop said it had been replaced. The model ordered `premium-market-signal-pro`. The shop listed both products at 1.5 XLM.
 
-AgentPay Guard is a Stellar vault for developers building agents that buy API access or data. In our demo, changing the query to `?tier=pro` changes the order while the price stays at 1.5 XLM.
+| Same shop, same price, different product | What happened |
+| --- | --- |
+| Vault with a spending cap and a merchant allowlist | [Paid 1.5 XLM on Testnet](https://stellar.expert/explorer/testnet/tx/e523f15686fb5482dd8065200b4aabe67796c21661c49f0bd8ef3182d921f640). The price and the shop were both allowed. |
+| AgentPay Guard | Refused the invoice in simulation with `MandateMismatch (#16)`. The product hash differed from the approved hash. No transaction was sent. |
+
+AgentPay Guard is a Stellar vault for developers building agents that buy API access or data.
 
 The buyer chooses the product before the agent spends. They set a budget and expiry and approve a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. By default, the payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. At payment it requires a matching, unused invoice and an active mandate with enough budget.
 
@@ -41,7 +43,7 @@ We wrote the shop pages, so these counts are not a failure rate for real shops. 
 
 Open the demo. You can run it without a wallet or installation. [Live demo](https://coby245.github.io/agentpay-guard/)
 
-1. Click **Test the wrong order on Testnet**. The page compares a cap-only model with the live vault, which returns `MandateMismatch (#16)`. No transaction is sent.
+1. Click **Test the wrong order on Testnet** to simulate the same product swap on a separate demo vault. Look for `MandateMismatch (#16)` and the ledger number. No transaction is signed or sent.
 2. Click **Run 31-Check Live Audit**. It runs 19 live Testnet checks and 12 local fault simulations.
 3. Click **Edit an order yourself**, change the product, price or payee and click **Simulate Order on Stellar Testnet**.
 4. Scroll to **Fix an Order**. See how the vault answers when an agent picks the wrong item, the buyer switches to another item, or an order is cancelled before payment, after payment or by mistake.
@@ -65,7 +67,7 @@ There is also a Stellar CLI plugin for Testnet. `stellar agentpay` reads x402 an
 
 | Network | Result | Evidence |
 | --- | --- | --- |
-| Mainnet | The 14-transaction run deployed the vault, registered a buyer mandate, paid and refunded one invoice, and cancelled another. The full 0.5 XLM deposit was recovered. The run incurred about 31.25 XLM in network fees, mostly from the one-time WASM upload (30.82 XLM). The agent's payment had a network fee of about 0.0016 XLM. | [Vault](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2), [Approval](https://stellar.expert/explorer/public/tx/b1f4ca1165d591060b06303a86e2a48d9d2fc89ff37489ede16ab7e65ca6f8bd), [Payment](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa), [Refund](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0), [Cancellation](https://stellar.expert/explorer/public/tx/28c66a858962cbccbb1c65f79c09bdb2dc1afaa67a0d8b260b9034f866895004), [Withdrawal](https://stellar.expert/explorer/public/tx/1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b) |
+| Mainnet | The 14-transaction run deployed the vault, registered a buyer mandate, paid and refunded one invoice, and cancelled another. The full 0.5 XLM deposit was recovered. The run incurred about 31.25 XLM in network fees, mostly from the one-time WASM upload (30.82 XLM). The shop paid [0.0726417 XLM to register each invoice](https://horizon.stellar.org/transactions/ab8a5bed1630c0e58cf40817d9917090f534b2e661d7557c7cd38d103a7ad72d). The vault owner paid about 0.0016 XLM in fees for the agent's payment. | [Vault](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2), [Approval](https://stellar.expert/explorer/public/tx/b1f4ca1165d591060b06303a86e2a48d9d2fc89ff37489ede16ab7e65ca6f8bd), [Payment](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa), [Refund](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0), [Cancellation](https://stellar.expert/explorer/public/tx/28c66a858962cbccbb1c65f79c09bdb2dc1afaa67a0d8b260b9034f866895004), [Withdrawal](https://stellar.expert/explorer/public/tx/1b58b3c27c69c267e2a937178866acf8f2bd7bc2e4996f76e50e4aab1accee8b) |
 | Testnet | Paid 0.01 Circle USDC using x402 v2 through the hosted x402.org facilitator. | [x402 payment](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) |
 | Testnet | Paid 1.5 XLM using Stellar MPP. A separate invoice lifecycle test refunded 1.5 XLM. | [MPP payment](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703), [Refund](https://stellar.expert/explorer/testnet/tx/49581c63b68438cf5638d52535cd6c3727274016a224411ae7aa0dd821233140) |
 | Testnet | An ML-DSA-65 account owned a vault and registered a buyer mandate. | [Owner contract](https://stellar.expert/explorer/testnet/contract/CCF3OY3BU2HO6VTRMKUIK3JEBJWQKIRUM77HSVIPFRPKALVYI27ZCUNP), [Mandate](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) |
