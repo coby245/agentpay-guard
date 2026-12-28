@@ -2,7 +2,7 @@
 
 **Your AI agent can pay the right price to the right shop and still buy the wrong product. A spending limit lets that through. This Stellar vault refuses any invoice for a product the buyer did not approve.**
 
-[Live demo](https://coby245.github.io/agentpay-guard/) · [Check it in 3 minutes](JUDGE.md) · [Video, 2m30s](https://youtu.be/-HMRNQEO0p8) · [Mainnet vault](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2)
+[Live demo](https://coby245.github.io/agentpay-guard/) · [Check it in 3 minutes](JUDGE.md) · [Video, 1m46s](https://youtu.be/qe7FnBokUsA) · [Mainnet vault](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2)
 
 In a Mainnet test on December 18, 2026, separate from the AI trials on Testnet, the vault [paid 0.1 XLM](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa) and the shop [refunded it](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0) ([about 0.074 XLM in fees](JUDGE.md#what-it-costs) to register and pay the invoice).
 

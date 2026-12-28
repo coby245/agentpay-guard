@@ -7,7 +7,7 @@
 | Project name | AgentPay Guard: Purchase Orders for AI Agents |
 | Repository | [GitHub](https://github.com/coby245/agentpay-guard) |
 | Live demo | [AgentPay Guard](https://coby245.github.io/agentpay-guard/) |
-| Demo video (2m30s) | [Mainnet demo](https://youtu.be/-HMRNQEO0p8) |
+| Demo video (1m46s) | [AgentPay Guard demo](https://youtu.be/qe7FnBokUsA) |
 | Mainnet contract | `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2` |
 
 Paste the project description below into DoraHacks.

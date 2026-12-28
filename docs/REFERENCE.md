@@ -7,7 +7,7 @@ Start with the [README](../README.md). For a short check, use [JUDGE.md](../JUDG
 
 Give an AI agent permission to buy a specific API product while keeping payment funds in a Soroban Protocol 30 Smart-Account Vault. The buyer approves a SKU and canonical URL query within a budget. Across both **HTTP `x402 v2`** (`0.01 USDC`) and **Stellar `MPP`** (`WWW-Authenticate: Payment`, `1.50 XLM`), the recorded AI agent signing keys held **0 XLM and 0 USDC** (`Horizon 404` before and after) while the Vault paid on-chain.
 
-- **▶ Watch 2m30s Mainnet & Prompt-Injection Demo Video (1080p YouTube):** [https://youtu.be/-HMRNQEO0p8](https://youtu.be/-HMRNQEO0p8)
+- **▶ Watch the 1m46s demo video (1080p YouTube):** [https://youtu.be/qe7FnBokUsA](https://youtu.be/qe7FnBokUsA)
 
 ## Judge Quick-Start (60 Seconds · Zero Wallet Extension Required)
 
