@@ -309,6 +309,17 @@ test('frozen flagship proofs match the public v6.4 evidence', () => {
     httpX402FacilitatorMode: usdc.facilitatorMode,
   });
 });
+test('a matching pilot batch can lag the RPC head by at most five ledgers', async () => {
+  for (const lag of [5, 6, 100]) {
+    let index = 0;
+    const rows = await runComparison(withRpc({
+      async simulateTransaction() { return { ...(index++ ? rejected : accepted), latestLedger: ledger - lag }; },
+    }));
+    assert.equal(comparisonStatus(rows), lag === 5 ? 'MATCH' : 'INCONCLUSIVE');
+    if (lag > 5) assert.ok(rows.every(row => row.verdict === 'INCONCLUSIVE'));
+  }
+});
+
 test('a simulation that reaches the expiry ledger cannot confirm a match', async () => {
   for (const [latestLedger, reason] of [[mandateExpiry, /mandate has expired/], [ledger + 200, /invoice expired/]]) {
     const rows = await runComparison(withRpc({
@@ -676,6 +687,8 @@ test('order fixes send the expected unsigned calls and require the exact vault a
         const code = expected[calls.length];
         calls.push({ method: String(xdrField(invokeOf(tx), 'functionName')), source: tx.source });
         if (wrong) return { latestLedger: ledger, error: 'HostError: Error(Contract, #3)' };
+        if (calls.at(-1).method === 'revoke_mandate') return { latestLedger: ledger, result: { retval: sdk.xdr.ScVal.scvVoid() } };
+        if (calls.at(-1).method === 'refund_invoice') return { latestLedger: ledger, result: { retval: sdk.nativeToScVal(15000000n, { type: 'i128' }) } };
         return code === null ? accepted : { latestLedger: ledger, error: `HostError: Error(Contract, #${code})` };
       },
     });
@@ -691,6 +704,24 @@ test('order fixes send the expected unsigned calls and require the exact vault a
     const paused = await previewOrderFix(answer(true), situation, { pick });
     assert.equal(paused.ok, false);
     assert.ok(paused.steps.every(({ ok, verdict }) => !ok && verdict === 'INCONCLUSIVE'), key);
+  }
+});
+
+test('order fixes require 32-byte IDs and check the ledger before accepting or refusing an invoice', async () => {
+  for (const retval of [sdk.xdr.ScVal.scvBool(true), sdk.xdr.ScVal.scvBytes(Buffer.alloc(31))]) {
+    for (const situation of ['wrong-item', 'switch-item']) {
+      const report = await previewOrderFix(withRpc({
+        async simulateTransaction() { return { latestLedger: ledger, result: { retval } }; },
+      }), situation);
+      assert.match(report.steps.find(step => step.id === (situation === 'wrong-item' ? 'approved-order' : 'approve-new-item')).detail, /32-byte/);
+    }
+  }
+  for (const latestLedger of [ledger - 6, ledger + 200, 5000000000]) {
+    const replies = [accepted, rejected];
+    const report = await previewOrderFix(withRpc({
+      async simulateTransaction() { return { ...replies.shift(), latestLedger }; },
+    }), 'wrong-item');
+    assert.ok(report.steps.every(step => !step.ok && step.verdict === 'INCONCLUSIVE'));
   }
 });
 

@@ -36,7 +36,9 @@ if (group === 'keys' && action === 'public-key') {
 } else if (group === 'contract' && action === 'deploy') {
   console.log(argv.includes('invalid') ? 'invalid' : '${contractId}');
 } else if (group === 'contract' && action === 'invoke') {
-  switch (fn) {
+  if (argv.includes('--timeout')) {
+    fail(argv[argv.indexOf('--timeout') + 1] + '\nWaiting for transaction\nRPC timeout: private-diagnostic');
+  } else switch (fn) {
     case 'get_state': console.log('{"balance":90071992547409931234,"paused":false}'); break;
     case 'register_mandate': console.log(JSON.stringify('bd'.repeat(32))); break;
     case 'register_invoice': fail('HostError: Error(Contract, \x1b[31m#16\x1b[0m)'); break;
@@ -166,6 +168,23 @@ test('contract refusals have exit 3, other failures and uncertain sends stay dis
   await assert.rejects(stellar.invoke({ ...call, fn: 'malformed', readOnly: true }), safeError(1));
   await assert.rejects(stellar.invoke({ ...call, fn: 'pending' }), safeError(4));
   assert.equal(calls.length, 8);
+});
+
+test('a registration timeout keeps the vault, nonce and a clearly labeled transaction hash', async () => {
+  const { stellar, calls } = fixture();
+  const hash = 'CD'.repeat(32), nonce = '9007199254740993';
+  const cases = [
+    ['register_mandate', `Transaction submitted: ${hash}`, true],
+    ['register_invoice', `Transaction hash: ${hash}`, true],
+    ['register_invoice', `Purpose hash: ${hash}`, false],
+    ['register_mandate', `Transaction submitted: ${hash}0`, false],
+    ['register_mandate', `Transaction submitted: ${hash}z`, false],
+  ];
+  for (const [fn, timeout, valid] of cases) {
+    await assert.rejects(stellar.invoke({ ...call, fn, args: { nonce, timeout } }), e =>
+      safeError(4)(e) && e.hint.includes(contractId) && e.hint.includes(nonce) && e.hint.includes(hash) === valid);
+  }
+  assert.equal(calls.length, cases.length);
 });
 
 test('missing executable gives a safe, actionable error', async () => {

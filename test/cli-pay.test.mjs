@@ -139,7 +139,8 @@ test('bad arguments and a different URL stop before the quote and key lookup', a
   assert.deepEqual(events, []);
 });
 
-test('a price that expires while the key is read is replaced by the one still valid', async () => {
+test('a price that expires while the key is read is replaced by the one still valid', async t => {
+  t.mock.method(Date, 'now', () => Date.UTC(2026, 0, 1) + 4_000);
   const at = ms => new Date(Date.UTC(2026, 0, 1) + ms).toISOString();
   let signed;
   const { result } = attempt({

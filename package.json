@@ -42,7 +42,7 @@
     "mainnet:sweep": "node scripts/mainnet-micro-proof.mjs --sweep"
   },
   "overrides": {
-    "axios": "1.21.1"
+    "axios": "1.22.0"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0"

@@ -372,7 +372,7 @@ export async function buildCandidateSimulationTx(sdk, server, candidate = {}, fi
   const tx = new sdk.TransactionBuilder(new sdk.Account(source, account.sequenceNumber()), {
     fee: '1000000', networkPassphrase: sdk.Networks.TESTNET,
   }).addOperation(operation).setTimeout(60).build();
-  return { tx, xdr: tx.toXDR(), hash, amountStroops, expiryLedger };
+  return { tx, xdr: tx.toXDR(), hash, amountStroops, head: latest.sequence, expiryLedger };
 }
 
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
@@ -857,14 +857,7 @@ export async function probeBrowserMainnetProtocol30(
             if (!Number.isInteger(ledgerSeq) || ledgerSeq <= 0) {
               throw new Error(`Mainnet tx ${label} missing valid ledger number`);
             }
-            if (sdk.TransactionBuilder?.fromXDR && sdk.Networks?.PUBLIC && typeof tx.envelope_xdr === 'string') {
-              const parsed = sdk.TransactionBuilder.fromXDR(tx.envelope_xdr, sdk.Networks.PUBLIC);
-              const computedHex = bytesToHex(parsed.hash());
-              if (computedHex !== hash) {
-                throw new Error(`Mainnet tx ${label} XDR envelope hash mismatch under Public Mainnet passphrase`);
-              }
-            }
-            return { label, hash, ledgerSeq };
+            return { label, hash, ledgerSeq, xdr: tx.envelope_xdr };
           }),
         );
         for (let i = 1; i < txResults.length; i++) {
@@ -872,7 +865,15 @@ export async function probeBrowserMainnetProtocol30(
             throw new Error(`Mainnet tx ${txResults[i].label} ledger precedes ${txResults[i - 1].label}`);
           }
         }
-        verifiedTxCount = txResults.length;
+        for (const { label, hash, xdr } of txResults) {
+          if (typeof xdr !== 'string' || !xdr.trim()) throw new Error(`Mainnet tx ${label} missing envelope_xdr`);
+          if (!sdk.TransactionBuilder?.fromXDR || !sdk.Networks?.PUBLIC) throw new Error('Mainnet XDR reader unavailable');
+          const parsed = sdk.TransactionBuilder.fromXDR(xdr, sdk.Networks.PUBLIC);
+          if (bytesToHex(parsed.hash()) !== hash) {
+            throw new Error(`Mainnet tx ${label} XDR envelope hash mismatch under Public Mainnet passphrase`);
+          }
+          verifiedTxCount++;
+        }
         horizonTxsVerified = verifiedTxCount === MAINNET_PROBE_CONFIG.txs.length;
       }
 

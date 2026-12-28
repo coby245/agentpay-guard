@@ -156,11 +156,12 @@ const rpcFixture = {
 };
 
 test('constructs a real, unsigned register_invoice XDR with the original Testnet fixture', async () => {
-  const { tx, xdr, hash, amountStroops, expiryLedger } = await buildCandidateSimulationTx(sdk, rpcFixture, {
+  const { tx, xdr, hash, amountStroops, head, expiryLedger } = await buildCandidateSimulationTx(sdk, rpcFixture, {
     query: '?tier=pro',
   });
   assert.equal(hash, evidence.comparison.cases[1].hash);
   assert.equal(amountStroops, '15000000');
+  assert.equal(head, currentLedger);
   assert.equal(expiryLedger, currentLedger + 200);
   const decoded = sdk.TransactionBuilder.fromXDR(xdr, sdk.Networks.TESTNET);
   assert.equal(decoded.toXDR(), tx.toXDR());

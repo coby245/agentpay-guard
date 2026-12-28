@@ -11,7 +11,7 @@
     "test": "node --test policy-gate.test.mjs"
   },
   "overrides": {
-    "axios": "1.21.1"
+    "axios": "1.22.0"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",

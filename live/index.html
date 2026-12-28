@@ -509,7 +509,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
 
         <div class="decision-console">
           <div class="layer-group">
-            <div class="layer-card"><h3>Layer 1 · SDK / MCP Pre-Sign Gate</h3><output id="layer1Verdict" class="state" aria-live="polite">Checking…</output></div>
+            <div class="layer-card"><h3>Layer 1 · Quote check (price, asset, network, payee)</h3><output id="layer1Verdict" class="state" aria-live="polite">Checking…</output></div>
             <div class="layer-card"><h3>Layer 2 · Vault Rule (local prediction)</h3><output id="layer2Verdict" class="state" aria-live="polite">Checking…</output></div>
           </div>
           <div class="actions">
@@ -795,17 +795,27 @@ function markLastChecked() {
     status.textContent = status.textContent.replace(/^✓ Live/, 'Last checked');
   }
 }
+let localServerVersion;
+function showConnectionMode() {
+  const unavailable = ['failed', 'invalid'].includes($('rpcStatus').dataset.state);
+  $('serverModeBadge').textContent = !navigator.onLine ? 'Offline Mode'
+    : localServerVersion ? 'Local Node Server · ' + localServerVersion + (unavailable ? ' · Offline Mode' : '')
+    : unavailable ? 'Offline Mode' : 'Zero-Backend Standalone';
+}
 function setRpcStatus(state, ledger) {
-  if (state === 'failed' || state === 'offline') markLastChecked();
+  if (!navigator.onLine) state = 'offline';
+  if (state === 'failed' || state === 'invalid' || state === 'offline') markLastChecked();
   $('rpcStatus').dataset.state = state;
+  showConnectionMode();
   $('rpcStatusText').textContent = {
     ok: 'Testnet RPC answered' + (ledger ? ' · Ledger ' + ledger : ''),
     failed: 'Testnet RPC did not answer the last check',
+    invalid: 'Testnet RPC returned an invalid ledger',
     offline: 'Offline · Testnet RPC not reachable',
   }[state] ?? 'Testnet RPC not checked yet';
 }
 // The footer reports the last real RPC reply, never an assumed connection.
-function trackRpc(server) {
+function trackRpc(server, current = () => true) {
   if (!server) return server;
   for (const method of ['simulateTransaction', 'getLatestLedger', 'getAccount']) {
     const call = server[method].bind(server);
@@ -813,11 +823,13 @@ function trackRpc(server) {
       try {
         const reply = await call(...args);
         // A simulation ledger still needs validation against the invoice.
-        if (method !== 'getAccount') setRpcStatus(navigator.onLine ? 'ok' : 'offline',
-          method === 'getLatestLedger' && isLedger(reply?.sequence) ? reply.sequence : null);
+        if (current() && method !== 'getAccount') {
+          const ledger = method === 'getLatestLedger' ? reply?.sequence : reply?.latestLedger;
+          setRpcStatus(isLedger(ledger) ? 'ok' : 'invalid', method === 'getLatestLedger' ? ledger : null);
+        }
         return reply;
       } catch (error) {
-        setRpcStatus(navigator.onLine ? 'failed' : 'offline');
+        if (current()) setRpcStatus('failed');
         throw error;
       }
     };
@@ -1123,9 +1135,10 @@ window.addEventListener('online', loadLegacyIfOpen);
 (() => {
   'use strict';
   // The literal import is replaced by the standalone packager.
-  const comparisonModule = import('./compare.mjs').catch(() => null);
-  const chaosModule = import('./chaos.mjs').catch(() => null);
-  const cockpitModule = import('./judge-cockpit.mjs').catch(() => null);
+  const rawFile = location.protocol === 'file:' && !document.querySelector('script[src^="data:"]');
+  const comparisonModule = rawFile ? Promise.resolve(null) : import('./compare.mjs').catch(() => null);
+  const chaosModule = rawFile ? Promise.resolve(null) : import('./chaos.mjs').catch(() => null);
+  const cockpitModule = rawFile ? Promise.resolve(null) : import('./judge-cockpit.mjs').catch(() => null);
   const evidence = JSON.parse($('flagshipEvidence').textContent);
   const sdk = window.StellarSdk;
   const flagship = evidence.vault;
@@ -1180,12 +1193,6 @@ window.addEventListener('online', loadLegacyIfOpen);
   syncTab();
   const liveButtons = ['refreshVault', 'run', 'runContrast', 'runDrills', 'verifyCapabilities'];
   const liveJobs = new Map();
-  let localServerVersion;
-  let testnetUnavailable = false;
-  function showConnectionMode() {
-    $('serverModeBadge').textContent = !navigator.onLine || testnetUnavailable ? 'Offline Mode'
-      : localServerVersion ? 'Local Node Server · ' + localServerVersion : 'Zero-Backend Standalone';
-  }
   async function probeLocalServer() {
     if (!navigator.onLine || !/^https?:$/.test(location.protocol) ||
         !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) return;
@@ -1217,13 +1224,10 @@ window.addEventListener('online', loadLegacyIfOpen);
   };
   window.addEventListener('offline', updateOffline);
   window.addEventListener('online', () => {
-    testnetUnavailable = false;
     updateOffline();
-    showConnectionMode();
     probeLocalServer();
     refreshVault();
   });
-  window.addEventListener('offline', showConnectionMode);
   updateOffline();
   showConnectionMode();
   probeLocalServer();
@@ -1277,7 +1281,8 @@ window.addEventListener('online', loadLegacyIfOpen);
   ]);
 
   const network = sdk?.Networks.TESTNET;
-  const server = trackRpc(sdk ? new sdk.rpc.Server(evidence.rpcUrl, { timeout: 12000 }) : null);
+  const testnetServer = current => trackRpc(sdk ? new sdk.rpc.Server(evidence.rpcUrl, { timeout: 12000 }) : null, current);
+  const server = testnetServer();
   const val = (value, type) => sdk.nativeToScVal(value, { type });
   const addr = (value) => val(value, 'address');
   const bytes = (hex) => val(hexBytes(hex), 'bytes');
@@ -1311,23 +1316,31 @@ window.addEventListener('online', loadLegacyIfOpen);
   function checkSimulation(result) {
     if (sdk.rpc.Api.isSimulationError(result)) throw new Error(firstError(result) || 'Simulation failed.');
     if (sdk.rpc.Api.isSimulationRestore(result)) throw new Error('Testnet ledger entries need restoration.');
-    if (!Number.isSafeInteger(result.latestLedger) || result.latestLedger <= 0) throw new Error('Missing Testnet ledger.');
+    if (!isLedger(result.latestLedger)) throw new Error('Invalid or missing Testnet ledger.');
     return result;
   }
   function scValue(result) { return sdk.scValToNative(checkSimulation(result).result.retval); }
+  let comparisonRevision = 0;
   function runButton(id, output, busyText, action) {
     if (liveJobs.has(id)) return liveJobs.get(id);
+    const revision = id === 'run' || id === 'runContrast' ? ++comparisonRevision : null;
+    const current = () => revision === null || revision === comparisonRevision;
+    if (id === 'run' && liveJobs.has('runContrast')) {
+      const status = $('contrastStatus');
+      status.textContent = status.dataset.ledger ? 'Last checked at Testnet ledger ' + status.dataset.ledger + '.' : '';
+      $('tryContrast').hidden = !status.dataset.ledger;
+    }
     const button = $(id);
     button.disabled = true;
     $(output).textContent = busyText;
     const job = Promise.resolve().then(async () => {
       try {
         if (!navigator.onLine) throw new Error('Offline · reconnect to query Stellar Testnet RPC.');
-        return await action();
+        return await action(current);
       } catch (error) {
-        markLastChecked();
+        if (current()) markLastChecked();
         const detail = navigator.onLine ? (error.message || String(error)) : 'Offline · reconnect to query Stellar Testnet RPC.';
-        $(output).textContent = detail;
+        if (current() || id !== 'runContrast') $(output).textContent = detail;
         return { passed: 0, ledger: null, detail };
       } finally {
         liveJobs.delete(id);
@@ -1346,8 +1359,7 @@ window.addEventListener('online', loadLegacyIfOpen);
             typeof state.paused !== 'boolean' || typeof state.invoice_only !== 'boolean') {
           throw new Error('The vault did not return its expected state.');
         }
-        testnetUnavailable = false;
-        showConnectionMode();
+        if (!navigator.onLine) throw new Error('Offline');
         $('vaultBalance').textContent = fromStroops(state.balance) + ' XLM';
         $('vaultRemaining').textContent = fromStroops(state.remaining_today) + ' XLM';
         $('vaultMode').textContent = state.paused ? 'Paused' : state.invoice_only ? 'Invoice-only' : 'Direct spend enabled';
@@ -1384,7 +1396,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     if (latest.sequence >= evidence.mandate.expiryLedger) throw new Error('The reference mandate has expired.');
     return Math.min(latest.sequence + 200, evidence.mandate.expiryLedger);
   }
-  async function compareTypedXdr(cases) {
+  async function compareTypedXdr(cases, server) {
     const [latest, account] = await Promise.all([server.getLatestLedger(), server.getAccount(flagship.merchant)]);
     const expiry = invoiceExpiry(latest);
     const nonce = u64(randomNonce());
@@ -1406,8 +1418,8 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
     return { rows: await Promise.all(cases.map(simulateCase)), latest, expiry };
   }
-  async function simulateBatch(cases) {
-    if (usesTypedXdr) return compareTypedXdr(cases);
+  async function simulateBatch(cases, server) {
+    if (usesTypedXdr) return compareTypedXdr(cases, server);
     const module = await comparisonModule;
     if (!module || !sdk) throw new Error('The comparison module or Stellar SDK is unavailable.');
     const latest = await server.getLatestLedger();
@@ -1415,21 +1427,26 @@ window.addEventListener('online', loadLegacyIfOpen);
     const rows = await module.runComparison(sdk, {
       contractId: flagship.contractId, merchant: flagship.merchant, mandateId: evidence.mandate.mandateId,
       mandateExpiry: evidence.mandate.expiryLedger, cases: cases.map(row => ({ ...row, expected: row.verdict })),
-    }, { maxAttempts: 1 });
+    }, { maxAttempts: 1, server });
     return { rows, latest, expiry };
   }
-  async function simulateOrders(cases = caseRows) {
+  // A raw file can run the two recorded examples even when module imports are blocked.
+  const ledgerCheck = comparisonModule.then(module => module?.simulationLedgerIssue ?? ((ledger, head, expiry) =>
+    !isLedger(ledger) ? 'Simulation did not return a valid ledger.'
+    : ledger < head - 5 ? 'Simulation ledger is more than 5 ledgers behind the latest RPC reading.'
+    : ledger >= expiry ? 'The invoice expired before the simulation finished.' : ''));
+  async function simulateOrders(cases, current) {
+    const server = testnetServer(current);
+    const ledgerIssue = await ledgerCheck;
     for (let attempt = 1; ; attempt++) {
-      const { rows, latest, expiry } = await simulateBatch(cases);
+      const { rows, latest, expiry } = await simulateBatch(cases, server);
       const unexpected = [];
       let passed = 0;
       rows.forEach((row, index) => {
         const expected = cases[index];
         if (row.verdict === 'INCONCLUSIVE') return;
-        const detail = !isLedger(row.ledger) ? 'Simulation did not return a valid ledger.'
-          : row.ledger < latest.sequence - 5 ? 'Simulation ledger is more than 5 ledgers behind the latest RPC reading.'
-          : row.ledger >= expiry ? 'The invoice expired before the simulation finished.'
-          : row.hash !== expected.hash ? 'The simulation returned a different order hash.' : '';
+        const detail = ledgerIssue(row.ledger, latest.sequence, expiry)
+          || (row.hash !== expected.hash ? 'The simulation returned a different order hash.' : '');
         if (detail) {
           rows[index] = { ...row, ledger: null, verdict: 'INCONCLUSIVE', detail };
         } else if (row.verdict === expected.verdict) {
@@ -1449,15 +1466,15 @@ window.addEventListener('online', loadLegacyIfOpen);
         : !exact ? ['INCONCLUSIVE', issue?.detail || 'The live verdicts differed from the recorded fixture.']
         : split ? ['SPLIT_LEDGER', 'Run again. Ledgers ' + ledgers.join(', ')]
         : ['MATCH', 'Ledger ' + ledgers[0]];
-      if (!exact) markLastChecked();
-      if (status === 'MATCH' && navigator.onLine) setRpcStatus('ok', ledgers[0]);
+      if (current() && status !== 'MATCH') markLastChecked();
+      if (current() && status === 'MATCH') setRpcStatus('ok', ledgers[0]);
       return { rows, status, detail: status + ' · ' + message, passed: split ? 0 : passed, ledger: Math.max(0, ...ledgers) || null };
     }
   }
-  const runComparison = () => runButton('run', 'summary', 'Simulating all three orders on Testnet…', async () => {
+  const runComparison = () => runButton('run', 'summary', 'Simulating all three orders on Testnet…', async current => {
     const showAll = text => verdicts.forEach(item => { item.textContent = text; item.className = 'verdict state'; });
     showAll('Pending');
-    const result = await simulateOrders().catch(error => { showAll('INCONCLUSIVE'); throw error; });
+    const result = await simulateOrders(caseRows, current).catch(error => { showAll('INCONCLUSIVE'); throw error; });
     result.rows.forEach((row, index) => {
       const accepted = row.verdict === 'ACCEPT';
       const blocked = row.verdict === 'MandateMismatch (#16)';
@@ -1473,12 +1490,13 @@ window.addEventListener('online', loadLegacyIfOpen);
     const status = $('contrastStatus');
     status.classList.remove('success');
     $('tryContrast').hidden = true;
-    return runButton('runContrast', 'contrastStatus', 'Simulating two invoices on a separate demo vault…', async () => {
+    return runButton('runContrast', 'contrastStatus', 'Simulating two invoices on a separate demo vault…', async current => {
       const previous = status.dataset.ledger ? 'Last checked at Testnet ledger ' + status.dataset.ledger + '. ' : '';
-      const result = await simulateOrders([caseRows[0], caseRows[2]]).catch(error => {
+      const result = await simulateOrders([caseRows[0], caseRows[2]], current).catch(error => {
         throw new Error(previous + 'The demo vault check failed. Showing the recorded result. ' + (error.message || String(error)));
       });
-      if (result.status === 'INCONCLUSIVE') throw new Error(previous + result.detail);
+      if (!current()) return;
+      if (result.status === 'INCONCLUSIVE' || result.status === 'SPLIT_LEDGER') throw new Error(previous + result.detail);
       if (result.status !== 'MATCH') {
         delete status.dataset.ledger;
         throw new Error(result.detail);
@@ -1529,8 +1547,9 @@ window.addEventListener('online', loadLegacyIfOpen);
   renderDrills();
   const contractError = (code) => `Error(Contract, #${code})`;
   async function fallbackDrills() {
-    const latest = (await server.getLatestLedger()).sequence;
-    const expiry = Math.min(latest + 200, evidence.mandate.expiryLedger);
+    const latest = await server.getLatestLedger();
+    const expiry = invoiceExpiry(latest);
+    const ledgerIssue = await ledgerCheck;
     const nonce = u64(randomNonce());
     const register = (who, price, hash) => flagshipContract.call('register_invoice',
       addr(who), i128(price), bytes(hash), u32(expiry), nonce, bytes(evidence.mandate.mandateId));
@@ -1568,6 +1587,8 @@ window.addEventListener('online', loadLegacyIfOpen);
     const drills = attempts.map((result, index) => {
       const [id, , code] = drillDefs[index];
       if (result.status === 'rejected') return { id, blocked: false, detail: result.reason.message };
+      const issue = ledgerIssue(result.value.latestLedger, latest.sequence, index >= 1 && index <= 4 ? expiry : undefined);
+      if (issue) return { id, blocked: false, detail: issue };
       return { id, blocked: isError(result.value, code === null ? 'Error(Auth, InvalidAction)' : contractError(code)),
         ledger: result.value.latestLedger, detail: firstError(result.value) };
     });
@@ -1583,11 +1604,11 @@ window.addEventListener('online', loadLegacyIfOpen);
       ? await module.runSecurityDrills(sdk) : await fallbackDrills();
     renderDrills(result.drills);
     $('drillCount').textContent = `${result.blockedCount} / 10 Blocked On-Chain`;
-    const ledgers = [...new Set(result.drills.map(row => row.ledger).filter(Number.isSafeInteger))].sort((a,b) => a-b);
+    const ledgers = [...new Set(result.drills.map(row => row.ledger).filter(isLedger))].sort((a,b) => a-b);
     $('drillLedger').textContent = ledgers.length > 1 ? 'Ledgers ' + ledgers.join(', ')
       : result.ledger ? 'Ledger ' + result.ledger : result.detail || 'Ledger unavailable';
     const passed = drillDefs.filter(([id]) => result.drills.some(row => (row.id ?? row.name) === id &&
-      (row.blocked === true || row.ok === true) && Number.isSafeInteger(row.ledger) && row.ledger > 0)).length;
+      (row.blocked === true || row.ok === true) && isLedger(row.ledger))).length;
     return { passed, ledger: Math.max(0, ...ledgers) || null, detail: result.detail };
   });
   $('runDrills').onclick = runDrills;
@@ -1727,16 +1748,16 @@ window.addEventListener('online', loadLegacyIfOpen);
       return server.simulateTransaction(tx);
     });
     const rows = await Promise.allSettled(queries);
-    const valid = rows.map(row => row.status === 'fulfilled' && row.value.latestLedger > 0 ? row.value : null);
+    const valid = rows.map(row => row.status === 'fulfilled' && isLedger(row.value?.latestLedger) ? row.value : null);
     const [refundedMarker, duplicate, cancelledMarker, spend, signer] = valid;
     const read = sim => sim?.result && !sdk.rpc.Api.isSimulationRestore(sim) ? scValue(sim) : null;
     const registeredSigner = read(signer);
     return {
       ledger: Math.max(0, ...valid.map(row => row?.latestLedger ?? 0)),
       refundVerified: read(refundedMarker) === true,
-      duplicateRefundVerdict: duplicate && isError(duplicate, contractError(23)) ? 'InvoiceAlreadyRefunded (#23)' : firstError(duplicate),
+      duplicateRefundVerdict: duplicate && isError(duplicate, contractError(23)) ? 'InvoiceAlreadyRefunded (#23)' : 'INCONCLUSIVE',
       cancelVerified: read(cancelledMarker) === true,
-      spendCancelledVerdict: spend && isError(spend, contractError(26)) ? 'InvoiceCancelled (#26)' : firstError(spend),
+      spendCancelledVerdict: spend && isError(spend, contractError(26)) ? 'InvoiceCancelled (#26)' : 'INCONCLUSIVE',
       x402SignerVerified: ArrayBuffer.isView(registeredSigner) && hex(registeredSigner) === flagship.agentEd25519PubHex,
       detail: rows.find(row => row.status === 'rejected')?.reason?.message,
     };
@@ -1749,14 +1770,14 @@ window.addEventListener('online', loadLegacyIfOpen);
     if (result?.cancelVerified === undefined) result = await fallbackCapabilities();
     const checks = [
       [result.refundVerified, 'Refund marker'],
-      [String(result.duplicateRefundVerdict).includes('#23'), 'Duplicate refund #23'],
+      [result.duplicateRefundVerdict === 'InvoiceAlreadyRefunded (#23)', 'Duplicate refund #23'],
       [result.cancelVerified, 'Cancellation marker'],
-      [String(result.spendCancelledVerdict).includes('#26'), 'Cancelled spend #26'],
+      [result.spendCancelledVerdict === 'InvoiceCancelled (#26)', 'Cancelled spend #26'],
       [result.x402SignerVerified, 'x402 signer'],
     ];
     $('capabilityResult').textContent = checks.map(([ok, label]) => (ok ? '✓ ' : '× ') + label).join(' · ')
       + (result.ledger ? ' · Latest ledger ' + result.ledger : '') + (result.detail ? ' · ' + result.detail : '');
-    return { passed: result.ledger > 0 ? checks.filter(([ok]) => ok).length : 0, ledger: result.ledger,
+    return { passed: isLedger(result.ledger) ? checks.filter(([ok]) => ok).length : 0, ledger: result.ledger,
       detail: result.detail };
   });
   $('verifyCapabilities').onclick = verifyCapabilities;
@@ -1794,6 +1815,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     judgeStages[4].hidden = true;
     runChaos.disabled = true;
     chaosCount.textContent = localHelp;
+    for (const button of chaosGrid.querySelectorAll('button')) button.disabled = true;
     return false;
   });
   let judgeReport = '';
@@ -1838,8 +1860,6 @@ window.addEventListener('online', loadLegacyIfOpen);
       const chaos = await checkChaos;
       const ledger = Math.max(0, ...[vault, comparison, capabilities, drills].map(result => result.ledger).filter(isLedger)) || null;
       const offline = ledger === null;
-      testnetUnavailable = offline;
-      showConnectionMode();
       if (offline) judgeStages.slice(0, 4).forEach(stage => setStage(stage, 'skipped', 'Requires Testnet RPC'));
       const report = hasLocalChecks ? cockpit?.formatJudgeScorecard({
         mode: offline ? 'offline' : 'online', vaultOk: vault.passed === 1, comparisonPassed: comparison.passed,
@@ -1886,6 +1906,8 @@ window.addEventListener('online', loadLegacyIfOpen);
     priceXLM: '1.5', sku: evidence.mandate.descriptor.sku, query: '', asset: 'XLM', network: 'stellar:testnet', merchant: flagship.merchant,
   };
   const proOrder = { ...originalOrder, sku: originalOrder.sku + '-pro' };
+  const recordedPresets = { 'approved-signal': originalOrder, 'sku-substitution': proOrder };
+  let editorRequest = 0;
   let orderRevision = 0;
   let canSimulate = false;
   let customBusy = false;
@@ -1924,8 +1946,10 @@ window.addEventListener('online', loadLegacyIfOpen);
     skuHint.textContent = order.sku === proOrder.sku ? 'Remove -pro to check the original order locally.' : '';
     try {
       const cockpit = await cockpitModule;
+      if (revision !== orderRevision) return;
       if (!cockpit) {
         // A raw file can still show the recorded answers for these two exact examples.
+        $('customSimResult').textContent = localHelp;
         const matches = sample => Object.keys(orderFields).every(field => order[field] === sample[field]);
         const row = matches(originalOrder) ? caseRows[0] : matches(proOrder) ? caseRows[2] : null;
         if (!row) throw new Error('Judge module unavailable.');
@@ -1988,16 +2012,17 @@ window.addEventListener('online', loadLegacyIfOpen);
   }
   for (const id of Object.values(orderFields)) {
     $(id).addEventListener($(id).tagName === 'SELECT' ? 'change' : 'input', () => {
+      editorRequest++;
       setActivePresetButton(null);
       updateTamper();
     });
   }
-  async function loadPreset(button) {
+  async function loadPreset(button, request = ++editorRequest) {
     if (!button) return;
     const cockpit = await cockpitModule;
+    if (request !== editorRequest) return;
     const id = button.dataset.preset;
-    const order = cockpit?.ATTACK_PRESETS.find(item => item.id === id)?.order ??
-      ({ 'approved-signal': originalOrder, 'sku-substitution': proOrder })[id];
+    const order = cockpit?.ATTACK_PRESETS.find(item => item.id === id)?.order ?? recordedPresets[id];
     if (!order) return;
     $('skuHint').hidden = id !== 'sku-substitution';
     setActivePresetButton(button);
@@ -2007,9 +2032,11 @@ window.addEventListener('online', loadLegacyIfOpen);
   $('presetBar').onclick = event => loadPreset(event.target.closest('button[data-preset]'));
   const scrollBehavior = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'auto' : 'smooth';
   async function openOrderEditor(preset, target) {
+    const request = ++editorRequest;
     $('devTools').open = true;
     $('tabCompare').click();
-    await loadPreset(document.querySelector('[data-preset="' + preset + '"]'));
+    await loadPreset(document.querySelector('[data-preset="' + preset + '"]'), request);
+    if (request !== editorRequest) return;
     target.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     target.focus({ preventScroll: true });
     if (target === $('tamperSku')) target.setSelectionRange(originalOrder.sku.length, target.value.length);
@@ -2030,7 +2057,8 @@ window.addEventListener('online', loadLegacyIfOpen);
     result.textContent = 'Building unsigned envelope and reading Testnet…';
     try {
       const cockpit = await cockpitModule;
-      const { tx, xdr } = await cockpit.buildCandidateSimulationTx(sdk, server, order, {
+      const ledgerIssue = await ledgerCheck;
+      const { tx, xdr, head, expiryLedger } = await cockpit.buildCandidateSimulationTx(sdk, server, order, {
         contractId: flagship.contractId, mandateId: evidence.mandate.mandateId, nonce: randomNonce(),
       });
       if (revision !== orderRevision) return;
@@ -2038,7 +2066,11 @@ window.addEventListener('online', loadLegacyIfOpen);
       $('copyCustomXdr').disabled = false;
       const sim = await server.simulateTransaction(tx);
       if (revision !== orderRevision) return;
-      if (!Number.isSafeInteger(sim.latestLedger) || sim.latestLedger <= 0) throw new Error('Missing Testnet ledger.');
+      const issue = ledgerIssue(sim.latestLedger, head, expiryLedger);
+      if (issue) {
+        result.textContent = 'INCONCLUSIVE · ' + issue;
+        return;
+      }
       const ledger = ' · Ledger #' + sim.latestLedger;
       if (sdk.rpc.Api.isSimulationError(sim)) {
         const detail = firstError(sim).replace(/^HostError: /, '');
@@ -2059,6 +2091,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   $('copyCustomXdr').onclick = () => copyWithFallback(unsignedXdr, 'xdrCopyFallback', 'customXdrText', $('customCopyStatus'));
   $('copyProblemJson').onclick = () => copyWithFallback(problemDetailsJson, 'problemCopyFallback', 'problemJsonText', $('customCopyStatus'));
   $('jumpPilotBtn').onclick = () => {
+    editorRequest++;
     $('devTools').open = true;
     $('tabCompare').click();
     $('pilotTrialCard').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
@@ -2124,9 +2157,10 @@ window.addEventListener('online', loadLegacyIfOpen);
       return tableRow(label, [['Who', who], ['Vault answer', answer, !step ? '' : step.ok ? 'good' : 'bad']]);
     }));
   }
+  let orderFixAvailable;
   function syncOrderFixButton() {
     const needsConfirmation = orderFixSituation() === 'cancel-unpaid' && !$('orderConfirm').checked;
-    $('runOrderFix').disabled = !navigator.onLine || !sdk || liveJobs.has('runOrderFix') || needsConfirmation;
+    $('runOrderFix').disabled = !orderFixAvailable || !navigator.onLine || !sdk || liveJobs.has('runOrderFix') || needsConfirmation;
   }
   function updateOrderFix() {
     orderFixRevision++;
@@ -2156,7 +2190,7 @@ window.addEventListener('online', loadLegacyIfOpen);
           ['Check', same ? 'Same' : 'Different', same ? 'good' : 'bad']]);
       }));
     $('orderFixAdvice').textContent = ORDER_FIX[orderFixSituation()].advice;
-    $('orderFixResult').textContent = 'Nothing is signed or sent. Each step is checked separately.';
+    $('orderFixResult').textContent = orderFixAvailable === false ? localHelp : 'Nothing is signed or sent. Each step is checked separately.';
     showOrderFixSteps();
     syncOrderFixButton();
   }
@@ -2183,7 +2217,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     try {
       const comparison = await comparisonModule;
       if (!comparison?.previewOrderFix) throw new Error('Comparison module unavailable.');
-      const report = await comparison.previewOrderFix(sdk, situation, { pick: $('orderPick').value });
+      const report = await comparison.previewOrderFix(sdk, situation, { pick: $('orderPick').value, server });
       if (revision !== orderFixRevision) return;
       showOrderFixSteps(report.steps);
       $('orderFixResult').textContent = report.ok
@@ -2199,11 +2233,32 @@ window.addEventListener('online', loadLegacyIfOpen);
   window.addEventListener('offline', syncOrderFixButton);
   window.addEventListener('online', syncOrderFixButton);
   updateOrderFix();
+  comparisonModule.then(module => {
+    orderFixAvailable = Boolean(module?.previewOrderFix);
+    if (!orderFixAvailable) $('orderFixResult').textContent = localHelp;
+    syncOrderFixButton();
+  });
 
   const DEFAULT_PILOT_ISSUE_URL = 'https://github.com/coby245/agentpay-guard/issues/new?template=developer-pilot-feedback.yml';
   const pilotStages = [...$('pilotStageList').children];
   const pilotFeedbackIds = ['interpretation', 'balanceEffect', 'firstBlocker', 'workflowFit'];
   let latestPilotResults = null;
+  let cockpitUnavailable = false;
+  cockpitModule.then(module => {
+    if (module) return;
+    cockpitUnavailable = true;
+    for (const chip of $('presetBar').querySelectorAll('button[data-preset]')) {
+      chip.disabled = !Object.hasOwn(recordedPresets, chip.dataset.preset);
+    }
+    for (const [button, output] of [
+      ['runBrowserPilotBtn', 'pilotStatusOut'], ['runMcpDemo', 'mcpStatus'],
+      ['probePqOwnerBtn', 'pqOwnerProbeResult'], ['probeMainnetBtn', 'mainnetProbeResult'],
+      ['connectVarialBtn', 'varialStatusOut'],
+    ]) {
+      $(button).disabled = true;
+      $(output).textContent = localHelp;
+    }
+  });
   let latestPilotElapsedMs = null;
   let latestPilotOffline = false;
   let latestPilotJson = '';
@@ -2222,6 +2277,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     return Object.fromEntries(pilotFeedbackIds.map(k => [k, $('pilotQ_' + k).value || null]));
   }
   async function refreshPilotExport() {
+    if (cockpitUnavailable) return;
     if (!$('pilotConsentResearch').checked) {
       clearPilotExportState(
         latestPilotResults
@@ -2254,7 +2310,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     const compRow = report.steps[1]?.rows?.[0];
     const sourceLabel = latestPilotOffline
       ? ('recorded fixture #' + (compRow?.ledger || '6282076'))
-      : (compRow?.ledger ? 'live Testnet Ledger #' + compRow.ledger : 'live Testnet inconclusive');
+      : (report.steps[1]?.exitCode === 0 && compRow?.ledger ? 'live Testnet Ledger #' + compRow.ledger : 'live Testnet inconclusive');
     const issueUrl = new URL('https://github.com/coby245/agentpay-guard/issues/new');
     issueUrl.searchParams.set('template', 'developer-pilot-feedback.yml');
     issueUrl.searchParams.set('title', '[Pilot Session] ' + (report.eligibleAsExternalTraction ? 'Eligible External Trial · ' : 'Browser Trial · ') + sourceLabel);
@@ -2315,7 +2371,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       const results = await cockpit.runBrowserPilotChecks({
         offline,
         sdk,
-        runComparison: compMod?.runComparison,
+        runComparison: compMod && (sdk => compMod.runComparison(sdk, undefined, { server })),
         comparisonStatus: compMod?.comparisonStatus,
       });
       latestPilotResults = results;
@@ -2469,14 +2525,15 @@ window.addEventListener('online', loadLegacyIfOpen);
   function updateWalletButtons() {
     const complete = walletProgress();
     const next = complete.findIndex(step => !step);
+    const missingSigner = usesTypedXdr && !wallet?.done?.settle && !canSignEntry;
     walletButtons.forEach((id, index) => {
-      $(id).disabled = !navigator.onLine || busy || index !== next;
+      $(id).disabled = !navigator.onLine || busy || index !== next || (index === 2 && missingSigner);
       const state = complete[index] ? 'pass' : activeWalletStep === index ? 'running'
         : failedWalletStep === index ? 'fail' : 'ready';
       const labels = { pass: 'Confirmed', running: 'Running…', fail: 'Retry available', ready: index === next ? 'Ready' : 'Waiting' };
       setStage(walletStepper[index], state, labels[state]);
     });
-    $('walletAutoBtn').disabled = !navigator.onLine || busy || next === -1;
+    $('walletAutoBtn').disabled = !navigator.onLine || busy || next === -1 || missingSigner;
     $('walletResetBtn').disabled = busy || !wallet;
   }
   window.addEventListener('offline', updateWalletButtons);
@@ -2505,6 +2562,12 @@ window.addEventListener('online', loadLegacyIfOpen);
     for (const [label, hash] of Object.entries(wallet.links)) log.append(linkItem(label, txBase + hash));
     if (wallet.pending) log.append(linkItem('Awaiting confirmation · ' + wallet.pending.id, txBase + wallet.pending.hash));
   }
+  let canSignEntry = false;
+  comparisonModule.then(module => {
+    canSignEntry = Boolean(module?.signBrowserVaultX402Entry);
+    if (usesTypedXdr && !canSignEntry && !wallet?.done?.settle) walletStatus.textContent += ' ' + localHelp;
+    updateWalletButtons();
+  });
   renderWallet();
   if (wallet?.pending) walletStatus.textContent = 'Resume the current step to check the submitted transaction.';
   else if (wallet?.done.refund) walletStatus.textContent = 'Merchant refund confirmed.';
@@ -2761,7 +2824,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   let varialSession = null;
 
   function syncVarialButtons() {
-    $('connectVarialBtn').disabled = varialBusy;
+    $('connectVarialBtn').disabled = cockpitUnavailable || varialBusy;
     $('varialSignMandateBtn').disabled = varialBusy || !varialOwnerAddress || !navigator.onLine;
   }
   window.addEventListener('online', syncVarialButtons);

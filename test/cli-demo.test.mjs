@@ -168,6 +168,27 @@ test('an uncertain signed payment is never replayed', async () => {
   assert.equal(f.log.closed, 1);
 });
 
+test('HTTP 503 with a receipt keeps the payment link and stops before replay', async () => {
+  const f = fixture();
+  Object.assign(f.paid, { status: 503, body: null, txHash: null });
+  await assert.rejects(f.demo(), { exitCode: 1, hint: new RegExp('testnet/tx/' + txHash) });
+  assert.equal(f.log.payments.length, 1);
+});
+
+test('a replay timeout keeps the confirmed purchase separate from the unfinished check', async () => {
+  const f = fixture();
+  const pay = f.mpp.payMppFromVault;
+  f.mpp.payMppFromVault = async args => {
+    const result = await pay(args);
+    if (result === f.replay) throw Object.assign(new Error('timeout'), { paymentUncertain: true });
+    return result;
+  };
+  await assert.rejects(f.demo(), {
+    exitCode: 4, message: /invoice check/i, hint: new RegExp('confirmed.*' + txHash + '.*Do not pay again'),
+  });
+  assert.equal(f.log.payments.length, 2);
+});
+
 test('an adapter error cannot copy its private diagnostic into CLI output', async () => {
   const f = fixture();
   f.mpp.payMppFromVault = async () => { throw new Error('private diagnostic'); };

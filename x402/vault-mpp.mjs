@@ -17,10 +17,12 @@ import crypto from 'node:crypto';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import express from 'express';
+import { expiryTime } from '../cli/lib/order.mjs';
 import {
+  assertValidRfc3339,
   computeMppChallengeId,
   createMppStellarChargeChallenge,
-  deserializeMppChallenge,
+  deserializeMppChallenges,
   deserializeMppCredential,
   deserializeMppReceipt,
   serializeMppChallenge,
@@ -245,6 +247,34 @@ async function readBoundedText(response, maxBodyBytes = 1_048_576) {
   }
 }
 
+function checkMppChallenge(challenge) {
+  if (challenge?.method !== 'stellar' || challenge?.intent !== 'charge') {
+    throw new Error('Expected a stellar/charge MPP challenge');
+  }
+  const req = challenge.request;
+  if (req?.methodDetails?.feePayer !== true) {
+    throw new Error('Smart-Account Vault with 0-XLM agent requires server-sponsored MPP charge (feePayer=true)');
+  }
+  const { credentialTypes } = req.methodDetails;
+  if (credentialTypes !== undefined && !credentialTypes?.includes?.('transaction')) {
+    throw new Error('The merchant does not accept a signed transaction (credentialTypes)');
+  }
+  const expiresMs = challenge.expires == null
+    ? expiryTime(req.expires) : assertValidRfc3339(challenge.expires, 'MPP challenge expires');
+  if (Number.isNaN(expiresMs)) throw new Error('Invalid MPP quote expiry.');
+  if (expiresMs !== null && expiresMs <= Date.now()) {
+    throw new Error('MPP challenge has already expired; refusing to sign');
+  }
+  const caip2 = normalizeCaip2(req.methodDetails.network ?? req.network ?? TESTNET_CAIP2);
+  if (!Number.isSafeInteger(req.amount) && typeof req.amount !== 'bigint' &&
+      !(typeof req.amount === 'string' && /^\d+$/.test(req.amount))) {
+    throw new TypeError('MPP challenge amount must be an integer in atomic units.');
+  }
+  const amount = BigInt(req.amount);
+  if (amount <= 0n) throw new RangeError('MPP challenge amount must be positive');
+  return { expiresMs, caip2, amount };
+}
+
 /**
  * Build a sponsored pull-mode MPP `Authorization: Payment ...` header signed by the
  * zero-balance agent Ed25519 key for a Protocol 30 Smart-Account Vault (`C...`).
@@ -257,26 +287,10 @@ export async function createVaultMppCredential({
   rpcUrl,
   timeoutSeconds = 120,
 }) {
-  if (challenge?.method !== 'stellar' || challenge?.intent !== 'charge') {
-    throw new Error('Expected a stellar/charge MPP challenge');
-  }
+  const { expiresMs, caip2, amount } = checkMppChallenge(challenge);
   const req = challenge.request;
-  if (req?.methodDetails?.feePayer !== true) {
-    throw new Error('Smart-Account Vault with 0-XLM agent requires server-sponsored MPP charge (feePayer=true)');
-  }
-  const { credentialTypes } = req.methodDetails;
-  if (credentialTypes !== undefined && !credentialTypes?.includes?.('transaction')) {
-    throw new Error('The merchant does not accept a signed transaction (credentialTypes)');
-  }
-  const expiresMs = parseChallengeExpiresMs(challenge.expires);
-  if (expiresMs !== null && expiresMs <= Date.now()) {
-    throw new Error('MPP challenge has already expired; refusing to sign');
-  }
-  const caip2 = normalizeCaip2(req.methodDetails?.network ?? TESTNET_CAIP2);
   const networkPassphrase = passphraseForNetwork(caip2);
   const resolvedRpcUrl = resolveMppRpcUrl(caip2, rpcUrl);
-  const amount = BigInt(req.amount);
-  if (amount <= 0n) throw new RangeError('MPP challenge amount must be positive');
 
   const signer = createVaultSmartSigner({ vaultContractId, agentSecret, invoiceId, networkPassphrase, lockNetwork: true });
   const server = new rpc.Server(resolvedRpcUrl);
@@ -333,14 +347,11 @@ export async function createVaultMppCredential({
   const ops = xdrField(v1Tx, 'operations');
   const invokeOp = xdrField(xdrField(ops[0], 'body'), 'invokeHostFunctionOp');
   const authEntries = xdrField(invokeOp, 'auth') ?? [];
-  if (authEntries.length === 0) {
-    throw new Error('Simulation returned 0 Soroban authorization entries for vault transfer');
+  if (authEntries.length !== 1) {
+    throw new Error(`Simulation returned ${authEntries.length} Soroban authorization entries for vault transfer`);
   }
-
-  for (let i = 0; i < authEntries.length; i++) {
-    assertSingleExactTransferInvocation(xdrField(authEntries[i], 'rootInvocation'), expected);
-    authEntries[i] = await signer.authorizeEntry(authEntries[i], null, validUntilLedger, networkPassphrase);
-  }
+  assertSingleExactTransferInvocation(xdrField(authEntries[0], 'rootInvocation'), expected);
+  authEntries[0] = await signer.authorizeEntry(authEntries[0], null, validUntilLedger, networkPassphrase);
 
   const signedXdr = env.toXDR('base64');
   const didNetwork = caip2.replace(/^stellar:/, '');
@@ -377,6 +388,9 @@ export async function payMppFromVault({
   allowUnapprovedOrder = false,
   maxBodyBytes = 1_048_576,
 }) {
+  if (!Number.isSafeInteger(maxBodyBytes) || maxBodyBytes < 0) {
+    throw new RangeError('maxBodyBytes must be a non-negative safe integer');
+  }
   const target = new URL(url);
   if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
     throw new TypeError('Expected an HTTP(S) URL without embedded credentials');
@@ -424,36 +438,38 @@ export async function payMppFromVault({
   const wwwAuth = unpaid.headers.get('www-authenticate');
   if (!wwwAuth) throw new Error('HTTP 402 response missing WWW-Authenticate Payment challenge');
 
-  const challenge = deserializeMppChallenge(wwwAuth, {
-    preferredMethod: 'stellar',
-    preferredIntent: 'charge',
-  });
-  if (challenge.method !== 'stellar' || challenge.intent !== 'charge') {
-    throw new Error(`Unsupported MPP method/intent: ${challenge.method}/${challenge.intent}`);
-  }
-  const req = challenge.request;
-  const quotedNetwork = normalizeCaip2(req.methodDetails?.network ?? TESTNET_CAIP2);
-  const quotedAmount = BigInt(req.amount);
-
   const resolvedExpectedNetwork = expectedNetwork ?? normalizedCommitment?.network ?? TESTNET_CAIP2;
   const resolvedExpectedAsset = expectedAsset ?? normalizedCommitment?.asset ?? null;
   const resolvedExpectedPayTo = expectedPayTo ?? normalizedCommitment?.merchant ?? null;
 
-  if (resolvedExpectedNetwork && quotedNetwork !== normalizeCaip2(resolvedExpectedNetwork)) {
-    throw new Error(`MPP quote network "${quotedNetwork}" does not match expected "${resolvedExpectedNetwork}"`);
+  // Check offers locally. Never try another offer after starting payment.
+  let challenge, expiresMs, rejection;
+  for (const offer of deserializeMppChallenges(wwwAuth, error => error)) {
+    try {
+      if (offer instanceof Error) throw offer;
+      const { caip2, amount, expiresMs: expiry } = checkMppChallenge(offer);
+      const req = offer.request;
+      if (resolvedExpectedNetwork && caip2 !== normalizeCaip2(resolvedExpectedNetwork)) {
+        throw new Error(`MPP quote network "${caip2}" does not match expected "${resolvedExpectedNetwork}"`);
+      }
+      if (resolvedExpectedAsset && req.currency !== resolvedExpectedAsset) {
+        throw new Error(`MPP quote currency "${req.currency}" does not match expected "${resolvedExpectedAsset}"`);
+      }
+      if (resolvedExpectedPayTo && req.recipient !== resolvedExpectedPayTo) {
+        throw new Error(`MPP quote recipient "${req.recipient}" does not match expected "${resolvedExpectedPayTo}"`);
+      }
+      if (maxAmountAtomic !== null && amount > BigInt(maxAmountAtomic)) {
+        throw new Error(`MPP quote amount ${amount} exceeds maxAmountAtomic ${maxAmountAtomic}`);
+      }
+      if (normalizedCommitment && amount > BigInt(normalizedCommitment.amountBoundStroops)) {
+        throw new Error(`MPP quote amount ${amount} exceeds commitment bound ${normalizedCommitment.amountBoundStroops}`);
+      }
+      challenge = offer;
+      expiresMs = expiry;
+      break;
+    } catch (error) { rejection ??= error; }
   }
-  if (resolvedExpectedAsset && req.currency !== resolvedExpectedAsset) {
-    throw new Error(`MPP quote currency "${req.currency}" does not match expected "${resolvedExpectedAsset}"`);
-  }
-  if (resolvedExpectedPayTo && req.recipient !== resolvedExpectedPayTo) {
-    throw new Error(`MPP quote recipient "${req.recipient}" does not match expected "${resolvedExpectedPayTo}"`);
-  }
-  if (maxAmountAtomic !== null && quotedAmount > BigInt(maxAmountAtomic)) {
-    throw new Error(`MPP quote amount ${quotedAmount} exceeds maxAmountAtomic ${maxAmountAtomic}`);
-  }
-  if (normalizedCommitment && quotedAmount > BigInt(normalizedCommitment.amountBoundStroops)) {
-    throw new Error(`MPP quote amount ${quotedAmount} exceeds commitment bound ${normalizedCommitment.amountBoundStroops}`);
-  }
+  if (!challenge) throw rejection;
 
   const { authorizationHeader } = await createVaultMppCredential({
     challenge,
@@ -463,6 +479,7 @@ export async function payMppFromVault({
     rpcUrl,
   });
 
+  if (expiresMs !== null && Date.now() >= expiresMs) throw new Error('MPP quote expired before sending payment.');
   let paid;
   try {
     paid = await fetchImpl(target.href, {

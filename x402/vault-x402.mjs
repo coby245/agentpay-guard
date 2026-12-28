@@ -6,6 +6,7 @@ import { x402Facilitator } from '@x402/core/facilitator';
 import { createEd25519Signer, getNetworkPassphrase } from '@x402/stellar';
 import { ExactStellarScheme } from '@x402/stellar/exact/client';
 import { ExactStellarScheme as ExactStellarFacilitator } from '@x402/stellar/exact/facilitator';
+import { expiryTime } from '../cli/lib/order.mjs';
 import {
   assertApprovedOrderSupplied,
   canonicalizeQuery,
@@ -58,7 +59,7 @@ export function normalizeSponsoredPayloadFee(paymentPayload, networkPassphrase) 
 
 export function createVaultX402Client({
   vaultContractId, agentSecret, invoiceId, rpcUrl,
-  networkPassphrase = Networks.TESTNET,
+  networkPassphrase = Networks.TESTNET, beforeSign,
 }) {
   const { caip2: network, defaultRpc } = resolveX402Network(networkPassphrase);
   if (getNetworkPassphrase(network) !== networkPassphrase) {
@@ -75,6 +76,7 @@ export function createVaultX402Client({
   const signer = {
     ...vaultSigner,
     async authorizeEntry(entry, signAuthEntry, validUntilLedgerSeq, passphrase) {
+      beforeSign?.();
       // ExactStellarScheme loads the ESM SDK. Transfer XDR across module builds
       // so generated classes (including XdrString) stay native to each codec.
       const localEntry = xdr.SorobanAuthorizationEntry.fromXdr(entry.toXdr());
@@ -246,7 +248,14 @@ export async function payHttp402FromVault({
 
   const probeHttp = new x402HTTPClient(new x402Client());
   const paymentRequired = probeHttp.getPaymentRequiredResponse((name) => unpaid.headers.get(name));
-  const candidateAccepts = Array.isArray(paymentRequired.accepts) ? paymentRequired.accepts : [];
+  const current = offer => {
+    const expires = expiryTime(offer?.expires ?? offer?.expiresAt ?? paymentRequired.expires ?? paymentRequired.expiresAt);
+    return expires === null || expires > Date.now();
+  };
+  const accepts = Array.isArray(paymentRequired.accepts) ? paymentRequired.accepts : [];
+  // Keep stale prices out of fittingOffers, including its diagnostic fallback.
+  const candidateAccepts = accepts.filter(current);
+  if (accepts.length && !candidateAccepts.length) throw new Error('Quote expiry is invalid or has passed.');
   if (resolvedExpectedNetwork !== null && !candidateAccepts.some((offer) => offer?.network === resolvedExpectedNetwork)) {
     throw new Error(`Quote network does not match expected network ${resolvedExpectedNetwork}`);
   }
@@ -256,12 +265,18 @@ export async function payHttp402FromVault({
   const chosenNetwork = resolvedExpectedNetwork ?? filteredAccepts[0]?.network ?? TESTNET;
   const { passphrase, defaultRpc } = resolveX402Network(chosenNetwork);
 
+  let signed = false;
   const { client, httpClient } = createVaultX402Client({
     vaultContractId,
     agentSecret,
     invoiceId,
     rpcUrl: rpcUrl ?? defaultRpc,
     networkPassphrase: passphrase,
+    beforeSign() {
+      if (!current(requirement)) throw new Error('Quote expired during simulation.');
+      if (signed) throw new Error('Refusing to sign a second x402 authorization.');
+      signed = true;
+    },
   });
   const bounds = [cap, normalizedCommitment ? BigInt(normalizedCommitment.amountBoundStroops) : null].filter((v) => v !== null);
   const supported = filteredAccepts.filter((offer) => offer?.scheme === 'exact');
@@ -305,6 +320,7 @@ export async function payHttp402FromVault({
     throw err;
   }
   const headers = httpClient.encodePaymentSignatureHeader(normalizeSponsoredPayloadFee(payload, passphrase));
+  if (!current(requirement)) throw new Error('Quote expired before sending payment.');
   let paid;
   try {
     paid = await fetchImpl(target.href, { ...request, headers });

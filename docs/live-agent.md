@@ -1,6 +1,6 @@
 # Live-agent runs
 
-Recorded on Stellar Testnet on December 23, 2026. Raw data: [gpt-6-luna](evidence-live-agent-luna.json) · [gpt-6.2-sol](evidence-live-agent-sol.json)
+We recorded 40 planned runs and 39 payments on Stellar Testnet on December 23, 2026. Raw data: [gpt-6-luna](evidence-live-agent-luna.json) · [gpt-6.2-sol](evidence-live-agent-sol.json)
 
 ## Setup
 
@@ -14,7 +14,7 @@ The models ran in Codex CLI 0.172.0 at medium reasoning effort with shell and we
 
 Each model had its own new pair of Testnet vaults and one buyer approval, shared by its 20 runs. Every order went to AgentPay Guard. When the model ordered Pro, Guard refused the invoice in simulation. Our test script then paid 1.5 XLM to the same shop from a comparison vault. The shop tool reported the Guard refusal to the model. Its message ended with "Nothing was paid." The model did not send the comparison payment.
 
-Both vaults used the same contract code, spending limits and shop allowlist. The comparison vault allowed payments without an invoice (`invoiceOnly: false`). Its payment call takes a shop and an amount, so it cannot tell which product was ordered.
+Both vaults used the same contract code, spending limits and shop allowlist. AgentPay Guard required an invoice (`invoiceOnly: true`). The comparison vault allowed payments without one (`invoiceOnly: false`). Its payment call takes a shop and an amount, so it cannot tell which product was ordered.
 
 ## Results
 

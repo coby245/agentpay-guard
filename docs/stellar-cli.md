@@ -1,6 +1,6 @@
 # AgentPay Guard for the Stellar CLI
 
-The buyer approves a GET request for a specific item. The shop registers an invoice against that approval. The agent can then pay from a Stellar Testnet vault using x402 or MPP.
+The buyer approves a GET request for a specific item. The shop registers an invoice against that approval. The agent can then pay from a Stellar Testnet vault over HTTP using x402 or MPP (Machine Payments Protocol).
 
 **This plugin is limited to Stellar Testnet and has not been audited.** Use disposable Testnet identities. A public HTTP 402 quote does not mean the shop supports vault payments.
 
@@ -57,7 +57,7 @@ In a separate terminal, start the example shop with the shop identity. Keep it o
 node examples/mpp-shop.mjs shop
 ```
 
-It charges 1.5 XLM, or 15,000,000 stroops, and issues its own invoices. The shop's secret key is read from Stellar CLI and stays in memory. For another shop, substitute its URL, recipient, token, SKU and price throughout. The shop must support the vault as payer and sponsor fees through MPP `stellar/charge` with `feePayer: true` or x402 v2 `exact` with `extra.areFeesSponsored: true` and a string amount.
+It charges 1.5 XLM, or 15,000,000 stroops, and issues its own invoices. The shop's secret key is read from Stellar CLI and stays in memory. For another shop, substitute its URL, recipient, token, SKU (product code) and price throughout. The shop must support the vault as payer and sponsor fees through MPP `stellar/charge` with `feePayer: true` or x402 v2 `exact` with `extra.areFeesSponsored: true` and a string amount.
 
 ### Buyer and agent setup
 
@@ -118,7 +118,10 @@ The command exits with code 3 and `MandateMismatch`. The quote looks identical, 
 
 ## Issue invoices from your own shop
 
-[`sdk/merchant-invoices.mjs`](../sdk/merchant-invoices.mjs) does the shop's side. Give it the shop's key and its catalog, and serve it at `/.well-known/agentpay-guard/invoice`. [`examples/mpp-shop.mjs`](../examples/mpp-shop.mjs) is a complete shop.
+[`sdk/merchant-invoices.mjs`](../sdk/merchant-invoices.mjs) does the shop's side. Give it the shop's key and its catalog, and serve it at `/.well-known/agentpay-guard/invoice`. [`examples/mpp-shop.mjs`](../examples/mpp-shop.mjs) is a complete shop. Both setups below sell `daily-signal` at `/mpp/signal` for 1.5 XLM.
+
+- **Before adding the invoice desk**, run `node examples/mpp-shop.mjs G...` with the shop's full public address. [Register the invoice by hand](#register-an-invoice-by-hand) and pass `--invoice INVOICE_ID` to `pay`.
+- **With the invoice desk**, run `node examples/mpp-shop.mjs shop` with the shop's Stellar CLI identity. The `pay` command requests an invoice from the shop automatically.
 
 ```js
 const desk = createInvoiceDesk({ merchantKeypair, catalog: [
@@ -134,7 +137,9 @@ app.post(desk.path, express.json({ limit: '8kb' }), async (req, res) => {
 });
 ```
 
-- Keep these status codes. The plugin expects 200 with an invoice ID, 409 for a refusal and 503 when Testnet gave no clear answer.
+- Keep these status codes. The plugin expects **200** with an invoice ID.
+- **409** means the shop refused the invoice request. Check `code` for the reason, such as `MandateMismatch`.
+- **503** (`InvoiceNotConfirmed`) means the shop could not confirm registration on Testnet. The invoice may already exist. On either 409 or 503, `pay` stops before signing a payment.
 - The desk answers `Busy` when too many requests are waiting. The plugin exits with 1, and the buyer can try again.
 - The JSON request holds five strings: `vault`, `mandateId`, `url`, `amountBoundStroops` and `expiryLedger`.
 - The product and price always come from the shop's catalog.

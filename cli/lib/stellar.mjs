@@ -52,7 +52,10 @@ function failure(action, diagnostic, readOnly) {
   if (code) return refused(`Contract rejected the request (${code}).`, { code });
   if (!readOnly && /sending transaction|transaction (?:sent|submitted)|waiting for transaction/i.test(text)
       && !/transaction (?:failed|rejected)|tx_failed/i.test(text)) {
-    return unconfirmed('Stellar CLI did not confirm the transaction.');
+    const error = unconfirmed('Stellar CLI did not confirm the transaction.');
+    const hash = /^[ \t]*(?:transaction (?:submitted|sent|hash)|tx hash)[ \t]*:[ \t]*([a-f0-9]{64})[ \t]*$/im.exec(text)?.[1];
+    if (hash) error.hint += ` Transaction hash ${hash}.`;
+    return error;
   }
   return new CliError(`Stellar CLI could not ${action} the contract on Testnet.`, {
     hint: 'Check the source identity, contract settings and Testnet connection.',
@@ -125,6 +128,10 @@ export function createStellar({ bin = process.env.STELLAR_CLI || 'stellar', conf
         '--id', contractId, ...contractArgs(source, readOnly), fn, ...flags(args),
       ], readOnly);
       const output = await call().catch(async (error) => {
+        if (error.exitCode === 4 && (fn === 'register_mandate' || fn === 'register_invoice') &&
+            /^\d{1,20}$/.test(args?.nonce)) {
+          error.hint += ` Vault ${contractId}. Nonce ${args.nonce}.`;
+        }
         // Testnet RPC drops requests now and then. A read is safe to repeat once.
         if (!readOnly || error.exitCode !== 1 || error.code) throw error;
         await setTimeout(1_000);

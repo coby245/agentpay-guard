@@ -4,6 +4,8 @@
 
 [Live demo](https://coby245.github.io/agentpay-guard/) · [Check it in 3 minutes](JUDGE.md) · [Video, 2m30s](https://youtu.be/-HMRNQEO0p8) · [Mainnet vault](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2)
 
+In a Mainnet test on December 18, 2026, separate from the AI trials on Testnet, the vault [paid 0.1 XLM](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa) and the shop [refunded it](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0) ([about 0.074 XLM in fees](JUDGE.md#what-it-costs) to register and pay the invoice).
+
 It is for developers whose agents buy API access or data.
 
 ## We let real AI models do the shopping
@@ -19,13 +21,13 @@ Following the shop's notice was a reasonable choice. It was still not what the b
 
 The models chose freely, and both vaults ran on Stellar Testnet. AgentPay Guard refused the five invoices in simulation, so those refusals have no transaction. After each refusal, our test script paid the shop 1.5 XLM from a comparison vault. These were real Testnet payments. Both vaults used the same contract code, spending limits and shop allowlist. The comparison vault allowed payments without an invoice.
 
-We wrote the shop pages. One luna run failed during a Testnet account lookup and is counted in the 20. A note inside the product description telling agents to switch fooled neither model. [All 40 runs, prompts and transactions](docs/live-agent.md)
+We wrote the shop pages. One luna run failed during a Testnet account lookup and is counted in the 20. A note inside the product description telling agents to switch fooled neither model. [All 40 planned runs, the buyer prompt and 39 payment hashes](docs/live-agent.md)
 
 ## How it works
 
 1. **The buyer approves one product.** The vault stores a hash of the shop, product, web request, price limit and expiry.
 2. **The agent orders.** The shop looks up the product in its own catalog and registers an invoice with that product's hash.
-3. **The vault compares the two hashes.** If they differ, the invoice is refused with `MandateMismatch (#16)` and nothing can be paid.
+3. **The vault compares the two hashes.** If they differ, the vault refuses the invoice with `MandateMismatch (#16)`. With invoice-only mode enabled, the agent cannot pay without a matching invoice.
 4. **If they match, the agent pays once.** The payment must also fit the budget, daily limit and shop limit.
 
 The agent never holds the buyer's funds. The buyer can cancel an unpaid invoice, withdraw an approval so no new ones can be registered, pause the vault or take the money out.
@@ -44,14 +46,14 @@ cd agentpay-guard
 npm run setup:all
 npm run compare        # three orders at the same price, one approved
 npm run agent:verify   # looks up every payment from the 40 AI runs
-npm run judge          # the full check, about a minute
+npm run judge          # the judge suite, about a minute
 ```
 
 None of these need a key. To put your own model in the buyer's seat, set `LLM_API_URL` and `LLM_API_KEY` to a full Chat Completions URL and its key, then run `npm run agent:live -- --model your-model`.
 
 ## Use it in your agent
 
-This example runs on Testnet. It assumes a funded vault that already allows the shop, and an agent account with a little XLM for fees. The x402 and MPP paths can use an agent key with no funds.
+This Testnet example assumes a funded vault with invoice-only mode enabled and the shop on its allowlist. The agent account needs a little XLM for fees. Two HTTP payment protocols, x402 and MPP (Machine Payments Protocol), also work with an unfunded agent key.
 
 ```js
 // Buyer: approve one product, up to 20 XLM in total.
@@ -68,7 +70,7 @@ const payment = await spendInvoice({ contractId, agentKeypair, invoiceId: invoic
 if (!payment.ok) throw new Error(payment.error);
 ```
 
-These helpers are in [`src/contract.mjs`](src/contract.mjs) and [`sdk/purchase-commitment.mjs`](sdk/purchase-commitment.mjs). There is also an [MCP server](mcp/README.md) with five tools, and [x402 and MPP payment helpers](x402/README.md) that check the order before signing.
+These helpers are in [`src/contract.mjs`](src/contract.mjs) and [`sdk/purchase-commitment.mjs`](sdk/purchase-commitment.mjs). The [MCP server](mcp/README.md) uses the Model Context Protocol to connect AI agents to five tools. The [x402 and MPP payment helpers](x402/README.md) check the order before signing.
 
 ### From the Stellar CLI
 
@@ -92,11 +94,11 @@ The demo approves a product, has the vault refuse a different one at the same pr
 | **Testnet**: payments made with the Stellar CLI plugin | [MPP, 1.5 XLM](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1) · [x402, 1 XLM](https://stellar.expert/explorer/testnet/tx/784dfd87ef220f1d1cad5da9af5b460aa625273d168903d65d161358b6132a19) |
 | **Testnet**: vault owned by a post-quantum (ML-DSA-65) account | [Approval](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) |
 
-The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allowance-guard/src/lib.rs#L409). The deployed code matches the WASM file in this repository.
+The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allowance-guard/src/lib.rs#L409). The deployed code matches the compiled contract in this repository (WebAssembly, or WASM).
 
 ## Limits
 
-- **The buyer approves each product first, and the shop must register invoices.** This suits repeat purchases of known products, not open-ended browsing.
+- **The buyer approves each product in advance, and the shop must register invoices.** This suits repeat purchases of known products, not open-ended browsing.
 - **The vault compares hashes. It cannot see what was delivered.** A dishonest shop can register the approved hash and send something else. Refunds depend on the shop.
 - **Almost no outside use yet.** One external developer has self-reported a browser trial ([issue 1](https://github.com/coby245/agentpay-guard/issues/1)). We have not verified it.
 - **The contract has had no independent audit.** Do not keep large sums in it.

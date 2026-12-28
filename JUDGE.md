@@ -12,7 +12,7 @@ Under **Check this run**, follow the links to the buyer's approval, the model's 
 
 Click **Test the wrong order on Testnet** to simulate the same product swap on a separate demo vault. The page shows the result and ledger number. No transaction is signed or submitted.
 
-After the check succeeds, click **Try it yourself**. The editor opens with the Pro order. Remove `-pro` from **Product SKU** and click **Simulate Order on Stellar Testnet**. The vault should accept the original order in simulation.
+After the check succeeds, click **Try it yourself**. The editor opens with the Pro order. Remove `-pro` from **Product SKU** (the shop's product code) and click **Simulate Order on Stellar Testnet**. The vault should accept the original order in simulation.
 
 ## 2. See what a real model did (1 minute)
 
@@ -25,7 +25,7 @@ See Testnet payments
 [4](https://stellar.expert/explorer/testnet/tx/d7b19d8d0bb6e1cfd5f6eb2974f2fab059575fccff74b7ba7d6227ab67ba4af2) ·
 [5](https://stellar.expert/explorer/testnet/tx/dfc85ca2e49e84697d147878f6abef30958df4aefb6e733d65f9e1638a8cc314).
 
-## 3. Run every check (about 1 minute after install, no keys)
+## 3. Run the judge suite and verify the 40 runs (about 1 minute after install, no keys)
 
 With Node.js 24.8 or newer:
 
@@ -37,7 +37,7 @@ npm run judge
 npm run agent:verify
 ```
 
-`judge` runs 31 checks (19 against Testnet, 12 local fault models), then checks the recorded Testnet and Mainnet evidence. `agent:verify` looks up every payment from the AI runs. If Testnet is slow, a check can report INCONCLUSIVE. Run it again.
+`judge` runs 31 checks (19 against Testnet, 12 local fault models), then checks the flagship Testnet run, the post-quantum owner and the Mainnet run. `agent:verify` recomputes hashes and counts locally for the 40 planned runs. It checks all 39 payments on Testnet. If Testnet is slow, a check can report INCONCLUSIVE. Run it again.
 
 ## What it costs
 
@@ -47,7 +47,7 @@ We measured these fees in one Mainnet run on December 18, 2026. Network fees can
 
 | Stage | When | Transaction | Who paid | Fee (XLM) |
 | --- | --- | --- | --- | ---: |
-| Setup | Once per code version | [Upload the WASM](https://horizon.stellar.org/transactions/9a957de5cc9165241e25956ad49d819f67c6c3003c49d09fe8bf77be3cc2fa7d) | Vault owner | 30.8181658 |
+| Setup | Once per code version | [Upload the compiled contract (WebAssembly, or WASM)](https://horizon.stellar.org/transactions/9a957de5cc9165241e25956ad49d819f67c6c3003c49d09fe8bf77be3cc2fa7d) | Vault owner | 30.8181658 |
 | Setup | Once per vault | [Create the vault](https://horizon.stellar.org/transactions/f590641751bdf98e20fa6cfe20541f85b31b6c7cdf2640da35ce7a16789d3b26) | Vault owner | 0.0946395 |
 | Setup | Per shop added to the vault | [Allow the shop](https://horizon.stellar.org/transactions/d644011951f653c757253d5f1445e45b06453d253c01f65dace96876de7b7706) | Vault owner | 0.0504412 |
 | Setup | Once per vault | [Set the agent key](https://horizon.stellar.org/transactions/340a179c147eaeec654c078b67e55bf725a428f9e3697b0c02126fd3a2465bd5) | Vault owner | 0.012397 |

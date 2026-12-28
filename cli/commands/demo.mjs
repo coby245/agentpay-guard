@@ -69,18 +69,23 @@ const live = {
   getTransaction: hash => rpc.getTransaction(hash),
 };
 
-function checkOutcome(result) {
+function paymentLink(result) {
+  const hash = [result.txHash, result.receipt?.reference].find(value => typeof value === 'string' && HEX.test(value));
+  return hash && txUrl(hash);
+}
+
+function checkOutcome(result, confirmedPurchase) {
   if (!result?.paymentUncertain) return;
-  const hash = result.txHash ?? result.receipt?.reference;
-  throw uncertain('MPP payment outcome unknown.', {
-    hint: `Do not pay again. Check ${HEX.test(hash) ? txUrl(hash) : 'the Testnet ledger'}.`,
+  const hint = `Do not pay again. Check ${paymentLink(result) ?? 'the Testnet ledger'}.`;
+  throw uncertain(confirmedPurchase ? 'The paid invoice check did not finish.' : 'MPP payment outcome unknown.', {
+    hint: confirmedPurchase ? `${confirmedPurchase} ${hint}` : hint,
   });
 }
 
 export async function run({ positionals, io }, api = live) {
   if (positionals.length) throw badUsage('Usage: stellar agentpay demo');
   let stage = 'funding the Testnet accounts';
-  let shop, explorer;
+  let shop, explorer, confirmedPurchase;
   try {
     const owner = Keypair.random(), seller = Keypair.random(), agent = Keypair.random();
     const merchant = seller.publicKey();
@@ -142,21 +147,22 @@ export async function run({ positionals, io }, api = live) {
     io.note('Paying through the local MPP shop...');
     const paid = await pay();
     checkOutcome(paid);
+    explorer = paymentLink(paid);
     const { txHash, receipt, body } = paid;
     check(paid.status === 200 && paid.challengeId && HEX.test(txHash) && receipt?.method === 'stellar' && receipt.status === 'success' &&
       receipt.reference === txHash && body?.sku === SKU && body.mppSettlement?.payerVault === contractId &&
       body.mppSettlement.txHash === txHash, 'Expected the approved item and a matching MPP receipt.');
-    explorer = txUrl(txHash);
     stage = 'verifying the payment on Testnet';
     const [settlement, debited] = await Promise.all([api.getTransaction(txHash), readApproval()]);
     check(settlement.status === 'SUCCESS' && Number.isSafeInteger(settlement.ledger) && settlement.ledger > ledger,
       'Testnet did not confirm the payment.');
     check(debited?.spent === Number(PRICE) && debited.remaining === 0, 'The vault did not spend the approved amount.');
+    confirmedPurchase = `Testnet confirmed the purchase. ${explorer}`;
 
     stage = 'checking the paid invoice';
     io.note('Checking whether the shop can charge the same invoice again...');
     const replay = await pay();
-    checkOutcome(replay);
+    checkOutcome(replay, confirmedPurchase);
     const reason = replay.body?.reasonCode;
     check(replay.status === 402 && !replay.receipt && !replay.txHash && replay.challengeId && replay.challengeId !== paid.challengeId &&
       (reason === 'invoice_already_used' || (reason === 'verification_failed' &&
@@ -178,9 +184,9 @@ export async function run({ positionals, io }, api = live) {
       ],
     };
   } catch (err) {
-    checkOutcome(err);
+    checkOutcome(err, confirmedPurchase);
     const failure = err instanceof CliError ? err : new CliError(`Demo failed while ${stage}.`);
-    if (explorer && !failure.hint) failure.hint = `Check the payment at ${explorer}`;
+    if (explorer && !failure.hint) failure.hint = confirmedPurchase ?? `Do not pay again. Check the payment at ${explorer}`;
     throw failure;
   } finally {
     if (shop) await shop.close();

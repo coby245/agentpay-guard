@@ -113,7 +113,9 @@ export function urlDifferences(descriptor, url) {
     .map((key) => `URL ${key} differs from the approved order.`);
 }
 
-function expiryTime(value) {
+export function expiryTime(value) {
+  if (value == null) return null;
+  if (typeof value !== 'string' && !Number.isSafeInteger(value)) return NaN;
   if (/^\d{1,13}$/.test(value)) return Number(value) * (Number(value) < 1e12 ? 1000 : 1);
   // Date.parse would read February 30 as March 2.
   try { assertValidRfc3339(value, 'Quote expiry'); } catch { return NaN; }

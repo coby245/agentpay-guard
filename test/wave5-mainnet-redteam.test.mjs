@@ -140,6 +140,26 @@ test('Wave 5 Codex 2/3/5/6/7/8/9: probeBrowserMainnetProtocol30 verifies Vault a
     /not successful/i,
   );
   assert.equal(fetchedCount, 14);
+
+  let reads = 0;
+  const check = (envelope) => probeBrowserMainnetProtocol30({
+    ...mockSdkGoodRpc,
+    TransactionBuilder: { fromXDR(xdr, network) {
+      assert.equal(network, sdk.Networks.PUBLIC);
+      reads++;
+      return { hash: () => Buffer.from(xdr, 'hex') };
+    } },
+  }, ['https://mock-mainnet.invalid'], {
+    fetchImpl: async url => Response.json({ successful: true, ledger: 66053300, envelope_xdr: envelope(url.split('/').pop()) }),
+  });
+  await assert.rejects(check(() => undefined), /missing envelope_xdr/);
+  assert.equal(reads, 0);
+  await assert.rejects(check(() => '00'.repeat(32)), /hash mismatch/);
+  reads = 0;
+  const verified = await check(hash => hash);
+  assert.equal(reads, 14);
+  assert.equal(verified.verifiedTxCount, 14);
+  assert.equal(verified.horizonTxsVerified, true);
 });
 
 test('Wave 5 Codex 1/2/3/8/9: verifyMainnetEvidenceOnChain fails closed across internal JSON & persistent TTL mutations', async () => {

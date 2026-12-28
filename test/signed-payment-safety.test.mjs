@@ -10,8 +10,9 @@ import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import { payMppFromVault } from '../x402/vault-mpp.mjs';
 import { payHttp402FromVault } from '../x402/vault-x402.mjs';
 
+const { Keypair } = createRequire(import.meta.url)('@stellar/stellar-sdk');
 const requireX402 = createRequire(new URL('../x402/package.json', import.meta.url));
-const { encodePaymentRequiredHeader } = requireX402('@x402/core/http');
+const { decodePaymentRequiredHeader, decodePaymentSignatureHeader, encodePaymentRequiredHeader } = requireX402('@x402/core/http');
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const evidence = read('../docs/evidence-v64-flagship.json');
 const vault = evidence.httpX402UsdcVault;
@@ -56,10 +57,9 @@ const order = {
   amountBoundStroops: '100000', expiryLedger: String(ledger + 100),
 };
 const url = order.origin + order.path;
+const charge = { amountStroops: '100000', currency: order.asset, recipient: order.merchant };
 const quoteHeaders = {
-  MPP: { 'WWW-Authenticate': serializeMppChallenge(createMppStellarChargeChallenge({
-    amountStroops: '100000', currency: order.asset, recipient: order.merchant,
-  })) },
+  MPP: { 'WWW-Authenticate': serializeMppChallenge(createMppStellarChargeChallenge(charge)) },
   x402: { 'PAYMENT-REQUIRED': encodePaymentRequiredHeader({
     x402Version: 2, resource: { url, description: 'Signal', mimeType: 'text/plain' },
     accepts: [{
@@ -69,7 +69,7 @@ const quoteHeaders = {
   }) },
 };
 
-function attempt(name, pay, { patch = {}, options = {}, onSigned = () => new Response('OK') } = {}) {
+function attempt(name, pay, { patch = {}, options = {}, headers = quoteHeaders[name], onSigned = () => new Response('OK') } = {}) {
   const commitment = { ...order, ...patch };
   const calls = { total: 0, signed: 0 };
   const promise = pay({
@@ -79,7 +79,7 @@ function attempt(name, pay, { patch = {}, options = {}, onSigned = () => new Res
     ...options,
     fetchImpl: async (_url, init) => {
       calls.total++;
-      if (!init.headers) return new Response(null, { status: 402, headers: quoteHeaders[name] });
+      if (!init.headers) return new Response(null, { status: 402, headers });
       calls.signed++;
       return onSigned();
     },
@@ -145,6 +145,94 @@ for (const [name, pay] of [['MPP', payMppFromVault], ['x402', payHttp402FromVaul
     assert.equal(result.status, 504);
   });
 }
+
+const required = decodePaymentRequiredHeader(quoteHeaders.x402['PAYMENT-REQUIRED']);
+const x402Headers = (offers, fields = {}) => ({
+  'PAYMENT-REQUIRED': encodePaymentRequiredHeader({ ...required, ...fields,
+    accepts: offers.map(o => ({ ...required.accepts[0], ...o })) }),
+});
+
+test('x402 skips expired offers and refuses an invalid or expired quote before signing', async t => {
+  const sign = t.mock.method(Keypair.prototype, 'sign');
+  const expired = { expires: '2000-01-01T00:00:00Z' };
+  for (const headers of [x402Headers([expired]), x402Headers([{ expires: '2099-02-30T00:00:00Z' }]),
+    x402Headers([{}], { expiresAt: 946684800 }), x402Headers([{ expiresAt: 'bad' }], { expires: 4070908800 })]) {
+    const { promise, calls } = attempt('x402', payHttp402FromVault, { headers });
+    await assert.rejects(promise, /expir/i);
+    assert.deepEqual(calls, { total: 1, signed: 0 });
+  }
+  assert.equal(sign.mock.callCount(), 0);
+  const headers = x402Headers([expired, { expiresAt: '4070908800000' }]);
+  const { promise, calls } = attempt('x402', payHttp402FromVault, { headers });
+  const result = await promise;
+  assert.equal(decodePaymentSignatureHeader(result.headers['PAYMENT-SIGNATURE']).accepted.expiresAt, '4070908800000');
+  assert.deepEqual(calls, { total: 2, signed: 1 });
+  assert.equal(sign.mock.callCount(), 1);
+});
+
+test('x402 stops if a quote expires during either simulation, without switching offers', async t => {
+  const rpc = esm.rpc.Server.prototype, simulate = rpc.simulateTransaction;
+  const sign = t.mock.method(Keypair.prototype, 'sign');
+  const expires = Date.now() + 60_000;
+  let now, expireAfterSigning;
+  t.mock.method(Date, 'now', () => now);
+  t.mock.method(rpc, 'simulateTransaction', async tx => {
+    if (!!tx.operations[0].auth.length === expireAfterSigning) now = expires;
+    return simulate(tx);
+  });
+  const headers = x402Headers([{ expires }, {}]);
+  for (expireAfterSigning of [false, true]) {
+    now = expires - 60_000;
+    const { promise, calls } = attempt('x402', payHttp402FromVault, { headers });
+    await assert.rejects(promise, /expir/i);
+    assert.deepEqual(calls, { total: 1, signed: 0 });
+    assert.equal(sign.mock.callCount(), Number(expireAfterSigning));
+  }
+});
+
+test('MPP selects a live sponsored offer matching the order and signs once', async t => {
+  const sign = t.mock.method(Keypair.prototype, 'sign');
+  const offer = (change, fields) => {
+    const challenge = createMppStellarChargeChallenge({ ...charge, ...change });
+    Object.assign(challenge.request, fields);
+    return serializeMppChallenge(challenge);
+  };
+  const live = offer({ id: 'live', expires: '2099-01-01T00:00:00Z' });
+  const stale = offer({ expires: '2000-01-01T00:00:00Z' });
+  const invalid = [offer({}, { amount: '0x186a0' }), offer({}, { expires: 'bad' }), offer({ feePayer: false })];
+  for (const offers of [[stale, offer({ recipient: other }), ...invalid, live], [live, stale]]) {
+    const headers = { 'WWW-Authenticate': offers.join(', ') };
+    const { promise, calls } = attempt('MPP', payMppFromVault, { headers });
+    assert.equal((await promise).challengeId, 'live');
+    assert.deepEqual(calls, { total: 2, signed: 1 });
+  }
+  assert.equal(sign.mock.callCount(), 2);
+});
+
+test('MPP does not send a payment if the price expires while signing', async t => {
+  const expires = Date.now() + 60_000;
+  const headers = { 'WWW-Authenticate': serializeMppChallenge(createMppStellarChargeChallenge({
+    ...charge, expires: new Date(expires),
+  })) };
+  const sign = Keypair.prototype.sign;
+  t.mock.method(Keypair.prototype, 'sign', function (...args) {
+    t.mock.method(Date, 'now', () => expires);
+    return sign.apply(this, args);
+  });
+  const { promise, calls } = attempt('MPP', payMppFromVault, { headers });
+  await assert.rejects(promise, /expired before sending/);
+  assert.deepEqual(calls, { total: 1, signed: 0 });
+});
+
+test('MPP validates maxBodyBytes before requesting a quote and accepts zero', async () => {
+  for (const maxBodyBytes of [-1, 0.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+    const { promise, calls } = attempt('MPP', payMppFromVault, { options: { maxBodyBytes } });
+    await assert.rejects(promise, { name: 'RangeError', message: /maxBodyBytes/ });
+    assert.deepEqual(calls, { total: 0, signed: 0 });
+  }
+  const { promise } = attempt('MPP', payMppFromVault, { options: { maxBodyBytes: 0 }, onSigned: () => new Response(null) });
+  assert.equal((await promise).status, 200);
+});
 
 test('x402 marks a payment uncertain when the settlement header is malformed', async () => {
   const { promise } = attempt('x402', payHttp402FromVault, {

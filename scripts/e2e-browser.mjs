@@ -119,13 +119,13 @@ async function tryPlaywright() {
             page.on('response', (response) => {
               if (response.status() === 404) observe.notFound.push(response.url());
             });
-            await page.route(rpcOrigin + '**', (route) => {
+            await page.route(rpcOrigin + '**', async (route) => {
               const request = route.request();
               const preflight = request.method() === 'OPTIONS';
               return route.fulfill({
                 headers: rpcHeaders,
                 status: preflight ? 204 : 200,
-                body: preflight ? '' : reply(request.postData()),
+                body: preflight ? '' : await reply(request.postData()),
               });
             });
             return {
@@ -256,7 +256,7 @@ async function newCdpPage(cdp, viewport, observe, reply) {
     const send = (method, params) => cdp.send(method, params, sessionId);
     let loads = 0;
     const documentStatuses = new Map();
-    cdp.sessions.set(sessionId, (method, params) => {
+    cdp.sessions.set(sessionId, async (method, params) => {
       if (method === 'Page.loadEventFired') loads++;
       if (method === 'Runtime.consoleAPICalled' && params.type === 'error') {
         observe.consoleErrors.push(params.args.map((arg) => arg.value ?? arg.description).join(' '));
@@ -279,7 +279,7 @@ async function newCdpPage(cdp, viewport, observe, reply) {
           requestId: params.requestId,
           responseCode: preflight ? 204 : 200,
           responseHeaders: Object.entries(rpcHeaders).map(([name, value]) => ({ name, value })),
-          body: preflight ? '' : Buffer.from(reply(params.request.postData)).toString('base64'),
+          body: preflight ? '' : Buffer.from(await reply(params.request.postData)).toString('base64'),
         }).catch((error) => observe.pageErrors.push(error.message));
       }
     });
@@ -496,6 +496,7 @@ async function checkTripwire(page) {
 }
 
 async function checkPreset(page) {
+  assert.match(await content(page, '.layer-card h3'), /Quote check \(price, asset, network, payee\)/);
   await page.click('[data-preset="approved-signal"]');
   const approved = 'c94c0db7571073745735df6e34aff11aefaa827925d5f9836bacc1f5e376082a';
   await poll(async () => (await content(page, '#tamperHash'))?.includes(approved), 'approved commitment hash');
@@ -548,7 +549,11 @@ async function checkOrderSimulations(browser, url) {
     lastModifiedLedgerSeq: 6282101, extXdr: 'AAAAAA==',
   };
   const invoice = StellarSdk.nativeToScVal(Buffer.alloc(32, 1), { type: 'bytes' }).toXDR('base64');
-  let mode, cases, skuCalls, reads;
+  const marker = StellarSdk.nativeToScVal(true, { type: 'bool' }).toXDR('base64');
+  const state = StellarSdk.nativeToScVal({ balance: 1n, remaining_today: 1n, paused: false, invoice_only: true })
+    .toXDR('base64');
+  let mode, cases, skuCalls, reads, release, signer;
+  const hold = body => new Promise(resolve => { release = () => resolve(body); });
   function reply(body) {
     if (!mode) return rpcBody(body);
     const { id, method, params } = JSON.parse(body);
@@ -562,26 +567,43 @@ async function checkOrderSimulations(browser, url) {
     if (method !== 'simulateTransaction') return rpcBody(body);
     const tx = Buffer.from(params.transaction, 'base64');
     const order = cases.find(row => tx.includes(Buffer.from(row.hash, 'hex')))?.name;
-    if (!order) return rpcBody(body);
     if (order === 'sku') skuCalls++;
-    const latestLedger = mode === 'score' ? 5000000000 : mode === 'stale' ? sequence - 6
+    const latestLedger = mode === 'missing' ? undefined : ['score', 'invalid'].includes(mode) ? 5000000000 : mode === 'stale' ? sequence - 6
       : mode === 'boundary' ? sequence - 5 : mode === 'expired' ? sequence + 200
-      : mode === 'split' && order === 'sku' && skuCalls === 1 ? sequence + 1 : sequence;
+      : order === 'sku' && (mode === 'splitAll' || (mode === 'split' && skuCalls === 1)) ? sequence + 1 : sequence;
+    const good = xdr => send({ latestLedger, transactionData: Buffer.alloc(32).toString('base64'), events: [],
+      minResourceFee: '100', results: [{ auth: [], xdr }] });
+    const refused = code => send({ latestLedger, error: 'HostError: Error(Contract, #' + code + ')', events: [] });
+    if (tx.includes('get_state')) return mode === 'hold' ? hold(good(state)) : good(state);
+    if (tx.includes('is_refunded') || tx.includes('is_cancelled')) return good(marker);
+    if (tx.includes('get_agent_signer')) return good(signer);
+    if (tx.includes('refund_invoice')) return refused(mode === 'wrongCodes' ? 230 : 23);
+    if (tx.includes('spend_invoice')) return refused(mode === 'wrongCodes' ? 260 : 26);
+    if (!order) return rpcBody(body);
+    if (mode === 'hold' && order === 'sku') return hold(refused(16));
     const accept = (order === 'approved' && mode !== 'refuseAll') || (mode === 'flip' && order === 'sku' && skuCalls === 1);
-    return send(accept
-      ? { latestLedger, transactionData: Buffer.alloc(32).toString('base64'), events: [], minResourceFee: '100', results: [{ auth: [], xdr: invoice }] }
-      : { latestLedger, error: 'HostError: Error(Contract, #16)', events: [] });
+    return accept ? good(invoice) : refused(16);
   }
   return checkPage(browser, url, { width: 320, height: 568 }, async page => {
     await poll(() => page.evaluate(() => !document.getElementById('refreshVault').disabled), 'initial vault read');
-    cases = JSON.parse(await content(page, '#flagshipEvidence')).comparison.cases;
+    const evidence = JSON.parse(await content(page, '#flagshipEvidence'));
+    cases = evidence.comparison.cases;
+    signer = StellarSdk.nativeToScVal(Buffer.from(evidence.vault.agentEd25519PubHex, 'hex'), { type: 'bytes' }).toXDR('base64');
     async function run(scenario, ...ids) {
       mode = scenario;
       skuCalls = 0;
       reads = new Set();
       await page.evaluate(ids => ids.forEach(id => document.getElementById(id).click()), ids);
       await poll(() => page.evaluate(ids => ids.every(id => !document.getElementById(id).disabled), ids), scenario);
-      assert.equal(skuCalls, scenario === 'split' ? 2 : 1, scenario + ' Pro simulation count');
+      if (ids.includes('runContrast') || ids.includes('run')) {
+        assert.equal(skuCalls, scenario === 'splitAll' ? 3 : scenario === 'split' ? 2 : 1, scenario + ' Pro simulation count');
+      }
+    }
+    async function startHeld(id) {
+      mode = 'hold';
+      release = null;
+      await page.evaluate(id => { window.pendingCheck = document.getElementById(id).onclick(); }, id);
+      await poll(() => release, 'pending ' + id);
     }
     for (const [id, output] of [['runContrast', '#contrastStatus'], ['run', '#summary']]) {
       await run('flip', id);
@@ -600,7 +622,20 @@ async function checkOrderSimulations(browser, url) {
     assert.doesNotMatch(await content(page, '#rpcStatusText'), /5000000000/);
     assert.equal(await page.evaluate(() => [...document.querySelectorAll('.verdict')]
       .every(row => row.textContent === 'INCONCLUSIVE')), true);
+    await run('wrongCodes', 'runJudgeSuite');
+    assert.match(await content(page, '#capabilityResult'), /× Duplicate refund #23.*× Cancelled spend #26/);
+    assert.match(await content(page, '#judgeProgress'), /Lifecycle \(5\)3 \/ 5 verified/);
+    for (const scenario of ['invalid', 'missing']) {
+      await run(scenario, 'runJudgeSuite');
+      assert.match(await content(page, '#judgeScore'), /12 \/ 12 Offline/);
+      assert.doesNotMatch(await content(page, '#vaultLedger'), /Live/);
+      assert.doesNotMatch(await content(page, '#capabilityResult'), /✓/);
+      assert.match(await content(page, '#drillCount'), /^0 \/ 10/);
+    }
+    await run(null, 'runJudgeSuite');
+    assert.match(await content(page, '#serverModeBadge'), /Offline Mode/);
     await run('boundary', 'runContrast');
+    assert.doesNotMatch(await content(page, '#serverModeBadge'), /Offline Mode/);
     assert.match(await content(page, '#contrastStatus'), /^✓ Live.*6464508/);
     assert.ok(await page.evaluate(() => {
       const rect = document.getElementById('contrastStatus').getBoundingClientRect();
@@ -612,18 +647,47 @@ async function checkOrderSimulations(browser, url) {
     assert.match(await content(page, '#contrastStatus'), /^Last checked/);
     assert.equal(await exists(page, '#contrastStatus.success'), false);
     await run('ok', 'runContrast');
+    await run(null, 'runOrderFix');
+    assert.match(await content(page, '#rpcStatusText'), /did not answer/);
+    await run('ok', 'runContrast');
+    await run('splitAll', 'run');
+    assert.match(await content(page, '#contrastStatus'), /^Last checked/);
+    await startHeld('runContrast');
+    await run('flip', 'run');
+    release();
+    await page.evaluate(() => window.pendingCheck);
+    assert.match(await content(page, '#summary'), /UNEXPECTED.*Pro.*ACCEPT/);
+    assert.equal(await exists(page, '#contrastStatus.success'), false);
+    await page.evaluate(async () => {
+      const opening = document.getElementById('jumpTamperBtn').onclick();
+      document.getElementById('jumpPilotBtn').click();
+      await opening;
+    });
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'pilotTrialTitle');
+    await run('ok', 'runContrast');
     await page.click('#tryContrast');
     await poll(() => page.evaluate(() => document.activeElement.id === 'tamperSku' &&
       document.activeElement.value === 'premium-market-signal-pro'), 'Pro order preset');
     assert.match(await content(page, '#layer2Verdict'), /Predicted BLOCKED.*#16/);
+    await run('stale', 'simulateCustomOrder');
+    assert.match(await content(page, '#customSimResult'), /^INCONCLUSIVE/);
     await page.evaluate(() => {
       const sku = document.getElementById('tamperSku');
       sku.value = sku.value.replace(/-pro$/, '');
       sku.dispatchEvent(new Event('input'));
     });
     await poll(async () => /^Predicted ACCEPT/.test(await content(page, '#layer2Verdict')), 'original SKU accepted locally');
+    for (const scenario of ['stale', 'expired', 'invalid']) {
+      await run(scenario, 'simulateCustomOrder');
+      assert.match(await content(page, '#customSimResult'), /^INCONCLUSIVE/);
+    }
+    await run('ok', 'runContrast');
+    await startHeld('refreshVault');
     await page.setOffline(true);
     await poll(async () => /^Last checked/.test(await content(page, '#contrastStatus')), 'offline status');
+    release();
+    await page.evaluate(() => window.pendingCheck);
+    assert.match(await content(page, '#vaultLedger'), /^Offline/);
     assert.equal(await exists(page, '#contrastStatus.success'), false);
   }, false, reply);
 }
@@ -740,6 +804,15 @@ async function checkOffline(browser, url, features) {
 }
 
 async function checkStandalone(browser, directory, features) {
+  const raw = await checkPage(browser, new URL('../live/index.html', import.meta.url).href, viewports[0], async page => {
+    for (const selector of ['#simulateCustomOrder', '[data-preset="over-budget-spike"]', '#runOrderFix']) {
+      assert.ok(await exists(page, selector + ':disabled'), selector);
+    }
+    for (const selector of ['#customSimResult', '#orderFixResult']) {
+      assert.match(await content(page, selector), /node scripts\/standalone\.mjs/);
+    }
+  });
+  assert.ok(raw.ok, JSON.stringify(raw));
   const url = pathToFileURL(writeStandalone(join(directory, 'AgentPay-Guard-v6.6.html'))).href;
   const viewport = viewports[0];
   const layouts = [];

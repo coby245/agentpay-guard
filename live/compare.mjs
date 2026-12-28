@@ -78,6 +78,13 @@ export const legacyV61Fixture = Object.freeze({
 
 const hexBytes = (hex) => Uint8Array.from(hex.match(/../g), (pair) => parseInt(pair, 16));
 const isLedger = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff;
+export function simulationLedgerIssue(ledger, head = 0, expiry = Infinity, mandate = Infinity) {
+  if (!isLedger(ledger)) return 'Simulation did not report a valid ledger.';
+  if (ledger < head - 5) return 'Simulation ledger is more than 5 ledgers behind the latest RPC reading.';
+  if (ledger >= mandate) return 'The reference mandate has expired.';
+  if (ledger >= expiry) return 'The invoice expired during simulation. Run the comparison again.';
+  return '';
+}
 const errorMessage = (error) => error?.message || String(error);
 const primarySimulationError = (result) => result.error?.split('\n', 1)[0].trim();
 const xdrType = (v) => (typeof v?.switch === 'function' ? v.switch().name : v?.type);
@@ -120,11 +127,11 @@ async function withTimeout(label, request) {
 const defaultFixture = { contractId, mandateId, merchant, mandateExpiry, cases };
 
 /** Retry an otherwise matching batch if its responses span multiple ledgers. */
-export async function runComparison(sdk, fixture = defaultFixture, { maxAttempts = 3, retryDelayMs = 250 } = {}) {
+export async function runComparison(sdk, fixture = defaultFixture, { maxAttempts = 3, retryDelayMs = 250, server } = {}) {
   if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1) throw new RangeError('maxAttempts must be a positive integer');
   if (!Number.isFinite(retryDelayMs) || retryDelayMs < 0) throw new RangeError('retryDelayMs must be nonnegative');
   for (let attempt = 1; ; attempt++) {
-    const rows = await compareOnce(sdk, fixture);
+    const rows = await compareOnce(sdk, fixture, server);
     const matches = rows.every((row, index) => isLedger(row.ledger) && row.verdict === fixture.cases[index].expected);
     if (attempt === maxAttempts || !matches || new Set(rows.map((row) => row.ledger)).size <= 1) return rows;
     await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
@@ -137,11 +144,11 @@ function invoiceArgs(sdk, source, amount, hash, expiry, mandate) {
     val(expiry, 'u32'), val(16122026n, 'u64'), val(hexBytes(mandate), 'bytes')];
 }
 
-async function compareOnce(sdk, fixture) {
+async function compareOnce(sdk, fixture, server) {
   const { contractId, mandateId, merchant, mandateExpiry, cases } = fixture;
-  let server, contract, sequence, expiry;
+  let contract, sequence, head, expiry;
   try {
-    server = new sdk.rpc.Server(rpcUrl, { timeout: timeoutMs });
+    server ??= new sdk.rpc.Server(rpcUrl, { timeout: timeoutMs });
     contract = new sdk.Contract(contractId);
     const [latest, account] = await Promise.all([
       withTimeout('getLatestLedger', () => server.getLatestLedger()),
@@ -149,8 +156,9 @@ async function compareOnce(sdk, fixture) {
     ]);
     if (!isLedger(latest?.sequence)) throw new Error('RPC did not return a valid latest ledger');
     sequence = account.sequenceNumber();
-    if (latest.sequence >= mandateExpiry) throw new Error('The reference mandate has expired.');
-    expiry = Math.min(latest.sequence + 200, mandateExpiry);
+    head = latest.sequence;
+    if (head >= mandateExpiry) throw new Error('The reference mandate has expired.');
+    expiry = Math.min(head + 200, mandateExpiry);
   } catch (error) {
     return cases.map(({ hash }) => ({
       hash, ledger: null, verdict: inconclusive, detail: errorMessage(error),
@@ -164,10 +172,9 @@ async function compareOnce(sdk, fixture) {
       const tx = buildUnsignedTransaction(sdk, merchant, sequence, op);
       const result = await withTimeout('simulateTransaction', (state) =>
         simulateWithOverloadRetry(sdk, server, tx, () => state.expired));
-      if (!isLedger(result?.latestLedger)) throw new Error('Simulation did not report a valid ledger');
-      ledger = result.latestLedger;
-      if (ledger >= mandateExpiry) throw new Error('The reference mandate has expired.');
-      if (ledger >= expiry) throw new Error('The invoice expired during simulation. Run the comparison again.');
+      ledger = isLedger(result?.latestLedger) ? result.latestLedger : null;
+      const issue = simulationLedgerIssue(ledger, head, expiry, mandateExpiry);
+      if (issue) throw new Error(issue);
 
       let verdict;
       if (sdk.rpc.Api.isSimulationError(result)) {
@@ -177,11 +184,7 @@ async function compareOnce(sdk, fixture) {
         }
         verdict = mismatch;
       } else {
-        if (sdk.rpc.Api.isSimulationRestore(result)) throw new Error('Simulation requires ledger entry restoration');
-        const invoiceId = result.result?.retval;
-        if (xdrType(invoiceId) !== 'scvBytes' || xdrBytes(invoiceId)?.length !== 32) {
-          throw new Error('Simulation did not return a 32-byte invoice ID');
-        }
+        requireRegistration(sdk, result, 'invoice');
         verdict = accept;
       }
       return verdict === expected
@@ -222,8 +225,9 @@ async function simulateWithOverloadRetry(sdk, server, tx, isExpired = () => fals
   }
 }
 
-function checkedSimulation(result) {
-  if (!isLedger(result?.latestLedger)) throw new Error('Simulation did not report a valid ledger');
+function checkedSimulation(result, head, expiry) {
+  const issue = simulationLedgerIssue(result?.latestLedger, head, expiry);
+  if (issue) throw new Error(issue);
   return result;
 }
 
@@ -238,6 +242,13 @@ function simulationValue(sdk, result) {
     throw new Error(primarySimulationError(result) || 'Simulation reported an unspecified error');
   }
   return result.result?.retval;
+}
+
+function requireRegistration(sdk, result, kind) {
+  const value = simulationValue(sdk, result);
+  if (xdrType(value) !== 'scvBytes' || xdrBytes(value)?.length !== 32) {
+    throw new Error(`Simulation did not return a 32-byte ${kind} ID`);
+  }
 }
 
 function requireTrue(sdk, result, description) {
@@ -464,7 +475,7 @@ const orderPicks = Object.freeze({
  * independent unsigned simulation of current ledger state, so a later step
  * does not see the effect of an earlier one.
  */
-export async function previewOrderFix(sdk, situation, { pick = 'tier' } = {}) {
+export async function previewOrderFix(sdk, situation, { pick = 'tier', server } = {}) {
   if (!Object.hasOwn(orderPicks, pick)) throw new TypeError('Unknown order pick');
   const picked = orderPicks[pick];
   const proofs = flagshipProofs;
@@ -504,24 +515,30 @@ export async function previewOrderFix(sdk, situation, { pick = 'tier' } = {}) {
   if (!Object.hasOwn(situations, situation)) throw new TypeError('Unknown order situation');
   const plan = situations[situation]();
 
-  const server = new sdk.rpc.Server(rpcUrl, { timeout: timeoutMs });
+  server ??= new sdk.rpc.Server(rpcUrl, { timeout: timeoutMs });
   const vault = new sdk.Contract(contractId);
-  const invoiceExpiry = withTimeout('getLatestLedger', async () => {
+  const latestLedger = withTimeout('getLatestLedger', async () => {
     const { sequence } = await server.getLatestLedger();
     if (!isLedger(sequence)) throw new Error('RPC did not return a valid latest ledger');
-    if (sequence >= mandateExpiry) throw new Error('The reference mandate has expired.');
-    return Math.min(sequence + 200, mandateExpiry);
+    return sequence;
   });
   const steps = await Promise.all(plan.map(async ([id, expected, code, [source, method, args]]) => {
     try {
-      const operation = vault.call(method, ...args(await invoiceExpiry));
+      const head = await latestLedger;
+      const registration = method === 'register_invoice' || method === 'register_mandate';
+      const expiry = registration ? Math.min(head + 200, mandateExpiry) : undefined;
+      if (registration && head >= expiry) throw new Error('The reference mandate has expired.');
+      const operation = vault.call(method, ...args(expiry));
       const result = await withTimeout('simulateTransaction', async (state) => {
         // RPC simulation ignores the envelope sequence.
         const tx = buildUnsignedTransaction(sdk, source, '0', operation);
-        return checkedSimulation(await simulateWithOverloadRetry(sdk, server, tx, () => state.expired));
+        return checkedSimulation(await simulateWithOverloadRetry(sdk, server, tx, () => state.expired), head, expiry);
       });
-      if (code === null) simulationValue(sdk, result);
-      else requireRejection(sdk, result, code, expected);
+      if (code !== null) requireRejection(sdk, result, code, expected);
+      else if (registration) requireRegistration(sdk, result, method === 'register_invoice' ? 'invoice' : 'mandate');
+      else if (xdrType(simulationValue(sdk, result)) !== (method === 'refund_invoice' ? 'scvI128' : 'scvVoid')) {
+        throw new Error(`Unexpected return type for ${method}`);
+      }
       return { id, expected, ok: true, verdict: expected, ledger: result.latestLedger };
     } catch (error) {
       return { id, expected, ok: false, verdict: inconclusive, ledger: null, detail: errorMessage(error) };
