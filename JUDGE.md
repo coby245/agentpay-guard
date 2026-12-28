@@ -1,4 +1,4 @@
-# Check AgentPay Guard in 3 minutes after installation
+# Check AgentPay Guard in 3 minutes
 
 **The claim:** when an agent orders a product the buyer did not approve, the vault refuses the shop's invoice for it, even at the same price from the same shop.
 
@@ -25,23 +25,27 @@ See Testnet payments
 [4](https://stellar.expert/explorer/testnet/tx/d7b19d8d0bb6e1cfd5f6eb2974f2fab059575fccff74b7ba7d6227ab67ba4af2) ·
 [5](https://stellar.expert/explorer/testnet/tx/dfc85ca2e49e84697d147878f6abef30958df4aefb6e733d65f9e1638a8cc314).
 
-## 3. Run the judge suite and verify the 40 runs (about 1 minute after install, no keys)
+## 3. Verify the 40 runs and run the judge suite (about 1 minute plus setup, no keys)
 
-With Node.js 24.8 or newer:
+With Node.js 24.8 or newer, you can run `agent:verify` without installing any packages.
 
 ```sh
 git clone https://github.com/coby245/agentpay-guard.git
 cd agentpay-guard
+npm run agent:verify
 npm run setup:all
 npm run judge
-npm run agent:verify
 ```
 
-`judge` runs 31 checks (19 against Testnet, 12 local fault models), then checks the flagship Testnet run, the post-quantum owner and the Mainnet run. `agent:verify` recomputes hashes and counts locally for the 40 planned runs. It checks all 39 payments on Testnet. If Testnet is slow, a check can report INCONCLUSIVE. Run it again.
+`agent:verify` recomputes hashes and counts locally for the 40 planned runs. It checks all 39 payments on Testnet.
+
+`judge` runs 31 checks (19 against Testnet, 12 local fault models), then checks the flagship Testnet run, the post-quantum owner and the Mainnet run. If Testnet is slow, a check can report INCONCLUSIVE. Run it again.
 
 ## What it costs
 
 Registering and paying the invoice cost **about 0.074 XLM** in network fees. That was **74% of the 0.1 XLM test order**. This version is a poor fit for very small orders.
+
+At unchanged rates, we calculate 0.0726417 + 0.0015773 = 0.074219 XLM per order, or 1% of a roughly 7.42 XLM order, excluding approval and setup fees.
 
 We measured these fees in one Mainnet run on December 18, 2026. Network fees can change. Horizon reports `fee_charged` in stroops (10 million per XLM).
 

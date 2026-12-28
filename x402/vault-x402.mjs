@@ -287,9 +287,13 @@ export async function payHttp402FromVault({
       network: chosenNetwork, asset: normalizedCommitment.asset, maxAmountPerPayment: String(maxAtomic),
     }] });
   }
-  const requirement = client.selectPaymentRequirements(paymentRequired.x402Version, fittingOffers(supported.length ? supported : filteredAccepts, {
+  const matching = fittingOffers(supported.length ? supported : filteredAccepts, {
     network: resolvedExpectedNetwork, payTo: resolvedExpectedPayTo, asset: resolvedExpectedAsset, maxAtomic,
-  }));
+  });
+  // Keep the original diagnostics when no sponsored string price is usable.
+  const payable = matching.filter(o => o?.extra?.areFeesSponsored === true &&
+    typeof o.amount === 'string' && /^\d+$/.test(o.amount) && BigInt(o.amount) > 0n);
+  const requirement = client.selectPaymentRequirements(paymentRequired.x402Version, payable.length ? payable : matching);
   for (const [field, expected] of [
     ['network', resolvedExpectedNetwork], ['payTo', resolvedExpectedPayTo], ['asset', resolvedExpectedAsset],
   ]) {

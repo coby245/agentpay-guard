@@ -150,6 +150,19 @@ test('a price that expires while the key is read is replaced by the one still va
   assert.equal(signed.expires, at(60_000));
 });
 
+test('an array is not a timestamp and cannot hide a later payable price', async () => {
+  const bad = { ...offer, expires: [4070908800] };
+  const live = { ...offer, expires: 4070908800 };
+  const rejected = attempt({ offers: [bad] });
+  await assert.rejects(rejected.result, { exitCode: 3, message: /expiry/ });
+  assert.deepEqual(rejected.events, ['quote']);
+  for (const offers of [[bad, live], [live, bad]]) {
+    const paid = attempt({ offers, onSigned: accepted => assert.equal(accepted.expires, live.expires) });
+    await paid.result;
+    assert.deepEqual(paid.events, ['quote', 'invoice', 'key', 'signed']);
+  }
+});
+
 test('a malformed URL and a shop outage are not reported as a mismatch', async () => {
   for (const [options, expected, seen] of [
     [{ target: 'not-a-url' }, { exitCode: 2 }, []],

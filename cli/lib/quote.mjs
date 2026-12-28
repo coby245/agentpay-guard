@@ -35,7 +35,11 @@ function parseOffer({ scheme, network, asset, payTo, amount, description, expire
   if (amount === '0' || amount.startsWith('-')) throw new CliError('The 402 amount must be positive.');
   description = typeof description === 'string' ? description : null;
   // Keep an unreadable expiry visible, so the order check refuses it.
-  expires = expires == null || Number.isSafeInteger(expires) ? expires ?? null : String(expires);
+  expires ??= null;
+  if (expires !== null && typeof expires !== 'string' && !Number.isSafeInteger(expires)) {
+    // String([timestamp]) would turn an invalid array into a valid timestamp.
+    expires = JSON.stringify(expires);
+  }
   if ([...fields, description, expires].some(v => secret.test(v))) {
     throw new CliError('The 402 offer contains a possible secret key.');
   }

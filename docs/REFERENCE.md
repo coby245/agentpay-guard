@@ -64,7 +64,7 @@ npm run simulate:chaos
 
 Use `npm run verify:drills` for the on-chain drill runner. A matching comparison requires the expected three verdicts on one ledger. RPC outages, mandate expiry and Testnet resets can make a live run inconclusive. Use the recorded JSON for the historical verdict. The descriptor's 3 XLM quote bound is an SDK check. The contract enforces the mandate budget and its own caps. The local chaos command checks modeled faults and Node integrations. [Scenario matrix](SECURITY.md#chaos--fault-simulation-matrix)
 
-Run `node scripts/standalone.mjs` to package `AgentPay-Guard-v6.6.html` with the browser SDK, comparison logic, Chaos simulator and Judge Cockpit embedded. Open the file directly in Chrome or Edge. Under **All developer tools**, in **Soroban Drills & Chaos (22)**, use **Inject Fault · Test Tripwire** on a scenario and **Restore Guard** to rerun it with the guard enabled. [Standalone packager](../scripts/standalone.mjs) · [Video guide](demo-v6.md)
+Run `node scripts/standalone.mjs` to package `AgentPay-Guard-v6.6.html` with the browser SDK, comparison logic, Chaos simulator and Judge Cockpit embedded. Open the file directly in Chrome or Edge. Under **All developer tools**, in **Soroban Drills & Chaos (22)**, use **Inject Fault · Test Tripwire** on a scenario and **Restore Guard** to rerun it with the guard enabled. [Standalone packager](../scripts/standalone.mjs) · [Current video](https://youtu.be/qe7FnBokUsA)
 
 To require a real headless browser during E2E, run the following after setup with Chrome or Edge installed. The CDP fallback uses Node's native WebSocket and needs no separate Playwright installation. [Browser runner](../scripts/e2e-browser.mjs)
 
@@ -178,7 +178,7 @@ The buyer committed to a market signal with an empty canonical query.
 The 1.5 XLM invoice was paid once. Direct spending, a changed SKU and endpoint,
 and replay were rejected in simulation. Reconstruct the hash and test a
 query change offline with `node --test test/recorded-proof.test.mjs`.
-See the [video guide](demo-v6.md) and [developer pilot](pilot.md).
+See the [current video](https://youtu.be/qe7FnBokUsA) and [developer pilot](pilot.md).
 
 ### Earlier reference deployments
 
@@ -264,6 +264,8 @@ Soroban vault contract plus a human-in-the-loop policy layer:
 
 ## Prior art
 
+Another team ran a small [signbait test](https://github.com/standing-order-labs/signbait/blob/d5ad7439e09d9774249872f54d1d7e4adbcd074e/docs/results/2026-12-24-gpt-oss-120b/README.md). In 2 of 3 runs, gpt-oss-120b signed a purchase for order 8 instead of the agreed order 7. [The shop and price stayed the same](https://github.com/standing-order-labs/signbait/blob/d5ad7439e09d9774249872f54d1d7e4adbcd074e/crates/signbait/src/scenarios/wrong_order.rs). The team did not test AgentPay Guard.
+
 Spending limits, pre-approved invoices and request-bound payments for agents on Stellar are not new, and we don't claim they are:
 
 - **OpenZeppelin Agent Wallet** (Stellar) provides spending-limit policies and
@@ -317,6 +319,7 @@ Spending limits, pre-approved invoices and request-bound payments for agents on 
   deadline passes, [locked funds can be refunded](https://github.com/oxkirisaki/quittance-stellar/blob/f8c55411f26b07956c84ed767c82e4b9ebdc54dd/contracts/delivery-escrow/src/lib.rs#L375-L396).
   AgentPay Guard checks the shop's invoice against earlier buyer approval.
   Delivery still depends on the shop.
+- **Pactwright** (reviewed December 29, 2026) uses its [SDK](https://github.com/Pactwright/Pactwright-Kit/blob/4e18c9d1dc44612c508c91186d5b35c7e2813554/packages/agent/src/buy.ts#L60-L129) to compare terms before payment and a [verifier](https://github.com/Pactwright/Pactwright-Kit/blob/4e18c9d1dc44612c508c91186d5b35c7e2813554/services/verifier/src/rules/model-free.ts#L73-L95) to check the work after delivery and decide on [refunds](https://github.com/Pactwright/Pactwright-Kit/blob/4e18c9d1dc44612c508c91186d5b35c7e2813554/README.md?plain=1#L149-L156).
 - **AP2 (Agent Payments Protocol)** standardizes signed Checkout/Payment
   Mandates off-chain ([spec](https://ap2-protocol.org/ap2/specification/));
   AgentPay Guard is a contract-enforced analogue, not an AP2

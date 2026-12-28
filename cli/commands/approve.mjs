@@ -94,9 +94,10 @@ export async function run({ values, positionals, io }) {
     `Price  ${formatUnits(offer.amount)}   Max price  ${formatUnits(amountBoundStroops)}   Max total  ${formatUnits(maxTotalStroops)}`,
     `Expiry ledger  ${expiryLedger}`, `Purpose hash  ${purposeHash}`,
   ];
+  // The ledger read may have outlasted one price. Keep the same merchant and price.
+  pick({ ...quote, offers: quote.offers.filter(o => o.payTo === merchant && o.amount === offer.amount) });
   if (dryRun) return { data: { ...draft, dryRun }, text: [...preview, 'Dry run. No mandate or file created.'] };
 
-  pick({ ...quote, offers: [offer] }); // The ledger read may have outlasted the quote.
   for (const line of preview) io.note(line);
   const id = await io.stellar.invoke({
     contractId: vault, source, fn: 'register_mandate',

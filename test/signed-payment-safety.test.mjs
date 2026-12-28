@@ -170,6 +170,37 @@ test('x402 skips expired offers and refuses an invalid or expired quote before s
   assert.equal(sign.mock.callCount(), 1);
 });
 
+test('old millisecond timestamps never become future seconds on either payment path', async t => {
+  const sign = t.mock.method(Keypair.prototype, 'sign');
+  for (const expires of [946684800000, '946684800000']) {
+    const challenge = createMppStellarChargeChallenge(charge);
+    challenge.request.expires = expires;
+    for (const [rail, pay, headers] of [
+      ['MPP', payMppFromVault, { 'WWW-Authenticate': serializeMppChallenge(challenge) }],
+      ['x402', payHttp402FromVault, x402Headers([{ expires }])],
+    ]) {
+      const { promise, calls } = attempt(rail, pay, { headers });
+      await assert.rejects(promise, /expir/i);
+      assert.deepEqual(calls, { total: 1, signed: 0 });
+    }
+  }
+  assert.equal(sign.mock.callCount(), 0);
+});
+
+test('x402 selects the sponsored positive string price before authorizing', async t => {
+  const sign = t.mock.method(Keypair.prototype, 'sign');
+  for (const bad of [{ amount: 100000 }, { amount: '0' }, { extra: { areFeesSponsored: false } }]) {
+    for (const offers of [[bad, {}], [{}, bad]]) {
+      const { promise, calls } = attempt('x402', payHttp402FromVault, { headers: x402Headers(offers) });
+      const result = await promise;
+      const { accepted } = decodePaymentSignatureHeader(result.headers['PAYMENT-SIGNATURE']);
+      assert.deepEqual(accepted, required.accepts[0]);
+      assert.deepEqual(calls, { total: 2, signed: 1 });
+    }
+  }
+  assert.equal(sign.mock.callCount(), 6);
+});
+
 test('x402 stops if a quote expires during either simulation, without switching offers', async t => {
   const rpc = esm.rpc.Server.prototype, simulate = rpc.simulateTransaction;
   const sign = t.mock.method(Keypair.prototype, 'sign');

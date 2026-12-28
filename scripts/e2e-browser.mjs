@@ -579,6 +579,8 @@ async function checkOrderSimulations(browser, url) {
     if (tx.includes('get_agent_signer')) return good(signer);
     if (tx.includes('refund_invoice')) return refused(mode === 'wrongCodes' ? 230 : 23);
     if (tx.includes('spend_invoice')) return refused(mode === 'wrongCodes' ? 260 : 26);
+    // Keep unrelated drills from simulating an RPC outage during a successful comparison.
+    if (!order && mode === 'ok') return send({ latestLedger, error: 'Unmodelled drill', events: [] });
     if (!order) return rpcBody(body);
     if (mode === 'hold' && order === 'sku') return hold(refused(16));
     const accept = (order === 'approved' && mode !== 'refuseAll') || (mode === 'flip' && order === 'sku' && skuCalls === 1);
@@ -658,6 +660,17 @@ async function checkOrderSimulations(browser, url) {
     await page.evaluate(() => window.pendingCheck);
     assert.match(await content(page, '#summary'), /UNEXPECTED.*Pro.*ACCEPT/);
     assert.equal(await exists(page, '#contrastStatus.success'), false);
+    await startHeld('runContrast');
+    mode = 'ok';
+    await page.click('#runJudgeSuite');
+    await poll(() => exists(page, '#judgeProgress li:last-child[data-state="pass"]'), 'local audit checks');
+    release();
+    await page.evaluate(() => window.pendingCheck);
+    await poll(() => exists(page, '#runJudgeSuite:enabled'), 'audit after Pro');
+    assert.match(await content(page, '#summary'), /^MATCH/);
+    assert.match(await content(page, '#judgeScore'), /\/ 31 Verified/);
+    assert.match(await content(page, '#contrastStatus'), /^✓ Live.*#16/);
+    assert.ok(await exists(page, '#tryContrast:not([hidden])'));
     await page.evaluate(async () => {
       const opening = document.getElementById('jumpTamperBtn').onclick();
       document.getElementById('jumpPilotBtn').click();
@@ -785,8 +798,16 @@ async function checkOffline(browser, url, features) {
   const layouts = [];
   const viewport = viewports[1];
   const report = await checkPage(browser, url, viewport, async (page) => {
+    const early = await page.evaluate(async () => {
+      const html = await (await fetch(location.href)).text();
+      const beforeScripts = new DOMParser().parseFromString(html, 'text/html');
+      return ['runContrast', 'runJudgeSuite'].filter(id => !beforeScripts.getElementById(id).disabled);
+    });
+    assert.deepEqual(early, [], 'Buttons enabled before the SDK and click handlers load');
     const waitForNetwork = (offline) => poll(() => page.evaluate((expected) =>
       navigator.onLine === !expected && document.getElementById('offline')?.hidden === !expected &&
+      document.getElementById('runContrast').disabled === expected &&
+      !document.getElementById('runJudgeSuite').disabled &&
       document.getElementById('run')?.disabled === expected &&
       document.getElementById('refreshVault')?.disabled === expected, offline), offline ? 'offline UI' : 'reconnected UI');
     await waitForNetwork(false);

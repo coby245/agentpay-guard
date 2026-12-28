@@ -141,6 +141,24 @@ test('a price that expires during the ledger read is not approved', async t => {
   assert.deepEqual(calls.map(call => call.fn), ['get_state']);
 });
 
+test('after the ledger read only an equivalent live quote can replace a stale one', async t => {
+  const stale = { ...offer, expires: '2026-01-01T00:00:01Z' };
+  for (const dryRun of [false, true]) {
+    for (const next of [offer, { ...offer, amount: '1' }, { ...offer, payTo: vault }]) {
+      const { approveArgs, calls } = fixture(t, [stale, next]);
+      approveArgs.values['dry-run'] = dryRun;
+      const { io } = approveArgs, { fetchImpl } = io;
+      io.fetchImpl = async (target, init) => {
+        if (init.method === 'POST') io.now = () => Date.UTC(2026, 0, 1) + 2_000;
+        return fetchImpl(target, init);
+      };
+      if (next === offer) assert.equal((await approve(approveArgs)).data.purposeHash, order.purposeHash);
+      else await assert.rejects(approve(approveArgs), { exitCode: 3, message: /expiry/ });
+      assert.equal(calls.length, next === offer && !dryRun ? 2 : 1);
+    }
+  }
+});
+
 test('dry run defaults to the price and 17280 ledgers with no registration or file', async t => {
   const { approveArgs, out, calls } = fixture(t);
   approveArgs.values['dry-run'] = true;

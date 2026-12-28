@@ -1,5 +1,7 @@
 # AgentPay Guard v6.6 demo
 
+This is an archived demo guide. [Watch the current video](https://youtu.be/qe7FnBokUsA).
+
 **80.000 seconds · 1920 × 1080 · 30 fps**
 
 The release includes `AgentPay-Guard-v6.6.mp4` and

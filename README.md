@@ -43,9 +43,9 @@ The agent never holds the buyer's funds. The buyer can cancel an unpaid invoice,
 ```sh
 git clone https://github.com/coby245/agentpay-guard.git
 cd agentpay-guard
+npm run agent:verify   # checks payments from the 40 runs without installing packages
 npm run setup:all
 npm run compare        # three orders at the same price, one approved
-npm run agent:verify   # looks up every payment from the 40 AI runs
 npm run judge          # the judge suite, about a minute
 ```
 

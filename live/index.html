@@ -309,10 +309,10 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         <p class="cockpit-sub">A spending limit would let it through. AgentPay Guard refuses it.</p>
       </div>
       <div class="cockpit-ctas">
-        <button id="runContrast" class="primary-action" type="button">▶ Test the wrong order on Testnet</button>
+        <button id="runContrast" class="primary-action" type="button" disabled>▶ Test the wrong order on Testnet</button>
         <output id="contrastStatus" aria-live="polite"></output>
         <button id="tryContrast" class="ghost" type="button" hidden>Try it yourself</button>
-        <button id="runJudgeSuite" class="ghost" type="button">Run 31-Check Live Audit<small>19 Testnet + 12 local</small></button>
+        <button id="runJudgeSuite" class="ghost" type="button" disabled>Run 31-Check Live Audit<small>19 Testnet + 12 local</small></button>
       </div>
     </div>
     <div id="contrast" class="contrast" role="group" aria-label="The same wrong order, two vaults">
@@ -1228,7 +1228,6 @@ window.addEventListener('online', loadLegacyIfOpen);
     probeLocalServer();
     refreshVault();
   });
-  updateOffline();
   showConnectionMode();
   probeLocalServer();
 
@@ -1853,6 +1852,8 @@ window.addEventListener('online', loadLegacyIfOpen);
       const localHashVerified = await cockpit?.computeCanonicalCommitmentV2(evidence.mandate.descriptor)
         .then(hash => hash === evidence.mandate.approvedHash)
         .catch(() => false);
+      // Let the Pro check publish its result before the audit starts a new comparison.
+      if (navigator.onLine) await liveJobs.get('runContrast');
       const [vault, comparison, capabilities, drills] = navigator.onLine
         ? await Promise.all([refreshVault, runComparison, verifyCapabilities, runDrills]
           .map((action, index) => runJudgeStage(index, action)))
@@ -1895,6 +1896,8 @@ window.addEventListener('online', loadLegacyIfOpen);
       button.disabled = false;
     }
   };
+  updateOffline();
+  $('runJudgeSuite').disabled = false;
 
   const orderFields = {
     priceXLM: 'quote', sku: 'tamperSku', query: 'tamperQuery', asset: 'tamperAsset',
