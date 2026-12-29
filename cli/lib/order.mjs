@@ -139,7 +139,8 @@ export function selectOffer(quote, { asset, merchant, amountBoundStroops, maxTot
     }
     const scheme = quote.protocol === 'x402' ? 'exact' : 'stellar/charge';
     if (offer?.scheme !== scheme) issues.push(`Expected the ${scheme} scheme.`);
-    if (offer?.vaultPayable === false) issues.push('A vault can only pay an x402 v2 or MPP offer whose shop sponsors the network fee.');
+    if (offer?.vaultPayable === false) issues.push(offer.vaultReason
+      ?? 'A vault can only pay an x402 v2 or MPP offer whose shop sponsors the network fee.');
     if (!validStroops(offer?.amount)) issues.push('The quoted amount must be positive integer stroops.');
     else {
       if (amount !== null && offer.amount !== amount) issues.push('The quoted amount differs from the invoice.');

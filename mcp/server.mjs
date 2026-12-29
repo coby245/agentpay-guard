@@ -10,7 +10,7 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Contract, Networks, TransactionBuilder, nativeToScVal, rpc as stellarRpc } from '@stellar/stellar-sdk';
 import {
-  guardedFetch, readBody, toProblemDetails, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_BODY_BYTES,
+  guardedFetch, paymentEvidence, readBody, toProblemDetails, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_BODY_BYTES,
 } from '../sdk/guarded-fetch.mjs';
 import {
   computePurchaseCommitment, normalizePurchaseDescriptor, canonicalizeQuery,
@@ -20,10 +20,6 @@ import { listCatalogServices } from '../src/catalog.mjs';
 
 const SERVER_INFO = { name: 'agentpay-guard', version: '6.6.0' };
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
-const PRE_CONNECT_ERRORS = new Set([
-  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'EHOSTUNREACH', 'ENETUNREACH',
-  'UND_ERR_CONNECT_TIMEOUT', 'ERR_NON_PUBLIC_ADDRESS',
-]);
 const HEX_ID = /^[0-9a-f]{64}$/i;
 const DECIMAL_AMOUNT = { type: ['number', 'string'], description: 'Token units with at most seven decimal places' };
 const BLOCKED_IPS = new BlockList();
@@ -332,6 +328,28 @@ async function readInvoiceFlags(contractId, source, invoiceId) {
   };
 }
 
+// Incomplete JSON may contain identifiers, but cannot confirm a payment.
+function partialCheckoutReceipt(rawText) {
+  const text = rawText.replace(/\0+/g, '').trim();
+  if (!text) return null;
+  for (const suffix of ['', '}', '}}']) {
+    try {
+      const receipt = paymentEvidence(JSON.parse(text + suffix));
+      if (receipt) return receipt;
+    } catch {}
+  }
+  const tx = text.match(/"(txHash|transaction|reference)"\s*:\s*"([^"\\]+)"/);
+  const invoice = text.match(/"invoiceId"\s*:\s*"([^"\\]+)"/);
+  const refund = text.match(/"refund"\s*:\s*(\{[^{}]*\})/);
+  let refundObj;
+  if (refund) { try { refundObj = JSON.parse(refund[1]); } catch {} }
+  if (!tx && !invoice && !refundObj) return null;
+  return {
+    [tx?.[1] ?? 'txHash']: tx?.[2] ?? null, invoiceId: invoice?.[1] ?? null,
+    ...(refundObj ? { refund: refundObj } : {}),
+  };
+}
+
 async function readLocalReceipt(fetchResponse, endpoint, ids) {
   const signal = AbortSignal.timeout(5_000);
   const res = await fetchResponse(endpoint, {
@@ -577,7 +595,6 @@ export function createCallTool({
       const timeoutMs = Number.isFinite(args.timeoutMs) && args.timeoutMs > 0
         ? Number(args.timeoutMs)
         : DEFAULT_FETCH_TIMEOUT_MS;
-      let checkoutErrorReceipt = null;
       const pay = async ({ url, amount, atomic, purpose, quote, verifyFinalQuote }) => {
         if (!payAdapter && !localCheckoutUrl && !webhook) {
           throw new Error('no payment rail configured; provide payAdapter or set APG_LOCAL_CHECKOUT_URL or APG_PAY_WEBHOOK');
@@ -593,7 +610,8 @@ export function createCallTool({
           ...request, contractId, commitment: normalizePurchaseDescriptor(args.commitment),
         };
         let timer;
-        let uncertainOnError = false;
+        let checkoutSent = false;
+        let partialText = '';
         const performPayment = async () => {
           if (payAdapter) {
             return payAdapter({ ...checkoutRequest, atomic, verifyFinalQuote, signal });
@@ -607,7 +625,7 @@ export function createCallTool({
             : fetchResponse;
           const payload = JSON.stringify(localCheckoutUrl ? checkoutRequest : request);
           // A lost connection can mean the checkout received the POST and signed.
-          uncertainOnError = true;
+          checkoutSent = true;
           const res = await send(endpoint, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -620,112 +638,33 @@ export function createCallTool({
             void res.body?.cancel?.().catch(() => {});
             throw new Error(`${label} HTTP ${res.status}`);
           }
-          if (!res.ok || res.status === 202) {
-            uncertainOnError = res.status === 202 || res.status === 408 || res.status >= 500;
-            const err = new Error(`${label} HTTP ${res.status}`);
-            const extractErrorReceipt = (rawText) => {
-              const trimmed = String(rawText || '').replace(/\0+/g, '').trim();
-              if (!trimmed) return null;
-              for (const suffix of ['', '}', '}}', '"}', '"}}']) {
-                try {
-                  const parsed = JSON.parse(trimmed + suffix);
-                  if (parsed?.paymentUncertain === true) uncertainOnError = true;
-                  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-                    && (parsed.receipt || parsed.txHash || parsed.invoiceId || parsed.refund)) {
-                    return parsed.receipt ?? {
-                      txHash: parsed.txHash ?? null,
-                      invoiceId: parsed.invoiceId ?? null,
-                      ...(parsed.refund ? { refund: parsed.refund } : {}),
-                    };
-                  }
-                } catch {}
-              }
-              const txMatch = trimmed.match(/"txHash"\s*:\s*"([0-9a-fA-F]{64})"/);
-              const invMatch = trimmed.match(/"invoiceId"\s*:\s*"([^"\\]+)"/);
-              const refMatch = trimmed.match(/"refund"\s*:\s*(\{[^{}]*\})/);
-              let refundObj = null;
-              if (refMatch) { try { refundObj = JSON.parse(refMatch[1]); } catch {} }
-              if (txMatch || invMatch || refundObj) {
-                return {
-                  txHash: txMatch ? txMatch[1] : null,
-                  invoiceId: invMatch ? invMatch[1] : null,
-                  ...(refundObj ? { refund: refundObj } : {}),
-                };
-              }
-              return null;
-            };
-            let partialText = '';
-            let timedOut = false;
-            if (res?.body && typeof res.body.getReader === 'function' && !res.bodyUsed) {
-              const reader = res.body.getReader();
-              const decoder = new TextDecoder();
-              const cancel = (reason) => { void reader.cancel(reason).catch(() => {}); };
-              const onAbort = () => cancel(signal.reason);
-              signal.addEventListener('abort', onAbort, { once: true });
-              let readTimer;
-              try {
-                await Promise.race([
-                  (async () => {
-                    let total = 0;
-                    for (;;) {
-                      const { done, value } = await reader.read();
-                      if (done) break;
-                      const allow = Math.max(0, 65_536 - total);
-                      if (allow > 0) {
-                        partialText += decoder.decode(value.subarray(0, allow), { stream: true });
-                        const salvaged = extractErrorReceipt(partialText);
-                        if (salvaged) checkoutErrorReceipt = salvaged;
-                      }
-                      total += value.byteLength;
-                      if (total > 65_536) {
-                        cancel('Checkout error response exceeds 65536 bytes');
-                        break;
-                      }
-                    }
-                    partialText += decoder.decode();
-                  })(),
-                  new Promise((_, reject) => {
-                    readTimer = setTimeout(() => {
-                      timedOut = true;
-                      const e = new Error('Checkout error body read timed out');
-                      e.code = 'ETIMEDOUT';
-                      cancel(e);
-                      reject(e);
-                    }, 5_000);
-                  }),
-                ]);
-              } catch (readErr) {
-                if (readErr?.code === 'ETIMEDOUT' || signal.aborted) timedOut = true;
-              } finally {
-                clearTimeout(readTimer);
-                signal.removeEventListener('abort', onAbort);
-                try { reader.releaseLock(); } catch {}
-              }
-            } else {
-              const fallback = await readBody(res, 5_000, 65_536, signal);
-              timedOut = Boolean(fallback.timedOut);
-              if (fallback.body) partialText = JSON.stringify(fallback.body);
-            }
-            const salvaged = extractErrorReceipt(partialText);
-            if (salvaged) {
-              uncertainOnError = true;
-              err.receipt = salvaged;
-              checkoutErrorReceipt = salvaged;
-            }
-            if (timedOut) err.code = 'ETIMEDOUT';
-            throw err;
+          if (res.ok && res.status !== 202 && (!res.body?.getReader || res.bodyUsed)) {
+            throw new Error(`${label} response body is unreadable`);
           }
-          if (!res.body?.getReader || res.bodyUsed) throw new Error(`${label} response body is unreadable`);
-          const { body, tooLarge, parseError, timedOut } = await readBody(res, 0, DEFAULT_MAX_BODY_BYTES, signal);
-          if (tooLarge) throw new Error(`${label} response exceeds the ${DEFAULT_MAX_BODY_BYTES}-byte limit. Verify payment state before retrying.`);
-          if (parseError || timedOut) throw new Error(`${label} response contains malformed or unreadable JSON`);
-          return body;
+          const limit = res.ok ? DEFAULT_MAX_BODY_BYTES : 65_536;
+          let complete = false;
+          const { body, tooLarge, parseError, timedOut } = await readBody(
+            res, res.ok ? 0 : 5_000, limit, signal,
+            (text, done) => { partialText = text; complete = done; },
+          );
+          signal.throwIfAborted();
+          if (tooLarge) throw new Error(`${label} response exceeds the ${limit}-byte limit. Verify payment state before retrying.`);
+          if (timedOut) throw Object.assign(new Error(`${label} response timed out`), { code: 'ETIMEDOUT' });
+          if (parseError) {
+            // A complete plain-text refusal differs from a broken stream or truncated JSON.
+            if (complete && res.status >= 400 && res.status < 500 && partialText.trim()
+              && !/json/i.test(res.headers?.get?.('content-type')) && !/^\s*[\[{]/.test(partialText)) {
+              return { httpStatus: res.status };
+            }
+            throw new Error(`${label} response contains malformed or unreadable JSON`);
+          }
+          if (res.ok && res.status !== 202) return body;
+          return { ...(typeof body === 'object' ? body : {}), httpStatus: res.status };
         };
         const deadline = new Promise((_, reject) => {
           timer = setTimeout(() => {
             const err = new Error(`${label} timed out after ${timeoutMs} ms`);
             err.code = 'ETIMEDOUT';
-            if (checkoutErrorReceipt) err.receipt = checkoutErrorReceipt;
             reject(err);
             controller.abort(err);
           }, timeoutMs);
@@ -733,9 +672,10 @@ export function createCallTool({
         try {
           return await Promise.race([deadline, performPayment()]);
         } catch (err) {
-          if (!uncertainOnError || PRE_CONNECT_ERRORS.has(err?.cause?.code ?? err?.code)) throw err;
+          if (!checkoutSent) throw err;
           throw Object.assign(new Error(err?.message ?? String(err), { cause: err }), {
-            paymentUncertain: true, code: err?.code, receipt: err?.receipt, settle: err?.settle,
+            checkoutSent, code: err?.cause?.code ?? err?.code,
+            receipt: paymentEvidence(err) ?? partialCheckoutReceipt(partialText),
           });
         } finally {
           clearTimeout(timer);
@@ -749,16 +689,6 @@ export function createCallTool({
         pay,
         fetchImpl: fetchResponse,
       });
-      // The SDK's receipt recognizer also serves success responses and requires
-      // a scalar identifier. Keep checkout evidence that contains only refund state.
-      if (checkoutErrorReceipt && !r.receipt) {
-        return attachProblem({
-          ...r, commitmentHash, mandateId: args.mandateId,
-          code: 'PaymentOutcomeUncertain',
-          receipt: checkoutErrorReceipt, paymentUncertain: true,
-          reason: `${r.reason} Verify the receipt or refund before retrying.`,
-        });
-      }
       return attachProblem({ ...r, commitmentHash, mandateId: args.mandateId });
     }
     if (name === 'mandate_status') {

@@ -4,7 +4,7 @@
 
 [Live demo](https://coby245.github.io/agentpay-guard/) · [Check it in 3 minutes](JUDGE.md) · [Video, 1m46s](https://youtu.be/qe7FnBokUsA) · [Mainnet vault](https://stellar.expert/explorer/public/contract/CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2)
 
-In a Mainnet test on December 18, 2026, separate from the AI trials on Testnet, the vault [paid 0.1 XLM](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa) and the shop [refunded it](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0) ([about 0.074 XLM in fees](JUDGE.md#what-it-costs) to register and pay the invoice).
+On December 18, 2026, the vault [paid 0.1 XLM](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa) on Mainnet to a temporary shop we created, and the shop [refunded it](https://stellar.expert/explorer/public/tx/f19cb0687dadfc35cc44405f1ee530a0c5c8bbc71049df19ee018da1467596a0). Registering and paying the invoice cost [about 0.074 XLM in fees](JUDGE.md#what-it-costs). In [unsigned Mainnet simulations](docs/evidence-v66-mainnet.json#L49-L72) the same day, the contract accepted the approved order and refused it when just the web query or the product code (SKU) changed.
 
 It is for developers whose agents buy API access or data.
 
@@ -95,7 +95,7 @@ The demo approves a product, has the vault refuse a different one at the same pr
 | **Testnet**: payments made with the Stellar CLI plugin | [MPP, 1.5 XLM](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1) · [x402, 1 XLM](https://stellar.expert/explorer/testnet/tx/784dfd87ef220f1d1cad5da9af5b460aa625273d168903d65d161358b6132a19) |
 | **Testnet**: vault owned by a post-quantum (ML-DSA-65) account | [Approval](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) |
 
-In a separate [x402 shop pilot](docs/shop-pilot.md), a tester from outside the team ran the shop on their own machine and our team ran the buyer. Three vaults each paid 1.5 XLM on Stellar Testnet, and the shop refunded one payment after a simulated failure.
+In the [x402 shop pilot](docs/shop-pilot.md), a tester from outside the team ran the shop on their own machine and our team ran the buyer. Three vaults each paid 1.5 XLM on Stellar Testnet. The shop refunded one payment after a simulated failure.
 
 The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allowance-guard/src/lib.rs#L409). The deployed code matches the compiled contract in this repository (WebAssembly, or WASM).
 
@@ -103,7 +103,7 @@ The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allo
 
 - **The buyer approves each product in advance, and the shop must register invoices.** This suits repeat purchases of known products, not open-ended browsing.
 - **The vault compares hashes. It cannot see what was delivered.** A dishonest shop can register the approved hash and send something else. Refunds depend on the shop.
-- **Almost no outside use yet.** One external developer has self-reported a browser trial ([issue 1](https://github.com/coby245/agentpay-guard/issues/1)). We have not verified it.
+- **No one has paid to use AgentPay Guard.** One external developer [reported trying the demo in a browser](https://github.com/coby245/agentpay-guard/issues/1). We have not verified that report. In the shop pilot, our team played the buyer.
 - **The contract has had no independent audit.** Do not keep large sums in it.
 
 Spending limits and pre-approved payments already exist on Stellar, and SegelAI and Mandate402 Vault also check a purchase hash. [How we differ, with links to their code](docs/REFERENCE.md#prior-art)

@@ -325,6 +325,7 @@ test('guarded_fetch loses the connection after checkout receives the POST', asyn
 });
 
 const pending = { invoiceId: INVOICE, status: 'pending' };
+const settlementPending = { success: false, transaction: TX, network: 'stellar:testnet', errorReason: 'settlement_pending' };
 for (const [label, response, uncertain, receipt = null] of [
   ['HTTP 503 without a receipt', Response.json({ error: 'unavailable' }, { status: 503 }), true],
   ['HTTP 504 with an uncertainty flag', Response.json({ paymentUncertain: true }, { status: 504 }), true],
@@ -340,7 +341,20 @@ for (const [label, response, uncertain, receipt = null] of [
   ['oversized JSON', new Response('{}'.padEnd(1_048_577)), true],
   ['missing body', new Response(null, { status: 204 }), true],
   ['broken stream', new Response(new ReadableStream({ start(c) { c.error(new Error('disconnected')); } })), true],
+  ['HTTP 409 submitted', Response.json({ paymentState: 'submitted' }, { status: 409 }), true],
+  ['HTTP 409 submitted with a separate hash', Response.json({ paymentState: 'submitted', txHash: TX,
+    receipt: { invoiceId: INVOICE } }, { status: 409 }), true, { invoiceId: INVOICE, txHash: TX }],
+  ['HTTP 402 raw settlement pending', Response.json(settlementPending, { status: 402 }), true, settlementPending],
+  ['HTTP 200 truncated after confirmation', new Response(JSON.stringify({ paymentState: 'confirmed', txHash: TX }).slice(0, -1)),
+    true, { txHash: TX, invoiceId: null }],
+  ['HTTP 422 truncated JSON', new Response('{"paymentUn', { status: 422 }), true],
+  ['HTTP 422 broken stream', new Response(new ReadableStream({ start(c) { c.error(new Error('disconnected')); } }), { status: 422 }), true],
+  ['HTTP 200 unsigned', Response.json({ success: false, signedStroops: '0' }), false],
+  ['HTTP 422 unsigned with invoice ID', Response.json({ success: false, paymentUncertain: false, invoiceId: INVOICE }, { status: 422 }), false],
   ['HTTP 422 refusal', Response.json({ error: 'invalid order' }, { status: 422 }), false],
+  ['HTTP 422 refusal with order ID', Response.json({ error: 'invalid order', invoiceId: INVOICE }, { status: 422 }), false],
+  ['HTTP 422 after signing', Response.json({ signedStroops: '15000000' }, { status: 422 }), true],
+  ['HTTP 422 plain-text refusal', new Response('invalid order', { status: 422 }), false],
   ['HTTP 422 with an uncertainty flag', Response.json({ paymentUncertain: true }, { status: 422 }), true],
   ['socket reset', Object.freeze(Object.assign(new Error('disconnected'), { code: 'ECONNRESET' })), true],
   ['connection refused', new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }), false],
@@ -363,10 +377,55 @@ for (const [label, response, uncertain, receipt = null] of [
     assert.equal(result.code, uncertain ? 'PaymentOutcomeUncertain' : 'PaymentRejected');
     assert.equal(result.status, uncertain ? 504 : 402);
     assert.equal(result.paymentUncertain ?? false, uncertain);
+    assert.equal(result.problemDetails.status, result.status);
+    assert.equal(result.problemDetails.code, result.code);
     assert.equal(result.problemDetails.paymentUncertain, uncertain);
     assert.equal(result.problemDetails.enforcementLayer, uncertain ? 'settlement_confirmation' : 'layer1_sdk_presign');
     assert.equal(result.problemDetails.signedStroops, uncertain ? 'unknown_reconcile_before_retry' : '0');
     if (uncertain) assert.doesNotMatch(result.reason, /payment blocked|before signing|after payment/i);
+  });
+}
+
+for (const [label, body] of [
+  ['confirmed payment with pending delivery', { paymentState: 'confirmed', status: 'pending', receipt: { invoiceId: INVOICE } }],
+  ['confirmed receipt with failed delivery', { success: false, status: 'failed', receipt: { paymentState: 'confirmed', txHash: TX } }],
+  ['MPP receipt', { receipt: { method: 'stellar', status: 'success', reference: TX } }],
+  ['x402 receipt', { receipt: { success: true, transaction: TX, network: 'stellar:testnet' } }],
+  ['transaction receipt', { receipt: { txHash: TX } }],
+]) {
+  test(`guarded_fetch accepts HTTP 202 with ${label}`, async () => {
+    const methods = [];
+    const result = await setup({
+      webhook: 'http://localhost/pay',
+      payAdapter: undefined,
+      fetchImpl: async (url, init) => {
+        methods.push(init.method ?? 'GET');
+        if (url !== PURCHASE.url) return Response.json(body, { status: 202 });
+        return methods.length === 1 ? Response.json({ priceXLM: 1.5 }, { status: 402 }) : Response.json({ signal: 'premium' });
+      },
+    })('guarded_fetch', { ...PURCHASE, purpose: 'premium' });
+    assert.deepEqual(methods, ['GET', 'POST', 'GET']);
+    assert.equal(result.decision, 'allow');
+    assert.deepEqual(result.receipt, body.receipt);
+  });
+}
+
+for (const [label, payAdapter] of [
+  ['lost response', () => { throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET' } }); }],
+  ['invalid JSON', () => new Response('{"receipt":').json()],
+  ['CLI uncertainty', () => { throw Object.assign(new Error('verify settlement'), { code: 'PaymentOutcomeUncertain' }); }],
+]) {
+  test(`guarded_fetch reports consistent uncertainty on payAdapter ${label}`, async () => {
+    const result = await setup({
+      payAdapter, fetchImpl: () => Response.json({ priceXLM: 1.5 }, { status: 402 }),
+    })('guarded_fetch', { ...PURCHASE, purpose: 'premium' });
+    for (const layer of [result, result.problemDetails]) {
+      assert.equal(layer.code, 'PaymentOutcomeUncertain');
+      assert.equal(layer.status, 504);
+      assert.equal(layer.paymentUncertain, true);
+      assert.equal(layer.enforcementLayer, 'settlement_confirmation');
+    }
+    assert.equal(result.problemDetails.signedStroops, 'unknown_reconcile_before_retry');
   });
 }
 

@@ -6,8 +6,8 @@ We used Stellar Testnet. No real money changed hands.
 
 | Order | Invoice registration | Payment (UTC) | Result |
 | --- | --- | --- | --- |
-| 1 | [50ea2ae7](https://stellar.expert/explorer/testnet/tx/50ea2ae70f3739e0d6e0bafcde1e285e07aac0eb1756a2dc34126f619f86775a) | [02:18:56](https://stellar.expert/explorer/testnet/tx/de2c6c482cf9e5bd68b190d070d9a8035582dd2b3111280df9bd38da9f331a02) | Buyer received the report |
-| 2 | [a433b986](https://stellar.expert/explorer/testnet/tx/a433b986e324e248df823e2c3334e2085fbdf9e70c416878dbe6bd68a72132ae) | [02:43:26](https://stellar.expert/explorer/testnet/tx/1ba36e2b1c4786cffef83bbf000da2021e1c46565934c79b5df81aa9fbecc482) | Buyer received the report |
+| 1 | [50ea2ae7](https://stellar.expert/explorer/testnet/tx/50ea2ae70f3739e0d6e0bafcde1e285e07aac0eb1756a2dc34126f619f86775a) | [02:18:56](https://stellar.expert/explorer/testnet/tx/de2c6c482cf9e5bd68b190d070d9a8035582dd2b3111280df9bd38da9f331a02) | Report received, according to our team's buyer log |
+| 2 | [a433b986](https://stellar.expert/explorer/testnet/tx/a433b986e324e248df823e2c3334e2085fbdf9e70c416878dbe6bd68a72132ae) | [02:43:26](https://stellar.expert/explorer/testnet/tx/1ba36e2b1c4786cffef83bbf000da2021e1c46565934c79b5df81aa9fbecc482) | Report received, according to our team's buyer log |
 | 3 | [fe6c14ee](https://stellar.expert/explorer/testnet/tx/fe6c14ee96f6e1ee6d299a5f393e3c9267e71040595a922dc5ed1e8f178050a8) | [02:51:41](https://stellar.expert/explorer/testnet/tx/04ec950b77644e30075f4d6e9e1fd6c2ecd7d58c2498a5936588668ab7f82646) | Simulated HTTP 503, [full refund at 02:51:51](https://stellar.expert/explorer/testnet/tx/65c4746f3ce26f40c83e8082daf916743ff9e9091bc3b34fbaa418cc88a4119a) |
 
 ## What this shows
@@ -17,7 +17,9 @@ Each vault paid the shop 1.5 XLM.
 For order 3, the seller enabled refund mode in advance. The shop simulated an HTTP 503 error after payment.
 The shop wallet signed `refund_invoice` and returned the full 1.5 XLM to the same vault.
 
-The seller's log shows **11.366 seconds** from the simulated error to refund confirmation.
+The seller's log records **11.366 seconds** from the simulated error to refund confirmation.
+Neither log is in this repository, so readers cannot verify report delivery or that interval here.
+
 The ledger close times show **10 seconds** from payment to refund (ledgers 6497808 and 6497810).
 
 Run `npm run shop:verify` with Node.js 24.8 or newer to check the [seven transactions](evidence-shop-pilot.json) against Horizon.

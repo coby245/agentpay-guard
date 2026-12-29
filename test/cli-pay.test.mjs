@@ -111,8 +111,8 @@ function attempt({ protocol = 'x402', invoice, args, target = url, change, reply
         events.push('signed');
         const header = new Headers(init.headers).get(mpp ? 'authorization' : 'payment-signature');
         const { payload, accepted } = JSON.parse(Buffer.from(header.replace(/^Payment /, ''), 'base64url'));
-        onSigned?.(accepted);
         const signed = new sdk.Transaction(payload.transaction, passphrase);
+        onSigned?.(accepted, signed.operations[0].auth[0].credentials.addressV2.signatureExpirationLedger);
         const proof = sdk.scValToNative(signed.operations[0].auth[0].credentials.addressV2.signature);
         assert.equal(Buffer.from(proof.invoice_id).toString('hex'), invoiceId);
         return reply ? reply() : Response.json({ item: 'signal' }, { status: 201, headers: mpp ? mHeader : xHeader });
@@ -164,15 +164,27 @@ test('an array is not a timestamp and cannot hide a later payable price', async 
   }
 });
 
-const badTimeouts = [undefined, 'bad', '60', 0, -1, 1.5, 2 ** 53].map(maxTimeoutSeconds => ({ ...offer, maxTimeoutSeconds }));
+const badTimeouts = [undefined, null, 'bad', '60', 0, -1].map(maxTimeoutSeconds => ({ ...offer, maxTimeoutSeconds }));
 
 test('x402 CLI skips invalid maxTimeoutSeconds and stops before key lookup if none are valid', async () => {
   const rejected = attempt({ offers: badTimeouts });
-  await assert.rejects(rejected.result, { exitCode: 3 });
+  await assert.rejects(rejected.result, { exitCode: 3, message: /maxTimeoutSeconds/ });
   assert.deepEqual(rejected.events, ['quote']);
   const paid = attempt({ offers: [...badTimeouts, offer], onSigned: accepted => assert.deepEqual(accepted, offer) });
   await paid.result;
   assert.deepEqual(paid.events, ['quote', 'invoice', 'key', 'signed']);
+});
+
+test('x402 CLI and vault preserve positive finite maxTimeoutSeconds when signing', async () => {
+  for (const maxTimeoutSeconds of [60.5, 2 ** 53, Number.MAX_VALUE]) {
+    const quoted = { ...offer, maxTimeoutSeconds };
+    const { result, events } = attempt({ offers: [quoted], onSigned(accepted, expiration) {
+      assert.deepEqual(accepted, quoted);
+      if (maxTimeoutSeconds > 2 ** 32) assert.equal(expiration, Number(descriptor.expiryLedger));
+    } });
+    await result;
+    assert.deepEqual(events, ['quote', 'invoice', 'key', 'signed']);
+  }
 });
 
 test('x402 vault skips invalid maxTimeoutSeconds and never signs a zero timeout', async t => {

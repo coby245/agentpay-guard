@@ -60,22 +60,29 @@ function readOffers(protocol, items, read) {
   return { protocol, offers, ...(skipped && { skipped }) };
 }
 
+export const X402_TIMEOUT_ERROR = 'Quote maxTimeoutSeconds must be a positive finite number.';
+
 export function hasValidX402Timeout(offer) {
-  return Number.isSafeInteger(offer?.maxTimeoutSeconds) && offer.maxTimeoutSeconds > 0;
+  return Number.isFinite(offer?.maxTimeoutSeconds) && offer.maxTimeoutSeconds > 0;
 }
 
 function x402(doc) {
   const accepts = doc?.accepts ?? [doc];
   if (!Array.isArray(accepts) || !accepts.length) throw new CliError('No x402 offers found.');
-  return readOffers('x402', accepts, o => parseOffer({
-    scheme: o.scheme, network: o.network, asset: o.asset, payTo: o.payTo,
-    amount: o.amount ?? o.maxAmountRequired,
-    description: o.description ?? doc.resource?.description ?? doc.description,
-    expires: o.expires ?? o.expiresAt ?? doc.expires ?? doc.expiresAt,
-    headers: doc.x402Version === 2 && doc.accepts && typeof o.amount === 'string'
-      && o.extra?.areFeesSponsored === true && hasValidX402Timeout(o)
-      ? { 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ ...doc, accepts: [o] })).toString('base64') } : null,
-  }));
+  return readOffers('x402', accepts, o => {
+    const invalidTimeout = doc.x402Version === 2 && !hasValidX402Timeout(o);
+    const offer = parseOffer({
+      scheme: o.scheme, network: o.network, asset: o.asset, payTo: o.payTo,
+      amount: o.amount ?? o.maxAmountRequired,
+      description: o.description ?? doc.resource?.description ?? doc.description,
+      expires: o.expires ?? o.expiresAt ?? doc.expires ?? doc.expiresAt,
+      headers: doc.x402Version === 2 && doc.accepts && typeof o.amount === 'string'
+        && o.extra?.areFeesSponsored === true && !invalidTimeout
+        ? { 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ ...doc, accepts: [o] })).toString('base64') } : null,
+    });
+    if (invalidTimeout) Object.defineProperty(offer, 'vaultReason', { value: X402_TIMEOUT_ERROR });
+    return offer;
+  });
 }
 
 function mppHeaders(challenge) {

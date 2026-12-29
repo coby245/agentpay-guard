@@ -10,7 +10,7 @@ After the refusal, our test script [paid 1.5 XLM on Testnet](https://stellar.exp
 
 Under **Check this run**, follow the links to the buyer's approval, the model's actions, the comparison payment and a separate approved order.
 
-Click **Test the wrong order on Testnet** to simulate the same product swap on a separate demo vault. The page shows the result and ledger number. No transaction is signed or submitted.
+In the recorded AI run, Pro had a different SKU and URL path. Click **Test the wrong order on Testnet** to try a separate demo vault. Here, just the SKU changes. Both orders use the same URL, so a URL filter would miss the swap. The page shows the result and ledger number. No transaction is signed or submitted.
 
 After the check succeeds, click **Try it yourself**. The editor opens with the Pro order. Remove `-pro` from **Product SKU** (the shop's product code) and click **Simulate Order on Stellar Testnet**. The vault should accept the original order in simulation.
 

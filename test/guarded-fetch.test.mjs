@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guardedFetch } from '../sdk/guarded-fetch.mjs';
+import { guardedFetch, toProblemDetails } from '../sdk/guarded-fetch.mjs';
 import { premiumSignalCommitment } from '../sdk/purchase-commitment.mjs';
 
 const res = (status, body, headers = {}) => ({
@@ -321,4 +321,84 @@ test('an approved order cannot pay for another URL, unless the caller turns the 
       assert.equal(r.code, 'MandateMismatch');
     }
   }
+});
+
+async function checkout(pay, expectedGets = 1) {
+  let gets = 0;
+  const result = await guardedFetch('https://m.example/data', {
+    maxAmount: 3, purpose: 'signal', pay,
+    fetchImpl: async () => ++gets === 1 ? res(402, { priceXLM: 1.5 }) : res(503, {}),
+  });
+  assert.equal(gets, expectedGets);
+  return result;
+}
+
+test('confirmed payment survives a failed delivery reported by the callback', async () => {
+  const receipt = { invoiceId: 'order-A', paymentState: 'confirmed' };
+  const result = await checkout(() => ({ receipt, status: 'failed', success: false }), 2);
+  assert.equal(result.code, 'DeliveryVerificationFailed');
+  assert.deepEqual(result.receipt, receipt);
+  assert.equal(toProblemDetails(result).signedStroops, 'settled_see_receipt');
+  const settle = { success: true, transaction: 'ab'.repeat(32) };
+  const split = await checkout(() => ({ receipt: { invoiceId: 'order-A' }, settle, status: 'pending' }), 2);
+  assert.equal(split.receipt.txHash, settle.transaction);
+  assert.equal(toProblemDetails(split).signedStroops, 'settled_see_receipt');
+  const delivery = await checkout(() => ({ receipt: { txHash: settle.transaction }, delivery: 'failed' }), 2);
+  assert.equal(delivery.code, 'DeliveryVerificationFailed');
+});
+
+function assertUncertain(result) {
+  const problem = toProblemDetails(result);
+  for (const value of [result, problem]) {
+    assert.equal(value.code, 'PaymentOutcomeUncertain');
+    assert.equal(value.status, 504);
+    assert.equal(value.paymentUncertain, true);
+    assert.equal(value.enforcementLayer, 'settlement_confirmation');
+    assert.equal(value.signedStroops, 'unknown_reconcile_before_retry');
+  }
+}
+
+test('unverified, incomplete or malformed receipts require reconciliation', async () => {
+  const txHash = 'cd'.repeat(32);
+  for (const receipt of [
+    { txHash, paymentState: 'verification_failed' }, { invoiceId: 'order-A', delivery: 'checkout_in_progress' },
+    { txHash, success: 0 }, { txHash, success: 'false' }, { amount: 1.5 },
+    { transaction: txHash, network: 'stellar:testnet' }, { success: true, transaction: '', network: 'stellar:testnet' },
+  ]) {
+    const result = await checkout(() => ({ receipt }));
+    assertUncertain(result);
+    if (receipt.txHash || receipt.transaction) assert.deepEqual(result.receipt, receipt);
+  }
+});
+
+test('explicit unsigned refusals stay unpaid even with an invoice ID', async () => {
+  const receipt = { invoiceId: 'order-A' };
+  for (const reply of [
+    { receipt, success: false, signedStroops: '0' }, { receipt, success: false, paymentUncertain: false },
+    { receipt: { ...receipt, paymentState: 'expired_unsubmitted' } },
+  ]) {
+    const result = await checkout(() => reply);
+    assert.equal(result.code, 'PaymentRejected');
+    assert.equal(toProblemDetails(result).signedStroops, '0');
+  }
+});
+
+test('lost fetch responses, broken JSON and CLI uncertainty agree with Problem Details', async () => {
+  for (const pay of [
+    () => { throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET' } }); },
+    () => new Response('{"receipt":').json(),
+  ]) assertUncertain(await checkout(pay));
+  const txHash = 'cd'.repeat(32);
+  const error = Object.assign(new Error('lost reply'), { code: 'PaymentOutcomeUncertain', details: { txHash } });
+  const cli = await checkout(() => { throw error; });
+  assert.equal(cli.receipt.txHash, txHash);
+  assertUncertain(cli);
+  const problem = toProblemDetails({ decision: 'reject', code: error.code, status: 402 });
+  assert.equal(problem.paymentUncertain, true);
+  assert.equal(problem.signedStroops, 'unknown_reconcile_before_retry');
+  const refused = await checkout(() => { throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); });
+  assert.equal(refused.code, 'PaymentRejected');
+  const result = await checkout(() => { throw new Error('simulation failed: Error(Contract, #6)'); });
+  assert.equal(result.code, 'PerTxCapExceeded');
+  assert.equal(toProblemDetails(result).signedStroops, '0');
 });

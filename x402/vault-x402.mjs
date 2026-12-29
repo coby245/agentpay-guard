@@ -7,7 +7,7 @@ import { createEd25519Signer, getNetworkPassphrase } from '@x402/stellar';
 import { ExactStellarScheme } from '@x402/stellar/exact/client';
 import { ExactStellarScheme as ExactStellarFacilitator } from '@x402/stellar/exact/facilitator';
 import { expiryTime } from '../cli/lib/order.mjs';
-import { hasValidX402Timeout } from '../cli/lib/quote.mjs';
+import { hasValidX402Timeout, X402_TIMEOUT_ERROR } from '../cli/lib/quote.mjs';
 import {
   assertApprovedOrderSupplied,
   canonicalizeQuery,
@@ -60,7 +60,7 @@ export function normalizeSponsoredPayloadFee(paymentPayload, networkPassphrase) 
 
 export function createVaultX402Client({
   vaultContractId, agentSecret, invoiceId, rpcUrl,
-  networkPassphrase = Networks.TESTNET, beforeSign,
+  networkPassphrase = Networks.TESTNET, beforeSign, orderExpiryLedger,
 }) {
   const { caip2: network, defaultRpc } = resolveX402Network(networkPassphrase);
   if (getNetworkPassphrase(network) !== networkPassphrase) {
@@ -81,7 +81,11 @@ export function createVaultX402Client({
       // ExactStellarScheme loads the ESM SDK. Transfer XDR across module builds
       // so generated classes (including XdrString) stay native to each codec.
       const localEntry = xdr.SorobanAuthorizationEntry.fromXdr(entry.toXdr());
-      const signed = await vaultSigner.authorizeEntry(localEntry, signAuthEntry, validUntilLedgerSeq, passphrase);
+      // A finite timeout can overflow Stellar's uint32 ledger. Keep the offer
+      // intact and use the approved order's earlier expiry in that case.
+      const expiration = validUntilLedgerSeq > 0xffff_ffff && orderExpiryLedger != null
+        ? Number(orderExpiryLedger) : validUntilLedgerSeq;
+      const signed = await vaultSigner.authorizeEntry(localEntry, signAuthEntry, expiration, passphrase);
       return entry.constructor.fromXdr(signed.toXdr());
     },
   };
@@ -258,7 +262,7 @@ export async function payHttp402FromVault({
   const live = accepts.filter(current);
   if (accepts.length && !live.length) throw new Error('Quote expiry is invalid or has passed.');
   const candidateAccepts = live.filter(hasValidX402Timeout);
-  if (live.length && !candidateAccepts.length) throw new Error('Quote maxTimeoutSeconds must be a positive integer.');
+  if (live.length && !candidateAccepts.length) throw new Error(X402_TIMEOUT_ERROR);
   if (resolvedExpectedNetwork !== null && !candidateAccepts.some((offer) => offer?.network === resolvedExpectedNetwork)) {
     throw new Error(`Quote network does not match expected network ${resolvedExpectedNetwork}`);
   }
@@ -275,6 +279,7 @@ export async function payHttp402FromVault({
     invoiceId,
     rpcUrl: rpcUrl ?? defaultRpc,
     networkPassphrase: passphrase,
+    orderExpiryLedger: normalizedCommitment?.expiryLedger,
     beforeSign() {
       if (!current(requirement)) throw new Error('Quote expired during simulation.');
       if (signed) throw new Error('Refusing to sign a second x402 authorization.');

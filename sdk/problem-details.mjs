@@ -8,6 +8,7 @@
 
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 export const PROBLEM_BASE_URI = 'https://coby245.github.io/agentpay-guard/problems/';
+export const UNCERTAIN_SIGNED_STROOPS = 'unknown_reconcile_before_retry';
 
 export const SOROBAN_CODE_BY_NAME = Object.freeze({
   Paused: 3,
@@ -316,23 +317,24 @@ export function toProblemDetails(input, options = {}) {
     throw new TypeError('Unsupported input shape for toProblemDetails');
   }
 
-  const uncertain = input.paymentUncertain === true;
+  const uncertain = input.paymentUncertain === true || input.code === 'PaymentOutcomeUncertain'
+    || options.code === 'PaymentOutcomeUncertain';
   const hasReceipt = Boolean(input.receipt);
-  const code = options.code ?? (uncertain ? 'PaymentOutcomeUncertain' : inferCodeFromGuardedFetch(input));
+  const code = uncertain ? 'PaymentOutcomeUncertain' : options.code ?? inferCodeFromGuardedFetch(input);
   const meta = PROBLEM_CATALOG[code] ?? PROBLEM_CATALOG.PaymentRejected;
   const preserveUpstreamStatus = code === 'DeliveryVerificationFailed' || code === 'PaymentRejected';
-  const status = options.status !== undefined
+  const status = !uncertain && options.status !== undefined
     ? safeHttpStatus(options.status, meta.status)
     : preserveUpstreamStatus
       ? safeHttpStatus(input.status, meta.status)
       : meta.status;
   const enforcementLayer = uncertain
-    ? (input.enforcementLayer ?? 'settlement_confirmation')
+    ? 'settlement_confirmation'
     : hasReceipt
       ? (input.enforcementLayer ?? 'delivery_verification')
       : (input.enforcementLayer ?? (SOROBAN_CODE_BY_NAME[code] ? 'layer2_soroban_check_auth' : 'layer1_sdk_presign'));
   const signedStroops = uncertain
-    ? 'unknown_reconcile_before_retry'
+    ? UNCERTAIN_SIGNED_STROOPS
     : hasReceipt
       ? 'settled_see_receipt'
       : '0';

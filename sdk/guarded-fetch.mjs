@@ -25,6 +25,7 @@ import { deserializeMppChallenge, deserializeMppReceipt } from './mpp-wire.mjs';
 import {
   PROBLEM_CATALOG,
   SOROBAN_CODE_BY_NAME,
+  UNCERTAIN_SIGNED_STROOPS,
   classifySorobanContractError,
 } from './problem-details.mjs';
 export {
@@ -279,18 +280,80 @@ export function assertFinalQuote(finalQuote, {
   return { ok: true, amount: parsed.amount, atomic: parsed.atomic };
 }
 
-function hasReceipt(receipt) {
-  if (typeof receipt === 'string') return receipt.trim().length > 0;
-  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return false;
-  return Object.values(receipt).some(
-    (v) => (typeof v === 'string' && v.trim().length > 0) || (typeof v === 'number' && Number.isFinite(v)),
-  );
+const nonblank = value => typeof value === 'string' && value.trim().length > 0;
+const state = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
+
+// An identifier can help reconcile a lost reply without proving settlement.
+export function paymentEvidence(value) {
+  for (const receipt of [value?.receipt, value?.settle]) {
+    if (nonblank(receipt)) return receipt;
+    if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) || !Object.keys(receipt).length) continue;
+    const txHash = value.txHash ?? value.transaction ?? value.settle?.transaction;
+    if (nonblank(txHash) && !receipt.txHash && !receipt.transaction && !receipt.reference) return { ...receipt, txHash };
+    return receipt;
+  }
+  if (value?.transaction != null || value?.reference != null) {
+    const { httpStatus, ...rawReceipt } = value;
+    return rawReceipt;
+  }
+  if (value?.txHash || value?.invoiceId || value?.refund) {
+    return {
+      txHash: value.txHash ?? null, invoiceId: value.invoiceId ?? null,
+      ...(value.refund ? { refund: value.refund } : {}),
+    };
+  }
+  return null;
 }
 
-function paymentUnconfirmed(value) {
-  return value?.paymentUncertain === true || value?.success === false
-    || [value?.paymentState, value?.status].some(state =>
-      typeof state === 'string' && /^(pending|submitted|processing|unknown|failed)$/i.test(state.trim()));
+function confirmedReceipt(paid) {
+  const receipt = paymentEvidence(paid);
+  const parts = [paid, paid?.receipt, paid?.settle].filter(v => v && typeof v === 'object');
+  // Explicit settlement takes precedence over HTTP 202 and delivery failures.
+  if (parts.some(v => state(v.paymentState) === 'confirmed'
+    || (v.status === 'success' && nonblank(v.method) && nonblank(v.reference))
+    || (v.success === true && nonblank(v.transaction)))) {
+    return receipt ?? { paymentState: 'confirmed' };
+  }
+
+  const states = parts.flatMap(v => [v.paymentState, v.status, v.errorReason]).map(state);
+  const pending = parts.some(v => v.paymentUncertain === true || v.code === 'PaymentOutcomeUncertain'
+    || v.signedStroops === UNCERTAIN_SIGNED_STROOPS || state(v.delivery) === 'checkout_in_progress')
+    || states.some(s => /^(pending|submitted|processing|unknown|checkout_in_progress|verification_failed|settlement_pending|queued)$/.test(s));
+  const unsigned = states.includes('expired_unsubmitted')
+    || parts.some(v => v.success === false && (v.signedStroops === '0' || v.paymentUncertain === false));
+  const status = paid?.httpStatus ?? (Number.isInteger(paid?.status) ? paid.status : 200);
+  const clientRefusal = status >= 400 && status < 500 && !paid?.receipt && !paid?.settle
+    && !paid?.txHash && !paid?.transaction && !paid?.reference && !paid?.refund && !(paid?.signedStroops > 0);
+  if (!pending && (unsigned || clientRefusal)) {
+    throw new Error(clientRefusal ? `Checkout HTTP ${status}` : 'Payment rejected before signing');
+  }
+
+  const failed = parts.some(v => (Object.hasOwn(v, 'success') && v.success !== true)
+    || Object.hasOwn(v, 'transaction')) // A valid x402 settlement already returned above.
+    || states.some(s => /^(failed|rejected|error|not_found|payment_failed)$/.test(s));
+  // An invoice alone on HTTP 202 only identifies the outstanding order.
+  const identified = nonblank(receipt) || nonblank(receipt?.txHash)
+    || (status !== 202 && nonblank(receipt?.invoiceId));
+  if (!pending && !failed && status < 400 && identified && (paid?.receipt || paid?.settle)) return receipt;
+
+  const message = status >= 400 ? `Checkout HTTP ${status}`
+    : receipt ? 'Payment not confirmed' : 'Payment callback returned no receipt';
+  throw Object.assign(new Error(message), { paymentUncertain: true, receipt });
+}
+
+const PRE_CONNECT_ERRORS = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'EHOSTUNREACH', 'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT', 'ERR_NON_PUBLIC_ADDRESS',
+]);
+
+function lostPaymentResponse(err) {
+  const code = err?.cause?.code ?? err?.code;
+  if (PRE_CONNECT_ERRORS.has(code) || err?.syscall === 'connect' || err?.cause?.syscall === 'connect') return false;
+  return err?.checkoutSent || err?.name === 'AbortError' || err?.name === 'TimeoutError'
+    || err?.name === 'NetworkError' || err?.name === 'FetchError'
+    || (err?.name === 'SyntaxError' && /json/i.test(err.message))
+    || /^(ECONNRESET|ECONNABORTED|EPIPE|ETIMEDOUT|UND_ERR_(SOCKET|HEADERS_TIMEOUT|BODY_TIMEOUT|ABORTED))$/.test(code)
+    || /^(fetch failed|failed to fetch|network (request failed|error)|connection lost|socket hang up|terminated)$/i.test(err?.message);
 }
 
 async function withDeadline(work, ms, label) {
@@ -346,7 +409,8 @@ export function parseBody(text) {
   } catch { return text; }
 }
 
-export async function readBody(res, timeoutMs, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, signal) {
+// Checkout can retain a bounded prefix for reconciliation even if the stream breaks.
+export async function readBody(res, timeoutMs, maxBodyBytes = DEFAULT_MAX_BODY_BYTES, signal, onText) {
   if (res?.body && typeof res.body.getReader === 'function' && !res.bodyUsed) {
     const reader = res.body.getReader();
     const cancel = (reason) => { void reader.cancel(reason).catch(() => {}); };
@@ -360,14 +424,18 @@ export async function readBody(res, timeoutMs, maxBodyBytes = DEFAULT_MAX_BODY_B
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          bytes += value.byteLength;
-          if (bytes > maxBodyBytes) {
+          if (bytes + value.byteLength > maxBodyBytes) {
+            onText?.(out + decoder.decode(value.subarray(0, maxBodyBytes - bytes)));
             cancel('Response body exceeds the byte limit');
             return { body: null, tooLarge: true };
           }
+          bytes += value.byteLength;
           out += decoder.decode(value, { stream: true });
+          onText?.(out, false);
         }
-        return { body: JSON.parse(out + decoder.decode()) };
+        out += decoder.decode();
+        onText?.(out, true);
+        return { body: JSON.parse(out) };
       };
       return await withDeadline(readAll, timeoutMs, 'Response body read');
     } catch (err) {
@@ -658,7 +726,7 @@ export async function guardedFetch(url, {
     }
   }
 
-  let paid;
+  let paid, receipt;
   try {
     paid = await withDeadline(
       () => pay({
@@ -676,16 +744,13 @@ export async function guardedFetch(url, {
       effectivePayTimeout,
       'Payment callback',
     );
-    // Reconcile before checking delivery, even if the callback supplied an identifier.
-    const received = hasReceipt(paid?.receipt);
-    if (!received || paymentUnconfirmed(paid) || paymentUnconfirmed(paid.receipt)) {
-      const message = received ? 'Payment not confirmed' : 'Payment callback returned no receipt';
-      throw Object.assign(new Error(message), { paymentUncertain: true, receipt: paid?.receipt, settle: paid?.settle });
-    }
+    receipt = confirmedReceipt(paid);
   } catch (err) {
     const isTimeout = err?.code === 'ETIMEDOUT';
-    const partialReceipt = hasReceipt(err?.receipt) ? err.receipt : hasReceipt(err?.settle) ? err.settle : null;
-    const paymentUncertain = isTimeout || Boolean(partialReceipt) || err?.paymentUncertain === true;
+    const attached = paymentEvidence(err);
+    const paymentUncertain = err?.code === 'PaymentOutcomeUncertain' || err?.paymentUncertain === true
+      || Boolean(attached && (err?.receipt || err?.settle)) || lostPaymentResponse(err);
+    const partialReceipt = paymentUncertain ? attached ?? paymentEvidence(err?.details) : null;
     const errMsg = String(err?.message || err);
     const sorobanMatch = classifySorobanContractError(errMsg);
     const errCode = paymentUncertain
@@ -721,7 +786,7 @@ export async function guardedFetch(url, {
       purpose,
       commitmentHash,
       receipt: partialReceipt,
-      ...(paymentUncertain ? { paymentUncertain: true } : {}),
+      ...(paymentUncertain ? { paymentUncertain: true, signedStroops: UNCERTAIN_SIGNED_STROOPS } : {}),
       data: null,
       status: paymentUncertain ? 504 : 402,
       reason: paymentUncertain
@@ -730,7 +795,6 @@ export async function guardedFetch(url, {
     };
   }
 
-  const receipt = paid.receipt;
   if (paid?.finalQuote !== undefined) {
     try {
       verifyFinalQuote(paid.finalQuote);
