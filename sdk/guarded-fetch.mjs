@@ -287,6 +287,12 @@ function hasReceipt(receipt) {
   );
 }
 
+function paymentUnconfirmed(value) {
+  return value?.paymentUncertain === true || value?.success === false
+    || [value?.paymentState, value?.status].some(state =>
+      typeof state === 'string' && /^(pending|submitted|processing|unknown|failed)$/i.test(state.trim()));
+}
+
 async function withDeadline(work, ms, label) {
   if (!Number.isFinite(ms) || ms <= 0) return work();
   let timer;
@@ -670,6 +676,12 @@ export async function guardedFetch(url, {
       effectivePayTimeout,
       'Payment callback',
     );
+    // Reconcile before checking delivery, even if the callback supplied an identifier.
+    const received = hasReceipt(paid?.receipt);
+    if (!received || paymentUnconfirmed(paid) || paymentUnconfirmed(paid.receipt)) {
+      const message = received ? 'Payment not confirmed' : 'Payment callback returned no receipt';
+      throw Object.assign(new Error(message), { paymentUncertain: true, receipt: paid?.receipt, settle: paid?.settle });
+    }
   } catch (err) {
     const isTimeout = err?.code === 'ETIMEDOUT';
     const partialReceipt = hasReceipt(err?.receipt) ? err.receipt : hasReceipt(err?.settle) ? err.settle : null;
@@ -686,7 +698,7 @@ export async function guardedFetch(url, {
     const sorobanErrorCode = Number.isInteger(err?.sorobanErrorCode)
       ? err.sorobanErrorCode
       : (sorobanMatch?.sorobanErrorCode ?? SOROBAN_CODE_BY_NAME[errCode] ?? null);
-    const reason = isTimeout ? `payment callback timed out (${err.message})` : `payment blocked: ${errMsg}`;
+    const reason = isTimeout ? `payment callback timed out (${err.message})` : errMsg;
     log({
       type: 'guarded-fetch',
       url,
@@ -714,11 +726,11 @@ export async function guardedFetch(url, {
       status: paymentUncertain ? 504 : 402,
       reason: paymentUncertain
         ? `${reason}; outcome uncertain. Check any payment receipt and verify wallet or ledger state before retrying.`
-        : reason,
+        : `payment blocked: ${reason}`,
     };
   }
 
-  const receipt = hasReceipt(paid?.receipt) ? paid.receipt : null;
+  const receipt = paid.receipt;
   if (paid?.finalQuote !== undefined) {
     try {
       verifyFinalQuote(paid.finalQuote);
@@ -736,9 +748,7 @@ export async function guardedFetch(url, {
         receipt,
         data: null,
         status: 402,
-        reason: receipt
-          ? `${postPayMsg} Check the receipt before retrying.`
-          : postPayMsg,
+        reason: `${postPayMsg} Check the receipt before retrying.`,
       };
     }
   }
@@ -758,23 +768,6 @@ export async function guardedFetch(url, {
       };
     }
   }
-  if (!receipt) {
-    log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt: null, reason: 'missing-receipt' });
-    return {
-      decision: 'reject',
-      code: 'PaymentOutcomeUncertain',
-      enforcementLayer: 'settlement_confirmation',
-      paymentUncertain: true,
-      amount: quote.amount,
-      purpose,
-      commitmentHash,
-      receipt: null,
-      data: null,
-      status: 402,
-      reason: 'Payment callback returned no receipt; delivery was not retried. Check wallet or chain state before retrying.',
-    };
-  }
-
   let retry;
   try {
     retry = await fetchWithTimeout(fetchImpl, url, { headers: paid?.headers || {} }, timeoutMs, 'Delivery fetch');

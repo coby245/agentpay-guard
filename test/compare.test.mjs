@@ -707,6 +707,22 @@ test('order fixes send the expected unsigned calls and require the exact vault a
   }
 });
 
+test('a paid order needs the exact i128 refund amount', async () => {
+  for (const [amount, type] of [[14_999_999n, 'i128'], [15_000_000n, 'u128']]) {
+    const report = await previewOrderFix(withRpc({
+      async simulateTransaction(tx) {
+        if (String(xdrField(invokeOf(tx), 'functionName')) === 'cancel_invoice') {
+          return { latestLedger: ledger, error: 'HostError: Error(Contract, #10)' };
+        }
+        return { latestLedger: ledger, result: { retval: sdk.nativeToScVal(amount, { type }) } };
+      },
+    }), 'cancel-paid');
+    assert.equal(report.steps[0].ok, true);
+    assert.equal(report.steps[1].verdict, 'INCONCLUSIVE');
+    assert.equal(report.ok, false);
+  }
+});
+
 test('order fixes require 32-byte IDs and check the ledger before accepting or refusing an invoice', async () => {
   for (const retval of [sdk.xdr.ScVal.scvBool(true), sdk.xdr.ScVal.scvBytes(Buffer.alloc(31))]) {
     for (const situation of ['wrong-item', 'switch-item']) {

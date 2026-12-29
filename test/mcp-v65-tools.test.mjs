@@ -310,6 +310,83 @@ for (const [rail, body, expected] of [
   });
 }
 
+test('guarded_fetch loses the connection after checkout receives the POST', async (t) => {
+  const server = await listen(t, (_, res) => res.destroy());
+  const result = await setup({
+    localCheckoutUrl: `${server.origin}/pay`,
+    payAdapter: undefined,
+    fetchImpl: (url, init) => url === PURCHASE.url ? Response.json({ priceXLM: 1.5 }, { status: 402 }) : fetch(url, init),
+  })('guarded_fetch', { ...PURCHASE, purpose: 'premium' });
+  assert.deepEqual(server.requests.map(r => r.method), ['POST']);
+  assert.equal(result.code, 'PaymentOutcomeUncertain');
+  assert.equal(result.status, 504);
+  assert.equal(result.paymentUncertain, true);
+  assert.equal(result.problemDetails.signedStroops, 'unknown_reconcile_before_retry');
+});
+
+const pending = { invoiceId: INVOICE, status: 'pending' };
+for (const [label, response, uncertain, receipt = null] of [
+  ['HTTP 503 without a receipt', Response.json({ error: 'unavailable' }, { status: 503 }), true],
+  ['HTTP 504 with an uncertainty flag', Response.json({ paymentUncertain: true }, { status: 504 }), true],
+  ['HTTP 503 with just an invoice ID', Response.json({ invoiceId: INVOICE }, { status: 503 }), true, { invoiceId: INVOICE, txHash: null }],
+  ['HTTP 202 pending', Response.json({ paymentUncertain: true, receipt: pending }, { status: 202 }), true, pending],
+  ['HTTP 202 without a flag', Response.json({ receipt: { invoiceId: INVOICE } }, { status: 202 }), true, { invoiceId: INVOICE }],
+  ['HTTP 200 pending', Response.json({ receipt: pending }), true, pending],
+  ['HTTP 200 submitted', Response.json({ paymentState: 'SUBMITTED', receipt: { txHash: TX } }), true, { txHash: TX }],
+  ['HTTP 200 with an uncertainty flag', Response.json({ paymentUncertain: true, receipt: { txHash: TX } }), true, { txHash: TX }],
+  ['HTTP 200 without a receipt', Response.json({ amount: 1 }), true],
+  ['malformed JSON', new Response('not JSON'), true],
+  ['truncated JSON', new Response('{"receipt":'), true],
+  ['oversized JSON', new Response('{}'.padEnd(1_048_577)), true],
+  ['missing body', new Response(null, { status: 204 }), true],
+  ['broken stream', new Response(new ReadableStream({ start(c) { c.error(new Error('disconnected')); } })), true],
+  ['HTTP 422 refusal', Response.json({ error: 'invalid order' }, { status: 422 }), false],
+  ['HTTP 422 with an uncertainty flag', Response.json({ paymentUncertain: true }, { status: 422 }), true],
+  ['socket reset', Object.freeze(Object.assign(new Error('disconnected'), { code: 'ECONNRESET' })), true],
+  ['connection refused', new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }), false],
+  ['DNS failure', Object.assign(new Error('lookup failed'), { code: 'ENOTFOUND' }), false],
+]) {
+  test(`guarded_fetch classifies checkout POST with ${label}`, async () => {
+    const methods = [];
+    const result = await setup({
+      localCheckoutUrl: 'http://localhost/pay',
+      payAdapter: undefined,
+      fetchImpl: async (url, init) => {
+        methods.push(init.method ?? 'GET');
+        if (url === PURCHASE.url) return Response.json({ priceXLM: 1.5 }, { status: 402 });
+        if (response instanceof Error) throw response;
+        return response;
+      },
+    })('guarded_fetch', { ...PURCHASE, purpose: 'premium' });
+    assert.deepEqual(methods, ['GET', 'POST']);
+    assert.deepEqual(result.receipt, receipt);
+    assert.equal(result.code, uncertain ? 'PaymentOutcomeUncertain' : 'PaymentRejected');
+    assert.equal(result.status, uncertain ? 504 : 402);
+    assert.equal(result.paymentUncertain ?? false, uncertain);
+    assert.equal(result.problemDetails.paymentUncertain, uncertain);
+    assert.equal(result.problemDetails.enforcementLayer, uncertain ? 'settlement_confirmation' : 'layer1_sdk_presign');
+    assert.equal(result.problemDetails.signedStroops, uncertain ? 'unknown_reconcile_before_retry' : '0');
+    if (uncertain) assert.doesNotMatch(result.reason, /payment blocked|before signing|after payment/i);
+  });
+}
+
+test('guarded_fetch keeps a settled receipt when delivery fails', async () => {
+  const receipt = { method: 'stellar', status: 'success', reference: TX };
+  let gets = 0;
+  const result = await setup({
+    localCheckoutUrl: 'http://localhost/pay',
+    payAdapter: undefined,
+    fetchImpl: async (url) => url === PURCHASE.url
+      ? Response.json({ priceXLM: 1.5 }, { status: ++gets === 1 ? 402 : 503 })
+      : Response.json({ receipt }),
+  })('guarded_fetch', { ...PURCHASE, purpose: 'premium' });
+  assert.equal(gets, 2);
+  assert.deepEqual(result.receipt, receipt);
+  assert.equal(result.code, 'DeliveryVerificationFailed');
+  assert.equal(result.problemDetails.paymentUncertain, false);
+  assert.equal(result.problemDetails.signedStroops, 'settled_see_receipt');
+});
+
 for (const kind of ['malformed', 'oversized', 'redirected']) {
   test(`guarded_fetch discards ${kind} checkout error bodies`, async () => {
     let cancelled = false;

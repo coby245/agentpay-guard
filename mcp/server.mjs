@@ -20,6 +20,10 @@ import { listCatalogServices } from '../src/catalog.mjs';
 
 const SERVER_INFO = { name: 'agentpay-guard', version: '6.6.0' };
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+const PRE_CONNECT_ERRORS = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'EHOSTUNREACH', 'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT', 'ERR_NON_PUBLIC_ADDRESS',
+]);
 const HEX_ID = /^[0-9a-f]{64}$/i;
 const DECIMAL_AMOUNT = { type: ['number', 'string'], description: 'Token units with at most seven decimal places' };
 const BLOCKED_IPS = new BlockList();
@@ -71,7 +75,7 @@ function lookupPublicHost(hostname, options, callback) {
   dns.lookup(hostname, { ...options, all: true }, (error, addresses) => {
     if (error) return callback(error);
     if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address))) {
-      return callback(new Error('Payment webhook resolved to a non-public address'));
+      return callback(Object.assign(new Error('Payment webhook resolved to a non-public address'), { code: 'ERR_NON_PUBLIC_ADDRESS' }));
     }
     // Connect using the addresses validated by this lookup, with the original TLS hostname.
     if (options.all) return callback(null, addresses);
@@ -589,6 +593,7 @@ export function createCallTool({
           ...request, contractId, commitment: normalizePurchaseDescriptor(args.commitment),
         };
         let timer;
+        let uncertainOnError = false;
         const performPayment = async () => {
           if (payAdapter) {
             return payAdapter({ ...checkoutRequest, atomic, verifyFinalQuote, signal });
@@ -600,10 +605,13 @@ export function createCallTool({
           const send = !fetchImpl && !LOOPBACK_HOSTS.includes(new URL(endpoint).hostname)
             ? requestPublicWebhook
             : fetchResponse;
+          const payload = JSON.stringify(localCheckoutUrl ? checkoutRequest : request);
+          // A lost connection can mean the checkout received the POST and signed.
+          uncertainOnError = true;
           const res = await send(endpoint, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(localCheckoutUrl ? checkoutRequest : request),
+            body: payload,
             redirect: 'error',
             signal,
           });
@@ -612,7 +620,8 @@ export function createCallTool({
             void res.body?.cancel?.().catch(() => {});
             throw new Error(`${label} HTTP ${res.status}`);
           }
-          if (!res.ok) {
+          if (!res.ok || res.status === 202) {
+            uncertainOnError = res.status === 202 || res.status === 408 || res.status >= 500;
             const err = new Error(`${label} HTTP ${res.status}`);
             const extractErrorReceipt = (rawText) => {
               const trimmed = String(rawText || '').replace(/\0+/g, '').trim();
@@ -620,6 +629,7 @@ export function createCallTool({
               for (const suffix of ['', '}', '}}', '"}', '"}}']) {
                 try {
                   const parsed = JSON.parse(trimmed + suffix);
+                  if (parsed?.paymentUncertain === true) uncertainOnError = true;
                   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)
                     && (parsed.receipt || parsed.txHash || parsed.invoiceId || parsed.refund)) {
                     return parsed.receipt ?? {
@@ -698,6 +708,7 @@ export function createCallTool({
             }
             const salvaged = extractErrorReceipt(partialText);
             if (salvaged) {
+              uncertainOnError = true;
               err.receipt = salvaged;
               checkoutErrorReceipt = salvaged;
             }
@@ -705,9 +716,9 @@ export function createCallTool({
             throw err;
           }
           if (!res.body?.getReader || res.bodyUsed) throw new Error(`${label} response body is unreadable`);
-          const { body, tooLarge, parseError } = await readBody(res, 0, DEFAULT_MAX_BODY_BYTES, signal);
+          const { body, tooLarge, parseError, timedOut } = await readBody(res, 0, DEFAULT_MAX_BODY_BYTES, signal);
           if (tooLarge) throw new Error(`${label} response exceeds the ${DEFAULT_MAX_BODY_BYTES}-byte limit. Verify payment state before retrying.`);
-          if (parseError) throw new Error(`${label} response contains malformed or unreadable JSON`);
+          if (parseError || timedOut) throw new Error(`${label} response contains malformed or unreadable JSON`);
           return body;
         };
         const deadline = new Promise((_, reject) => {
@@ -721,6 +732,11 @@ export function createCallTool({
         });
         try {
           return await Promise.race([deadline, performPayment()]);
+        } catch (err) {
+          if (!uncertainOnError || PRE_CONNECT_ERRORS.has(err?.cause?.code ?? err?.code)) throw err;
+          throw Object.assign(new Error(err?.message ?? String(err), { cause: err }), {
+            paymentUncertain: true, code: err?.code, receipt: err?.receipt, settle: err?.settle,
+          });
         } finally {
           clearTimeout(timer);
         }

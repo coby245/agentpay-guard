@@ -39,7 +39,7 @@ function fixture(t, offers = [offer], state = { token: asset, invoice_only: true
         return Response.json({ result: { sequence: 2220 } });
       }
       assert.equal(init.method, 'GET');
-      return Response.json({ x402Version: 2, accepts: offers.map((o) => ({ extra: { areFeesSponsored: true }, ...o })) }, { status: 402 });
+      return Response.json({ x402Version: 2, accepts: offers.map((o) => ({ maxTimeoutSeconds: 60, extra: { areFeesSponsored: true }, ...o })) }, { status: 402 });
     },
     stellar: {
       async invoke(call) {

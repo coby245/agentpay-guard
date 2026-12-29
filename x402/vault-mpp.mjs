@@ -256,7 +256,8 @@ function checkMppChallenge(challenge) {
     throw new Error('Smart-Account Vault with 0-XLM agent requires server-sponsored MPP charge (feePayer=true)');
   }
   const { credentialTypes } = req.methodDetails;
-  if (credentialTypes !== undefined && !credentialTypes?.includes?.('transaction')) {
+  // The field is optional. Older shops that leave it out accept a signed transaction.
+  if (credentialTypes !== undefined && !(Array.isArray(credentialTypes) && credentialTypes.includes('transaction'))) {
     throw new Error('The merchant does not accept a signed transaction (credentialTypes)');
   }
   const expiresMs = challenge.expires == null

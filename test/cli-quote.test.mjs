@@ -136,7 +136,7 @@ test('an unreadable offer does not hide the others', async () => {
   const read = (accepts) => run({ positionals: ['http://127.0.0.1/'], io: {
     fetchImpl: async () => new Response(null, { status: 402, headers: { 'Payment-Required': encode({ x402Version: 2, accepts }) } }),
   } });
-  const good = { ...offer, extra: { areFeesSponsored: true } };
+  const good = { ...offer, maxTimeoutSeconds: 60, extra: { areFeesSponsored: true } };
   const { data, text } = await read([xrpl, null, good]);
   assert.deepEqual(data.offers, [{ ...offer, description: null, expires: null, vaultPayable: true }]);
   assert.equal(data.skipped, 2);
@@ -163,9 +163,13 @@ test('an unreadable offer does not hide the others', async () => {
     assert.deepEqual([skipped, ...offers.map(o => o.amount)], [1, '2']);
   }
   await assert.rejects(readMpp(garbled), CliError);
-  // A vault signs a transaction. It cannot pay a shop that only takes the hash of one.
-  fine.request.methodDetails.credentialTypes = ['hash'];
-  assert.equal((await readMpp(serializeMppChallenge(fine))).offers[0].vaultPayable, false);
+  // The list must accept a signed transaction. A shop may leave it out.
+  for (const credentialTypes of [['hash'], 'transaction', 'transaction-hash']) {
+    fine.request.methodDetails.credentialTypes = credentialTypes;
+    assert.equal((await readMpp(serializeMppChallenge(fine))).offers[0].vaultPayable, false);
+  }
+  delete fine.request.methodDetails.credentialTypes;
+  assert.equal((await readMpp(serializeMppChallenge(fine))).offers[0].vaultPayable, true);
 });
 
 test('MPP JSON maps a short Testnet network name and falls back to the request description', async t => {

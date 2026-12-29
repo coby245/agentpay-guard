@@ -7,6 +7,7 @@ import * as sdk from '../x402/node_modules/@stellar/stellar-sdk/lib/esm/index.js
 import { createMppStellarChargeChallenge, serializeMppChallenge, serializeMppReceipt } from '../sdk/mpp-wire.mjs';
 import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import { run } from '../cli/commands/pay.mjs';
+import { payHttp402FromVault } from '../x402/vault-x402.mjs';
 import { INVOICE_PATH } from '../sdk/merchant-invoices.mjs';
 
 const { x402 } = JSON.parse(fs.readFileSync(new URL('../testdata/vectors-v64.json', import.meta.url)));
@@ -161,6 +162,32 @@ test('an array is not a timestamp and cannot hide a later payable price', async 
     await paid.result;
     assert.deepEqual(paid.events, ['quote', 'invoice', 'key', 'signed']);
   }
+});
+
+const badTimeouts = [undefined, 'bad', '60', 0, -1, 1.5, 2 ** 53].map(maxTimeoutSeconds => ({ ...offer, maxTimeoutSeconds }));
+
+test('x402 CLI skips invalid maxTimeoutSeconds and stops before key lookup if none are valid', async () => {
+  const rejected = attempt({ offers: badTimeouts });
+  await assert.rejects(rejected.result, { exitCode: 3 });
+  assert.deepEqual(rejected.events, ['quote']);
+  const paid = attempt({ offers: [...badTimeouts, offer], onSigned: accepted => assert.deepEqual(accepted, offer) });
+  await paid.result;
+  assert.deepEqual(paid.events, ['quote', 'invoice', 'key', 'signed']);
+});
+
+test('x402 vault skips invalid maxTimeoutSeconds and never signs a zero timeout', async t => {
+  const sign = t.mock.method(createRequire(import.meta.url)('@stellar/stellar-sdk').Keypair.prototype, 'sign');
+  const pay = accepts => payHttp402FromVault({
+    url, vaultContractId: vault, agentSecret: agent.secret(), invoiceId,
+    commitment: descriptor, approvedCommitmentHash: purposeHash,
+    fetchImpl: async (_, init) => init.headers ? new Response(null, { headers: xHeader })
+      : new Response(null, { status: 402, headers: { 'payment-required': encode({ x402Version: 2, accepts }) } }),
+  });
+  for (const bad of badTimeouts) await assert.rejects(pay([bad]), /maxTimeoutSeconds/);
+  assert.equal(sign.mock.callCount(), 0);
+  const { headers } = await pay([...badTimeouts, offer]);
+  assert.deepEqual(JSON.parse(Buffer.from(headers['PAYMENT-SIGNATURE'], 'base64')).accepted, offer);
+  assert.equal(sign.mock.callCount(), 1);
 });
 
 test('a malformed URL and a shop outage are not reported as a mismatch', async () => {

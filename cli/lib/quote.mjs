@@ -60,6 +60,10 @@ function readOffers(protocol, items, read) {
   return { protocol, offers, ...(skipped && { skipped }) };
 }
 
+export function hasValidX402Timeout(offer) {
+  return Number.isSafeInteger(offer?.maxTimeoutSeconds) && offer.maxTimeoutSeconds > 0;
+}
+
 function x402(doc) {
   const accepts = doc?.accepts ?? [doc];
   if (!Array.isArray(accepts) || !accepts.length) throw new CliError('No x402 offers found.');
@@ -68,7 +72,8 @@ function x402(doc) {
     amount: o.amount ?? o.maxAmountRequired,
     description: o.description ?? doc.resource?.description ?? doc.description,
     expires: o.expires ?? o.expiresAt ?? doc.expires ?? doc.expiresAt,
-    headers: doc.x402Version === 2 && doc.accepts && typeof o.amount === 'string' && o.extra?.areFeesSponsored === true
+    headers: doc.x402Version === 2 && doc.accepts && typeof o.amount === 'string'
+      && o.extra?.areFeesSponsored === true && hasValidX402Timeout(o)
       ? { 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ ...doc, accepts: [o] })).toString('base64') } : null,
   }));
 }
@@ -76,7 +81,7 @@ function x402(doc) {
 function mppHeaders(challenge) {
   const { feePayer, credentialTypes } = challenge.request.methodDetails ?? {};
   // A vault sends a signed transaction for the shop to submit, never the hash of one it submitted.
-  if (feePayer !== true || (credentialTypes !== undefined && !credentialTypes?.includes?.('transaction'))) return null;
+  if (feePayer !== true || (credentialTypes !== undefined && !(Array.isArray(credentialTypes) && credentialTypes.includes('transaction')))) return null;
   try {
     const header = serializeMppChallenge(challenge);
     deserializeMppChallenge(header); // The payment client must be able to read it back.

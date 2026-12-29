@@ -536,7 +536,12 @@ export async function previewOrderFix(sdk, situation, { pick = 'tier', server } 
       });
       if (code !== null) requireRejection(sdk, result, code, expected);
       else if (registration) requireRegistration(sdk, result, method === 'register_invoice' ? 'invoice' : 'mandate');
-      else if (xdrType(simulationValue(sdk, result)) !== (method === 'refund_invoice' ? 'scvI128' : 'scvVoid')) {
+      else if (method === 'refund_invoice') {
+        const value = simulationValue(sdk, result);
+        if (xdrType(value) !== 'scvI128' || sdk.scValToNative(value) !== price) {
+          throw new Error(`Expected a refund of ${price} stroops`);
+        }
+      } else if (xdrType(simulationValue(sdk, result)) !== 'scvVoid') {
         throw new Error(`Unexpected return type for ${method}`);
       }
       return { id, expected, ok: true, verdict: expected, ledger: result.latestLedger };

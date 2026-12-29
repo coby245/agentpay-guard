@@ -173,21 +173,10 @@ try {
   expect('fresh isolated vault deployed', typeof contractId === 'string' && contractId.startsWith('C'), `${contractId} (${EXPLORER_CONTRACT}${contractId})`);
 
   // Verify on-chain contract instance executable WASM hash matches EXPECTED_WASM_SHA256
-  const instanceKey = StellarSdk.xdr.LedgerKey.contractData(
-    new StellarSdk.xdr.LedgerKeyContractData({
-      contract: StellarSdk.Address.fromString(contractId).toScAddress(),
-      key: StellarSdk.xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: StellarSdk.xdr.ContractDataDurability.persistent(),
-    }),
-  );
+  const instanceKey = new StellarSdk.Contract(contractId).getFootprint();
   const ledgerEntries = await rpc.getLedgerEntries(instanceKey);
-  const onChainWasmHash = ledgerEntries.entries?.[0]?.val
-    ?.contractData()
-    ?.val()
-    ?.instance()
-    ?.executable()
-    ?.wasmHash()
-    ?.toString('hex');
+  const executable = ledgerEntries.entries[0].val.contractData.val.instance.executable;
+  const onChainWasmHash = Buffer.from(executable.wasmHash.value).toString('hex');
   expect('on-chain vault executable WASM hash verified via RPC getLedgerEntries', onChainWasmHash === EXPECTED_WASM_SHA256, onChainWasmHash);
 
   const allow = await invokeContract({
@@ -328,7 +317,7 @@ try {
     // Also test non-recording auth enforcement via sendTransaction / auth inspection:
     // Verify the required auth address is strictly the merchant, and submitting without signing auth fails!
     const requiredAuthAddrs = authEntries.map((entry) =>
-      StellarSdk.Address.fromScAddress(entry.credentials().address().address()).toString());
+      StellarSdk.Address.fromScAddress((entry.credentials.addressV2 ?? entry.credentials.address).address).toString());
     const sentUnauth = await rpc.sendTransaction(forged);
     if (sentUnauth.status === 'ERROR') {
       unauthRejectedDetail = `requires merchant auth (${requiredAuthAddrs.join(',')}); unsigned auth rejected at send (${sentUnauth.status})`;
@@ -351,7 +340,7 @@ try {
   const isRefBefore = await simulateRaw(merchant.publicKey(), contractId, 'is_refunded', [bytes32(paidReg.invoiceId)]);
   expect(
     'is_refunded remains false after unauthorized attempt',
-    isRefBefore.result?.retval?.switch().name === 'scvBool' && isRefBefore.result.retval.b() === false,
+    isRefBefore.result?.retval?.type === 'scvBool' && isRefBefore.result.retval.b === false,
     'is_refunded=false',
   );
 
@@ -387,7 +376,7 @@ try {
   );
   expect(
     'is_refunded is true on-chain while gross mandate spend (1.5 XLM) and invoice used flag remain consumed',
-    isRefAfter.result?.retval?.b() === true && mandateAfterRefund.spent === 1.5,
+    isRefAfter.result?.retval?.b === true && mandateAfterRefund.spent === 1.5,
     `is_refunded=true · mandate.spent=${mandateAfterRefund.spent}/${mandateAfterRefund.maxAmount} XLM`,
   );
 

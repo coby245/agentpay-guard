@@ -48,6 +48,7 @@ const {
   rpc,
   NATIVE_SAC,
   invokeContract,
+  parseCheckAuthError,
   addr,
   i128,
   registerMandate,
@@ -166,29 +167,6 @@ async function simulateRaw(sourcePub, contractId, method, args) {
   return rpc.simulateTransaction(tx);
 }
 
-function hasCheckAuthContractError(sim, expectedCode) {
-  if (new RegExp(`Error\\(Contract, #${expectedCode}\\)`).test(String(sim?.error || ''))) {
-    return true;
-  }
-  for (const de of sim?.events || []) {
-    try {
-      const data = de.event().body().v0().data();
-      if (data.switch().name === 'scvVec') {
-        for (const item of data.vec() || []) {
-          if (
-            item.switch().name === 'scvError' &&
-            item.error().switch().name === 'sceContract' &&
-            Number(item.error().contractCode()) === expectedCode
-          ) {
-            return true;
-          }
-        }
-      }
-    } catch {}
-  }
-  return false;
-}
-
 async function signVaultX402AuthEntry({
   contractId,
   entry,
@@ -205,18 +183,20 @@ async function signVaultX402AuthEntry({
     invoiceId: invoiceIdHex,
     networkPassphrase,
   });
-  const signed = await smartSigner.authorizeEntry(entry, undefined, validUntilLedgerSeq, networkPassphrase);
+  // The x402 signer and the transaction builder load separate SDK copies.
+  const authorized = await smartSigner.authorizeEntry(entry, undefined, validUntilLedgerSeq, networkPassphrase);
+  const signed = StellarSdk.xdr.SorobanAuthorizationEntry.fromXdr(authorized.toXdr());
   if (!tamperSig && !swapInvoiceIdHex) return signed;
 
-  const decoded = decodeX402AuthProofScVal(signed.credentials().address().signature());
+  const credentials = signed.credentials.addressV2 ?? signed.credentials.address;
+  const decoded = decodeX402AuthProofScVal(credentials.signature);
   const sig = Buffer.from(decoded.signatureHex, 'hex');
   if (tamperSig) sig[0] ^= 0x01;
-  signed.credentials().address().signature(
-    buildX402AuthProofScVal({
-      invoiceIdHex: swapInvoiceIdHex || decoded.invoiceIdHex,
-      signature: sig,
-    }),
-  );
+  const proof = buildX402AuthProofScVal({
+    invoiceIdHex: swapInvoiceIdHex || decoded.invoiceIdHex,
+    signature: sig,
+  });
+  credentials.signature = StellarSdk.xdr.ScVal.fromXdr(proof.toXdr());
   return signed;
 }
 
@@ -414,21 +394,10 @@ try {
   const contractId = StellarSdk.scValToNative(create.returnValue);
   expect('flagship v6.4 XLM vault deployed', typeof contractId === 'string' && contractId.startsWith('C'), `${contractId} (${EXPLORER_CONTRACT}${contractId})`);
 
-  const instanceKey = StellarSdk.xdr.LedgerKey.contractData(
-    new StellarSdk.xdr.LedgerKeyContractData({
-      contract: StellarSdk.Address.fromString(contractId).toScAddress(),
-      key: StellarSdk.xdr.ScVal.scvLedgerKeyContractInstance(),
-      durability: StellarSdk.xdr.ContractDataDurability.persistent(),
-    }),
-  );
+  const instanceKey = new StellarSdk.Contract(contractId).getFootprint();
   const ledgerEntries = await rpc.getLedgerEntries(instanceKey);
-  const onChainWasmHash = ledgerEntries.entries?.[0]?.val
-    ?.contractData()
-    ?.val()
-    ?.instance()
-    ?.executable()
-    ?.wasmHash()
-    ?.toString('hex');
+  const executable = ledgerEntries.entries[0].val.contractData.val.instance.executable;
+  const onChainWasmHash = Buffer.from(executable.wasmHash.value).toString('hex');
   expect('on-chain executable WASM hash matches local v6.4 WASM byte-for-byte', onChainWasmHash === EXPECTED_WASM_SHA256, onChainWasmHash);
 
   const allow1 = await invokeContract({
@@ -700,7 +669,7 @@ try {
     const simCancelledX402 = await rpc.simulateTransaction(leakedTx);
     expect(
       'x402 __check_auth rejects valid signature on cancelled invoice with InvoiceCancelled (#26)',
-      StellarSdk.rpc.Api.isSimulationError(simCancelledX402) && hasCheckAuthContractError(simCancelledX402, 26),
+      StellarSdk.rpc.Api.isSimulationError(simCancelledX402) && parseCheckAuthError(simCancelledX402) === 'InvoiceCancelled',
       `${String(simCancelledX402.error || '').split('\n')[0]} (inner ContractError=#26)`,
     );
   }
@@ -757,7 +726,7 @@ try {
     const sim2 = await rpc.simulateTransaction(badTxSignedAuth);
     expect(
       'x402 __check_auth rejects wrong transfer amount on-chain with InvoiceMismatch (#12)',
-      StellarSdk.rpc.Api.isSimulationError(sim2) && hasCheckAuthContractError(sim2, 12),
+      StellarSdk.rpc.Api.isSimulationError(sim2) && parseCheckAuthError(sim2) === 'InvoiceMismatch',
       `${String(sim2.error || '').split('\n')[0]} (inner ContractError=#12)`,
     );
   }
@@ -878,11 +847,11 @@ try {
       !StellarSdk.rpc.Api.isSimulationError(sim2) && x402SettleMinFee < 50_000,
       StellarSdk.rpc.Api.isSimulationError(sim2) ? `simError=${sim2.error}` : `minResourceFee=${x402SettleMinFee}`,
     );
-    const contractEvents = (sim2.events || []).filter((de) => de.event().type().name === 'contract');
+    const contractEvents = (sim2.events || []).filter((de) => de.event.type.name === 'contract');
     expect(
       'x402 __check_auth emits strictly 1 contract event (SAC transfer)',
       contractEvents.length === 1 &&
-        contractEvents[0].event().body().v0().topics()[0].sym().toString() === 'transfer',
+        contractEvents[0].event.body.v0.topics[0].sym.toString() === 'transfer',
       `contractEvents=${contractEvents.length}`,
     );
 
@@ -938,7 +907,7 @@ try {
     const simReplay = await rpc.simulateTransaction(replayTx);
     expect(
       'x402 __check_auth blocks replay of settled invoice with InvoiceAlreadyUsed (#10)',
-      StellarSdk.rpc.Api.isSimulationError(simReplay) && hasCheckAuthContractError(simReplay, 10),
+      StellarSdk.rpc.Api.isSimulationError(simReplay) && parseCheckAuthError(simReplay) === 'InvoiceAlreadyUsed',
       `${String(simReplay.error || '').split('\n')[0]} (inner ContractError=#10)`,
     );
   }
@@ -1179,7 +1148,7 @@ try {
       token: NATIVE_SAC,
       owner: owner.publicKey(),
       agent: agent.publicKey(),
-      agentEd25519PubHex: agent.rawPublicKey().toString('hex'),
+      agentEd25519PubHex: Buffer.from(agent.rawPublicKey()).toString('hex'),
       merchant: merchant.publicKey(),
       merchant2: merchant2.publicKey(),
       facilitator: facilitator.publicKey(),
@@ -1264,7 +1233,7 @@ try {
       mandateId: usdcMandate.mandateId,
       mandateTxHash: usdcMandate.txHash,
       zeroBalanceAgentPublicKey: zeroBalanceAgent.publicKey(),
-      zeroBalanceAgentEd25519Hex: zeroBalanceAgent.rawPublicKey().toString('hex'),
+      zeroBalanceAgentEd25519Hex: Buffer.from(zeroBalanceAgent.rawPublicKey()).toString('hex'),
       zeroBalanceConfirmedBeforeAndAfter: true,
       invoiceId: httpX402Result.invoiceId,
       registerInvoiceTxHash: httpX402Result.registerTxHash,

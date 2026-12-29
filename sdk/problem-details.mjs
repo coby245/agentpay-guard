@@ -331,10 +331,10 @@ export function toProblemDetails(input, options = {}) {
     : hasReceipt
       ? (input.enforcementLayer ?? 'delivery_verification')
       : (input.enforcementLayer ?? (SOROBAN_CODE_BY_NAME[code] ? 'layer2_soroban_check_auth' : 'layer1_sdk_presign'));
-  const signedStroops = hasReceipt
-    ? 'settled_see_receipt'
-    : uncertain
-      ? 'unknown_reconcile_before_retry'
+  const signedStroops = uncertain
+    ? 'unknown_reconcile_before_retry'
+    : hasReceipt
+      ? 'settled_see_receipt'
       : '0';
 
   return {

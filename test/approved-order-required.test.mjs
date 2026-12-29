@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
-import { payMppFromVault } from '../x402/vault-mpp.mjs';
+import { createMppStellarChargeChallenge } from '../sdk/mpp-wire.mjs';
+import { createVaultMppCredential, payMppFromVault } from '../x402/vault-mpp.mjs';
 import { payHttp402FromVault } from '../x402/vault-x402.mjs';
 
 const sdk = createRequire(new URL('../x402/vault-mpp.mjs', import.meta.url))('@stellar/stellar-sdk');
@@ -14,6 +15,16 @@ const commitment = {
   sku: 'premium-market-signal', bodyHash: '', amountBoundStroops: '30000000', expiryLedger: '7275845',
 };
 const approvedCommitmentHash = computePurchaseCommitment(commitment);
+
+test('MPP refuses credentialTypes that do not list a transaction before accessing the signer', async () => {
+  const challenge = createMppStellarChargeChallenge({
+    currency: commitment.asset, recipient: commitment.merchant, amountStroops: '1',
+  });
+  for (const credentialTypes of ['transaction', 'transaction-hash', ['hash']]) {
+    challenge.request.methodDetails.credentialTypes = credentialTypes;
+    await assert.rejects(createVaultMppCredential({ challenge }), /credentialTypes/);
+  }
+});
 
 for (const [name, pay] of [['MPP', payMppFromVault], ['x402', payHttp402FromVault]]) {
   const attempt = (order) => {

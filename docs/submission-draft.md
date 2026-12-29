@@ -31,7 +31,7 @@ The demo opens with a recorded run of gpt-6-luna. The buyer approved `premium-ma
 
 AgentPay Guard is a Stellar vault for developers building agents that buy API access or data. It suits repeat purchases of known API products. In one Mainnet run on December 18, 2026, registering and paying a 0.1 XLM invoice cost [about 0.074 XLM in network fees](https://github.com/coby245/agentpay-guard/blob/main/JUDGE.md#what-it-costs). At unchanged rates, we calculate 0.0726417 + 0.0015773 = 0.074219 XLM per order, or 1% of a roughly 7.42 XLM order, excluding approval and setup fees.
 
-The buyer chooses the product before the agent spends. They set a budget and expiry and approve a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. By default, the payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. With invoice-only mode enabled, every agent payment needs a matching, unused invoice and an active mandate with enough budget.
+The buyer chooses the product before the agent spends. They set a budget and expiry and approve a purchase description. The vault stores its hash on-chain. The description covers the merchant, asset, product and HTTP request. The hash also includes the buyer's price limit, and the invoice sets the exact amount. By default, the payment client checks the request before signing. On-chain, the vault checks the merchant and purchase hash when an invoice is registered. With invoice-only mode enabled, every agent payment needs a matching, unused invoice and an active mandate with enough budget.
 
 The vault holds the funds. We tested two HTTP payment protocols, x402 and MPP (Machine Payments Protocol). In both recorded Testnet payments, the agent signed with an unfunded key and a sponsor paid network fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid once.
 
@@ -109,5 +109,9 @@ SpendGuard applies daily and per-payment caps, a merchant allowlist and an emerg
 ## Pilot and limits
 
 As of December 23, 2026, one external developer has self-reported a browser trial in [issue 1](https://github.com/coby245/agentpay-guard/issues/1). They reported passing all 31 checks and rated the wrong-product refusal 5 out of 5 for clarity. They wanted buyer approval before the agent requests a paid resource, but left no detailed critique. We have not independently verified the report. AI coding agents contributed to development and internal testing. The sample merchant serves demo data, and delivery still depends on the merchant. The contract has yet to receive an independent security audit.
+
+On December 29, a tester from outside the team ran an [x402 shop](https://github.com/coby245/agentpay-guard/blob/main/docs/shop-pilot.md) on their own machine and our team ran the buyer. The shop received three payments of 1.5 XLM on Stellar Testnet and refunded one after a simulated HTTP 503 error.
+
+A [public QA report dated December 29](https://github.com/coby245/agentpay-guard/issues/2) flagged "Ready to simulate" on blocked orders, and web v6.6.2 fixed the message.
 
 Other GitHub projects also use the name AgentPay Guard. This entry is `coby245/agentpay-guard`, with the Mainnet vault `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`.

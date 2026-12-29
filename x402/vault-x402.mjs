@@ -7,6 +7,7 @@ import { createEd25519Signer, getNetworkPassphrase } from '@x402/stellar';
 import { ExactStellarScheme } from '@x402/stellar/exact/client';
 import { ExactStellarScheme as ExactStellarFacilitator } from '@x402/stellar/exact/facilitator';
 import { expiryTime } from '../cli/lib/order.mjs';
+import { hasValidX402Timeout } from '../cli/lib/quote.mjs';
 import {
   assertApprovedOrderSupplied,
   canonicalizeQuery,
@@ -253,9 +254,11 @@ export async function payHttp402FromVault({
     return expires === null || expires > Date.now();
   };
   const accepts = Array.isArray(paymentRequired.accepts) ? paymentRequired.accepts : [];
-  // Keep stale prices out of fittingOffers, including its diagnostic fallback.
-  const candidateAccepts = accepts.filter(current);
-  if (accepts.length && !candidateAccepts.length) throw new Error('Quote expiry is invalid or has passed.');
+  // Keep stale prices and invalid timeouts out of fittingOffers, including its diagnostic fallback.
+  const live = accepts.filter(current);
+  if (accepts.length && !live.length) throw new Error('Quote expiry is invalid or has passed.');
+  const candidateAccepts = live.filter(hasValidX402Timeout);
+  if (live.length && !candidateAccepts.length) throw new Error('Quote maxTimeoutSeconds must be a positive integer.');
   if (resolvedExpectedNetwork !== null && !candidateAccepts.some((offer) => offer?.network === resolvedExpectedNetwork)) {
     throw new Error(`Quote network does not match expected network ${resolvedExpectedNetwork}`);
   }

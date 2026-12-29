@@ -44,6 +44,7 @@ The agent never holds the buyer's funds. The buyer can cancel an unpaid invoice,
 git clone https://github.com/coby245/agentpay-guard.git
 cd agentpay-guard
 npm run agent:verify   # checks payments from the 40 runs without installing packages
+npm run shop:verify    # checks 3 invoices, 3 payments and 1 refund on Testnet
 npm run setup:all
 npm run compare        # three orders at the same price, one approved
 npm run judge          # the judge suite, about a minute
@@ -93,6 +94,8 @@ The demo approves a product, has the vault refuse a different one at the same pr
 | **Testnet**: Stellar MPP payment | [1.5 XLM](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703) |
 | **Testnet**: payments made with the Stellar CLI plugin | [MPP, 1.5 XLM](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1) · [x402, 1 XLM](https://stellar.expert/explorer/testnet/tx/784dfd87ef220f1d1cad5da9af5b460aa625273d168903d65d161358b6132a19) |
 | **Testnet**: vault owned by a post-quantum (ML-DSA-65) account | [Approval](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) |
+
+In a separate [x402 shop pilot](docs/shop-pilot.md), a tester from outside the team ran the shop on their own machine and our team ran the buyer. Three vaults each paid 1.5 XLM on Stellar Testnet, and the shop refunded one payment after a simulated failure.
 
 The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allowance-guard/src/lib.rs#L409). The deployed code matches the compiled contract in this repository (WebAssembly, or WASM).
 

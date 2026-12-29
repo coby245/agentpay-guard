@@ -13,6 +13,8 @@ to SHA-256 `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`.
 v6.6 gives trial participants a one-click Judge Cockpit and a visual Tamper Ticket.
 [Frozen v6.4 ledger evidence](evidence-v64-flagship.json) · [Verification boundaries](SECURITY.md#v66-judge-cockpit-verification-boundaries)
 
+In a separate [Testnet shop pilot](shop-pilot.md), a tester from outside the team ran the shop on their own machine and our team ran the buyer.
+
 ## Invitation and consent
 
 Give participants this guide before the demo or recorded results. Ask them to

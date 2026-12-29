@@ -36,7 +36,7 @@ At ledger **6282076**, three unsigned `register_invoice` simulations held the ma
 | --- | --- |
 | [XLM mandate](https://stellar.expert/explorer/testnet/tx/af755292729f52dff359b045ac92e5b9452b3b78b71e8c2b9547af6435144f80) and [paid invoice](https://stellar.expert/explorer/testnet/tx/af80c61bb80e0ee51b3e8019f8f182cc13c98c7e54e565b963f62f16878ca272) | A 20 XLM mandate approved the product, and the vault paid 1.5 XLM. |
 | [Merchant refund](https://stellar.expert/explorer/testnet/tx/49581c63b68438cf5638d52535cd6c3727274016a224411ae7aa0dd821233140) | 1.5 XLM returned to the vault, gross caps stayed consumed, and a duplicate refund was rejected with `#23` in simulation. |
-| [Owner invoice cancellation](https://stellar.expert/explorer/testnet/tx/7dd272e6255272cee3f3ef159a53e62211e07384843b013a1b7dc2c1bcd2b9cf) | Subsequent invoice spending and an existing x402 proof both failed with `#26` in simulation. A different merchant was denied with `#27`. |
+| [Owner invoice cancellation](https://stellar.expert/explorer/testnet/tx/7dd272e6255272cee3f3ef159a53e62211e07384843b013a1b7dc2c1bcd2b9cf) | Both `spend_invoice` and an x402 payment signed after cancellation failed with `#26` in simulation. A different merchant was denied with `#27`. |
 | [Sponsored XLM transfer](https://stellar.expert/explorer/testnet/tx/99b153e7fed7df5deea945f98ecef37e0d74162a51c4873f0692ca8c09790f86) | The vault paid 1.5 XLM. The signed simulation measured **20,489 stroops** of minimum resource fee, **40.98%** of the 50,000-stroop Stellar Exact ceiling. |
 | [Circle Testnet USDC settlement (`x402 v2`)](https://stellar.expert/explorer/testnet/tx/569cbcc13b9fd14bd6cbfac8a5e636895c0ccd481b2be317e9f592ed5ad86d0c) | The hosted x402.org facilitator sponsored payment of **0.01 USDC** from the vault. The HTTP capture shows **402 → 200**, replay **402**, vault balance **1.00 → 0.99 USDC**, and the agent key at **0 XLM / 0 USDC**. |
 | [Stellar MPP Smart-Account settlement (`draft-stellar-charge-00`)](https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703) | [MPP Vault `CCXAMQLQ…TPO6`](https://stellar.expert/explorer/testnet/contract/CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6) settled **1.50 XLM** over `WWW-Authenticate: Payment` → `Authorization: Payment` (`did:pkh:stellar:testnet:CCXA…TPO6`) → `HTTP 200` + `Payment-Receipt`, while zero-balance agent `GAI2BF…M23O` stayed `404` on Horizon before and after. [MPP evidence](evidence-v66-mpp.json) |
@@ -272,6 +272,7 @@ Spending limits, pre-approved invoices and request-bound payments for agents on 
   token-scoped rules for AI agents at framework level ([docs](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)).
 - **SpendGuard** (Stellar Hacks, Apr 2026) built Soroban agent payments with
   daily/per-transaction caps, merchant whitelist, pause, USDC and x402 ([repo](https://github.com/deegalabs/stellar-402-spendguard)).
+- **[Veto402](https://github.com/MuhamadHamzah/Veto402/blob/9dde8cf30d8de5653ab1b0f65f75052446ad1377/packages/sdk/src/guard.ts#L1154-L1188)** lets shops skip invoice registration and uses an off-chain model to score the offer description against the buyer's stated purpose before co-signing, while our contract compares the shop's purchase hash with the hash the buyer approved.
 - **Beaver402** (Stellar, Mainnet since October 2026) binds an x402 payment to
   the HTTP request (method, URL and body hash). Its smart account verifies a merchant-signed challenge
   and the agent's signature, within owner-set merchants and limits
@@ -325,6 +326,8 @@ Spending limits, pre-approved invoices and request-bound payments for agents on 
   AgentPay Guard is a contract-enforced analogue, not an AP2
   implementation — mapping in
   [`docs/purchase-commitment.md`](purchase-commitment.md#mapping-to-ap2-agent-payments-protocol).
+
+See [how AgentPay Guard compares with CounterSign, SoroFence and Keelquota](submission-draft.md#how-it-compares).
 
 AgentPay Guard deliberately extends that base in three ways:
 
@@ -620,7 +623,7 @@ The internal review on 2026-12-16 led to regression tests (`test/security-fixes.
 
 - [Stellar CLI plugin](stellar-cli.md): the `stellar agentpay` commands, separate from `bin/agentpay-guard.mjs`
 - [Security and resource audit](SECURITY.md)
-- [Submission draft](submission-draft.md) · [Team workflow](team-workflow.md) · [Developer pilot protocol](pilot.md)
+- [Submission draft](submission-draft.md) · [Team workflow](team-workflow.md) · [Developer pilot protocol](pilot.md) · [Testnet shop pilot](shop-pilot.md)
 - [Stellar Agent Skill (`SKILL.md`)](../skills/agentpay-guard/SKILL.md) · [Unified CLI (`bin/agentpay-guard.mjs`)](../bin/agentpay-guard.mjs)
 - [Dual-Protocol MPP Testnet evidence](evidence-v66-mpp.json) · [Flagship v6.4 x402 evidence](evidence-v64-flagship.json)
 - [`BUILD_LOG.md`](../BUILD_LOG.md) — what was built during the hackathon, with txs
