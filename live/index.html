@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AgentPay Guard | A Stellar vault that refuses invoices for the wrong product</title>
+<title>AgentPay Guard v6.6.1 | A Stellar vault that refuses invoices for the wrong product</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23181A20'/%3E%3Cpath d='M16 5l9 9-9 9-9-9 9-9zm0 4.2L11.2 14 16 18.8 20.8 14 16 9.2z' fill='%23F0B90B'/%3E%3Ccircle cx='16' cy='14' r='2.1' fill='%23F0B90B'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -280,9 +280,36 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   .tamper-table td {border-bottom:0;padding:2px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:right}
   .tamper-table td::before {content:attr(data-label);font:600 10.5px var(--mono);color:var(--muted);text-transform:uppercase;flex:0 0 auto;text-align:left}
 }
-@media(max-width:420px) {.tamper-fields{grid-template-columns:1fr}.version{display:none}}
+@media(max-width:420px) {.tamper-fields{grid-template-columns:1fr}}
 @media(max-width:360px) {.drills,.chaos-grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce) {*,*::before,*::after{scroll-behavior:auto!important;animation:none!important;transition:none!important}}
+#pilotTrialCard {scroll-margin-top:84px}
+#customSimResult.blocked {background:var(--bad-bg);color:var(--bad);border-color:var(--bad-line)}
+.tamper-fields [aria-invalid="true"] {border-color:var(--bad)}
+.quote-guide {margin:8px 0;color:var(--ink-soft)}
+.quote-guide summary {display:flex;align-items:center;color:var(--accent);cursor:pointer}
+.quote-guide summary::before {content:"+";margin-right:.5em}
+.quote-guide[open] summary::before {content:"−"}
+#testnetReview {width:min(510px,94vw);max-height:90dvh;overflow:auto;padding:20px;border:1px solid var(--line-strong);border-radius:14px;background:var(--panel);color:var(--ink)}
+#testnetReview::backdrop {background:rgba(4,9,16,.76)}
+#testnetReview h2 {margin:10px 0}
+#testnetReview dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 16px;padding:14px;border-radius:8px;background:var(--surface)}
+#testnetReview dt {color:var(--muted)}
+#testnetReview dd {margin:0;overflow-wrap:anywhere}
+#testnetReview .actions {justify-content:flex-end;margin-top:14px}
+#testnetReview .check-opt {align-items:flex-start;font-size:14px}
+#testnetReview .check-opt input {margin-top:2px}
+#reviewAddress {font:12.5px/1.5 var(--mono)}
+#testnetReview .state,.testnet-warning {color:var(--accent)}
+@media(max-width:420px) {
+  .brand-divider {display:none}
+  .version {display:inline;font-size:10px}
+  .brand {gap:5px;font-size:13px}
+  .top {gap:4px}
+  .nav-right button {padding-inline:8px}
+  #testnetReview dl {grid-template-columns:1fr;gap:4px}
+  #testnetReview dd {margin-bottom:8px}
+}
 </style>
 </head>
 <body>
@@ -291,7 +318,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
     <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l8 8-8 8-8-8 8-8zm0 3.8L7.8 11 12 15.2 16.2 11 12 6.8z" fill="currentColor"/><circle cx="12" cy="11" r="1.7" fill="currentColor"/></svg></span>
     <span>AgentPay Guard</span>
     <span class="brand-divider" aria-hidden="true"></span>
-    <span class="version">v6.6 · Stellar Testnet</span>
+    <span class="version">v6.6.1 · Stellar Testnet</span>
   </div>
   <div class="nav-right">
     <button class="ghost" type="button" id="themeToggle">Switch theme</button>
@@ -489,6 +516,11 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
             <p class="sub" style="margin:0">Modify order parameters or load an attack vector to test pre-sign vs Soroban enforcement.</p>
           </div>
         </div>
+        <details class="quote-guide">
+          <summary>How to read these checks</summary>
+          <p>The quote check compares the price, asset, network and payee. The vault prediction checks the product and request against the buyer’s approval. A simulation tests that prediction on Stellar Testnet.</p>
+          <p>The commitment is a fingerprint of the approved terms, including the price ceiling. A new price alone does not change that ceiling. SKU means product code. XDR is the encoded transaction. One XLM contains 10 million stroops.</p>
+        </details>
         <div id="presetBar" class="preset-strip" aria-label="Order presets">
           <button class="ghost" data-preset="approved-signal" data-active="true" aria-pressed="true" type="button">Approved 1.5 XLM</button>
           <button class="ghost" data-preset="prompt-injected-query" aria-pressed="false" type="button">Query ?tier=pro</button>
@@ -498,11 +530,11 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
           <button class="ghost" data-preset="over-budget-spike" aria-pressed="false" type="button">25 XLM Spike</button>
         </div>
         <div class="tamper-fields">
-          <label for="quote">Amount (XLM)<input id="quote" value="1.5" inputmode="decimal" maxlength="24" autocomplete="off"></label>
+          <label for="quote">Amount (XLM)<input id="quote" aria-describedby="priceResult" value="1.5" inputmode="decimal" maxlength="24" autocomplete="off"></label>
           <label for="tamperSku">Product SKU<input id="tamperSku" value="premium-market-signal" maxlength="256" autocomplete="off"><span id="skuHint" role="status" hidden></span></label>
-          <label for="tamperQuery">URL Query<input id="tamperQuery" placeholder="tier=pro" maxlength="2048" autocomplete="off"></label>
+          <label for="tamperQuery">URL Query<input id="tamperQuery" placeholder="(empty — no query)" maxlength="2048" autocomplete="off"></label>
           <label for="tamperAsset">Quote Asset<select id="tamperAsset"><option>XLM</option><option>USDC</option></select></label>
-          <label for="tamperNetwork">Network<select id="tamperNetwork"><option>stellar:testnet</option><option>stellar:pubnet</option></select></label>
+          <label for="tamperNetwork">Network<select id="tamperNetwork" aria-describedby="customSimResult"><option>stellar:testnet</option><option>stellar:pubnet</option></select></label>
           <label for="tamperMerchant">Payee Address<select id="tamperMerchant"><option value="GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G">Approved Merchant</option><option value="GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF">Unlisted Attacker Address</option></select></label>
         </div>
         <output id="priceResult" aria-live="polite"></output>
@@ -514,11 +546,12 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
           </div>
           <div class="actions">
             <button id="simulateCustomOrder" type="button" disabled>Simulate Order on Stellar Testnet</button>
-            <button id="copyCustomXdr" class="ghost" type="button" disabled>Copy Unsigned XDR</button>
+            <button id="copyCustomXdr" aria-describedby="xdrHelp" class="ghost" type="button" disabled>Copy Unsigned XDR</button>
             <button id="copyProblemJson" class="ghost" type="button" disabled>Copy RFC 9457 JSON</button>
             <span id="customCopyStatus" class="sub" role="status"></span>
           </div>
-          <output id="customSimResult" aria-live="polite">Ready to simulate. No payment is signed or submitted.</output>
+          <output id="customSimResult" aria-live="polite" aria-atomic="true">Checking order…</output>
+          <p class="sub" id="xdrHelp">Copy Unsigned XDR becomes available after a transaction is built. Simulation never signs or sends a payment.</p>
           <div id="xdrCopyFallback" class="copy-fallback" hidden>
             <label for="customXdrText">Unsigned XDR · copy selected text</label>
             <textarea id="customXdrText" readonly></textarea>
@@ -529,7 +562,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
           </div>
         </div>
 
-        <p class="tamper-hash"><strong>v2 Commitment SHA-256</strong><code id="tamperHash">Calculating…</code></p>
+        <p class="tamper-hash"><strong>v2 Order commitment · SHA-256</strong><code id="tamperHash">Calculating…</code></p>
         <table class="tamper-table" aria-label="Approved and quoted fields">
           <thead><tr><th scope="col">Parameter</th><th scope="col">Mandate Bound</th><th scope="col">Quote Input</th><th scope="col">Check</th></tr></thead>
           <tbody id="tamperDiffBody"></tbody>
@@ -631,12 +664,31 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
     </section>
   </section>
 
+  <dialog id="testnetReview" aria-labelledby="reviewTitle" aria-describedby="reviewWarning">
+    <form method="dialog">
+      <span class="state">Stellar Testnet only</span>
+      <h2 id="reviewTitle">Review Testnet action</h2>
+      <dl>
+        <dt>Wallet</dt><dd id="reviewAddress"></dd>
+        <dt>Action</dt><dd id="reviewAction"></dd>
+        <dt>Amount</dt><dd id="reviewAmount"></dd>
+        <dt>Fees</dt><dd id="reviewFees"></dd>
+      </dl>
+      <p id="reviewWarning" class="sub">Use a disposable Testnet account. Never paste a secret key or recovery phrase into this demo.</p>
+      <label class="check-opt"><input id="reviewConsent" type="checkbox"><span>I understand this is Testnet and will not use a real seed or private key.</span></label>
+      <div class="actions">
+        <button class="ghost" id="reviewCancel" value="cancel" type="submit" autofocus>Cancel</button>
+        <button id="reviewContinue" value="confirm" type="submit" disabled>Continue on Testnet</button>
+      </div>
+    </form>
+  </dialog>
   <section class="panel" id="browserWallet" role="tabpanel" aria-labelledby="tabWallet" hidden>
+    <p class="testnet-warning"><strong>Stellar Testnet only.</strong> Use a disposable wallet. The app runs the v6.4 vault contract (WASM). Varial v7 is the optional wallet interface.</p>
     <article id="varialWalletCard" class="card" style="margin-bottom:10px" aria-labelledby="varialTitle">
       <div class="module-head">
         <div>
           <h3 id="varialTitle" style="margin:0">Varial Wallet Buyer Owner Mode (<code>@stellar/varial-sdk v7.0</code>)</h3>
-          <p class="sub" style="margin:2px 0 0">Connect SDF’s Varial (formerly Freighter) browser wallet on Stellar Testnet to deploy a Smart-Account Vault owned by your real <code>G...</code> account while a <code>0 XLM</code> AI agent key signs spend authorizations. Extension is optional — use the 1-Click Auto-Pilot Sandbox below if Varial is not installed.</p>
+          <p class="sub" style="margin:2px 0 0">Connect SDF’s Varial (formerly Freighter) browser wallet on Stellar Testnet to deploy a Smart-Account Vault owned by your disposable <code>G...</code> Testnet account while a <code>0 XLM</code> AI agent key signs spend authorizations. Extension is optional — use the Auto-Pilot Sandbox below if Varial is not installed.</p>
         </div>
         <span id="varialBadge" class="state">Extension Optional</span>
       </div>
@@ -663,7 +715,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
     </div>
     <div class="bento wallet-steps">
       <article class="card"><h3>Testnet accounts</h3><p class="sub">Create an owner, agent, merchant and fee sponsor. Fund the accounts via Friendbot.</p><button id="walletFundBtn" type="button">1. Create &amp; Fund Browser Testnet Sandbox</button></article>
-      <article class="card"><h3>Buyer mandate</h3><p class="sub">Deploy from the v6.4 WASM hash, deposit 10 XLM and authorize the merchant and agent signer.</p><button id="walletDeployBtn" type="button" disabled>2. Deploy Your Own Smart-Account Vault</button></article>
+      <article class="card"><h3>Buyer mandate</h3><p class="sub">Deploy the pinned v6.4 vault contract, deposit 10 XLM and authorize the merchant and agent signer.</p><button id="walletDeployBtn" type="button" disabled>2. Deploy Your Own Smart-Account Vault</button></article>
       <article class="card"><h3>Payment and cancellation</h3><p class="sub">Settle invoice A for 1.5 XLM through the Stellar Asset Contract. Cancel invoice B and verify #26.</p><button id="walletPayBtn" type="button" disabled>3. Settle x402 Smart-Account Payment &amp; Test Kill-Switch</button></article>
       <article class="card"><h3>Merchant refund</h3><p class="sub">Return the 1.5 XLM payment to the vault and retain its gross mandate spend.</p><button id="walletRefundBtn" type="button" disabled>4. Execute On-Chain Merchant Refund</button></article>
     </div>
@@ -771,7 +823,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   </details>
   <footer>
     <span class="foot-status" id="rpcStatus"><span class="dot-live" aria-hidden="true"></span> <span id="rpcStatusText">Testnet RPC not checked yet</span> · WASM 11843f09…712aba (28,638B)</span>
-    <span>AgentPay Guard v6.6 · External pilots: 1 self-reported · 0 independently verified</span>
+    <span>AgentPay Guard v6.6.1 · External pilots: 1 self-reported · 0 independently verified</span>
   </footer>
 </main>
 <script src="stellar-sdk.min.js"></script>
@@ -1170,6 +1222,12 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
   }
   function syncTab() {
+    if (location.hash === '#pilotTrialCard') {
+      $('devTools').open = true;
+      selectTab($('tabCompare'));
+      $('pilotTrialCard').scrollIntoView({ block: 'start' });
+      return;
+    }
     const tab = tabs.find(item => '#' + item.getAttribute('aria-controls') === location.hash);
     if (tab) {
       $('devTools').open = true;
@@ -1234,7 +1292,8 @@ window.addEventListener('online', loadLegacyIfOpen);
   function updatePrice() {
     const match = $('quote').value.trim().match(/^(\d+)(?:[.,](\d{1,7}))?$/);
     const amount = match ? BigInt(match[1]) * 10000000n + BigInt((match[2] || '').padEnd(7, '0')) : 0n;
-    $('priceResult').textContent = amount <= 0n ? 'Enter a positive amount with up to 7 decimal places.'
+    $('priceResult').textContent = !match ? 'Enter a positive number with at most 7 decimal places.'
+      : amount <= 0n ? 'Amount must be greater than 0 XLM.'
       : $('tamperAsset').value !== 'XLM' ? 'The buyer mandate quotes XLM.'
       : amount <= BigInt(evidence.mandate.descriptor.amountBoundStroops) ? 'Within the buyer’s 3 XLM bound.'
       : 'Blocked locally · quote exceeds the 3 XLM bound.';
@@ -1362,7 +1421,7 @@ window.addEventListener('online', loadLegacyIfOpen);
         $('vaultBalance').textContent = fromStroops(state.balance) + ' XLM';
         $('vaultRemaining').textContent = fromStroops(state.remaining_today) + ' XLM';
         $('vaultMode').textContent = state.paused ? 'Paused' : state.invoice_only ? 'Invoice-only' : 'Direct spend enabled';
-        $('vaultLedger').textContent = 'Live · Ledger ' + sim.latestLedger;
+        $('vaultLedger').textContent = 'Live · Vault as of ledger ' + sim.latestLedger + ' · ' + new Date().toLocaleTimeString();
         return { passed: 1, ledger: sim.latestLedger };
       } catch (error) {
         $('vaultBalance').textContent = '—';
@@ -1913,6 +1972,12 @@ window.addEventListener('online', loadLegacyIfOpen);
   let editorRequest = 0;
   let orderRevision = 0;
   let canSimulate = false;
+  let previewStatus = '';
+  function showPreviewStatus() {
+    $('customSimResult').textContent = canSimulate && !navigator.onLine
+      ? 'Offline · Reconnect to simulate on Stellar Testnet.'
+      : previewStatus;
+  }
   let customBusy = false;
   let unsignedXdr = '';
   let problemDetailsJson = '';
@@ -1941,7 +2006,15 @@ window.addEventListener('online', loadLegacyIfOpen);
     $('copyProblemJson').disabled = true;
     $('xdrCopyFallback').hidden = true;
     $('problemCopyFallback').hidden = true;
-    $('customSimResult').textContent = 'Ready to simulate. No payment is signed or submitted.';
+    previewStatus = '';
+    $('customSimResult').textContent = 'Checking order…';
+    $('simulateCustomOrder').textContent = 'Simulate Order on Stellar Testnet';
+    $('customXdrText').value = '';
+    $('tamperHash').removeAttribute('title');
+    $('tamperHash').textContent = 'Checking…';
+    $('quote').removeAttribute('aria-invalid');
+    $('tamperNetwork').removeAttribute('aria-invalid');
+    $('customSimResult').classList.remove('blocked');
     $('customCopyStatus').textContent = '';
     syncSimulationButton();
     updatePrice();
@@ -1987,19 +2060,42 @@ window.addEventListener('online', loadLegacyIfOpen);
         return row;
       });
       $('tamperDiffBody').replaceChildren(...rows);
-      $('tamperHash').textContent = result.hash;
-      $('tamperHash').title = result.hash;
+      const invalid = !result.amountStroops;
+      const wrongNetwork = order.network !== 'stellar:testnet';
+      const blocked = !result.layer1Sdk.allowed || !result.layer2Soroban.expectedAllowed;
+      $('tamperHash').textContent = invalid ? '— Invalid amount' : result.hash;
+      if (!invalid) $('tamperHash').title = result.hash;
+      $('quote').setAttribute('aria-invalid', String(invalid));
+      $('tamperNetwork').setAttribute('aria-invalid', String(wrongNetwork));
       setVerdict('layer1Verdict', result.layer1Sdk.verdict, result.layer1Sdk.allowed, result.layer1Sdk.detail);
       setVerdict('layer2Verdict', 'Predicted ' + result.layer2Soroban.verdict, result.layer2Soroban.expectedAllowed, result.layer2Soroban.detail);
       if (result.layer2Soroban.expectedAllowed) skuHint.textContent = 'Local prediction · ACCEPT';
       const problem = cockpit.formatOrderProblemDetails?.(result) ?? null;
       problemDetailsJson = problem ? JSON.stringify(problem, null, 2) : '';
       $('copyProblemJson').disabled = !problemDetailsJson;
-      canSimulate = Boolean(server && result.amountStroops);
+      canSimulate = Boolean(server && !invalid && !wrongNetwork);
+      $('customSimResult').classList.toggle('blocked', blocked);
+      if (invalid) {
+        previewStatus = 'Blocked · Fix the amount before simulating.';
+      } else if (wrongNetwork) {
+        previewStatus = 'Blocked · Select stellar:testnet. This demo cannot simulate a Mainnet order.';
+      } else if (!server) {
+        previewStatus = 'Simulation unavailable · Testnet RPC is not configured.';
+      } else if (blocked) {
+        $('simulateCustomOrder').textContent = 'Simulate blocked order (unsigned)';
+        const reason = result.layer1Sdk.allowed ? result.layer2Soroban.expectedCode : result.layer1Sdk.code;
+        previewStatus = 'Blocked · ' + reason + '. You can inspect the rejection on Testnet without signing.';
+      } else {
+        previewStatus = 'Ready to simulate. No payment is signed or submitted.';
+      }
+      showPreviewStatus();
     } catch (error) {
       if (revision !== orderRevision) return;
       $('tamperDiffBody').replaceChildren();
-      $('tamperHash').textContent = error.message || String(error);
+      $('tamperHash').textContent = '— Unavailable';
+      $('tamperHash').removeAttribute('title');
+      $('customSimResult').textContent = !rawFile
+        ? 'Unable to check this order · ' + (error.message || String(error)) : localHelp;
       setVerdict('layer1Verdict', 'Unavailable');
       setVerdict('layer2Verdict', 'Unavailable');
     }
@@ -2057,6 +2153,8 @@ window.addEventListener('online', loadLegacyIfOpen);
     $('xdrCopyFallback').hidden = true;
     syncSimulationButton();
     const result = $('customSimResult');
+    previewStatus = '';
+    result.classList.remove('blocked');
     result.textContent = 'Building unsigned envelope and reading Testnet…';
     try {
       const cockpit = await cockpitModule;
@@ -2078,6 +2176,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       if (sdk.rpc.Api.isSimulationError(sim)) {
         const detail = firstError(sim).replace(/^HostError: /, '');
         const code = detail.match(/^Error\(Contract, #(\d+)\)$/)?.[1];
+        result.classList.toggle('blocked', Boolean(code));
         result.textContent = code
           ? 'BLOCKED · ' + (ERRORS[code] || 'Contract error') + ' (#' + code + ')' + ledger
           : 'Simulation inconclusive · ' + (detail || 'Unknown RPC error') + ledger;
@@ -2097,11 +2196,16 @@ window.addEventListener('online', loadLegacyIfOpen);
     editorRequest++;
     $('devTools').open = true;
     $('tabCompare').click();
+    if (/^(?:https?|file):$/.test(location.protocol)) history.replaceState(null, '', '#pilotTrialCard');
     $('pilotTrialCard').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
     $('pilotTrialTitle').focus({ preventScroll: true });
   };
-  window.addEventListener('offline', syncSimulationButton);
-  window.addEventListener('online', syncSimulationButton);
+  function updateSimulationNetwork() {
+    syncSimulationButton();
+    if (previewStatus) showPreviewStatus();
+  }
+  window.addEventListener('offline', updateSimulationNetwork);
+  window.addEventListener('online', updateSimulationNetwork);
   updateTamper();
 
   const ORDER_PICKS = {
@@ -2508,6 +2612,27 @@ window.addEventListener('online', loadLegacyIfOpen);
     if ($('mcpSteps').childElementCount) $('runMcpDemo').click();
   };
 
+  async function confirmTestnet(address, action, amount, fees) {
+    const dialog = $('testnetReview');
+    if (dialog.open || !navigator.onLine || !sdk || network !== sdk.Networks.TESTNET) return false;
+    $('reviewAddress').textContent = address;
+    $('reviewAction').textContent = action;
+    $('reviewAmount').textContent = amount;
+    $('reviewFees').textContent = fees;
+    const consent = $('reviewConsent');
+    const proceed = $('reviewContinue');
+    consent.checked = false;
+    proceed.disabled = true;
+    consent.onchange = () => { proceed.disabled = !consent.checked; };
+    dialog.returnValue = 'cancel';
+    dialog.showModal();
+    await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+    const confirmed = dialog.returnValue === 'confirm' && consent.checked && navigator.onLine;
+    consent.checked = false;
+    proceed.disabled = true;
+    return confirmed;
+  }
+
   const sessionKey = 'apg-v64-browser-wallet';
   const roles = ['owner', 'agent', 'merchant', 'facilitator'];
   const walletButtons = ['walletFundBtn','walletDeployBtn','walletPayBtn','walletRefundBtn'];
@@ -2599,11 +2724,6 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
   }
   async function fundWallet() {
-    if (!wallet) {
-      wallet = { keys: Object.fromEntries(roles.map(role => [role, sdk.Keypair.random().secret()])),
-        done: {}, links: {}, funding: {} };
-      saveWallet();
-    }
     for (const role of roles) {
       if (wallet.funding[role]) continue;
       walletStatus.textContent = 'Friendbot funding · ' + role;
@@ -2800,14 +2920,48 @@ window.addEventListener('online', loadLegacyIfOpen);
     activeWalletStep = undefined;
     renderWallet();
   }
-  walletButtons.forEach((id, index) => {
-    $(id).onclick = () => walletAction(() => runWalletStep(index));
-  });
-  $('walletAutoBtn').onclick = () => walletAction(async () => {
-    for (const [index, complete] of walletProgress().entries()) {
-      if (!complete) await runWalletStep(index);
+  async function reviewSandbox(steps) {
+    // Prepare a public address for the review. Cancel leaves no stored credentials.
+    const accounts = wallet ?? {
+      keys: Object.fromEntries(roles.map(role => [role, sdk.Keypair.random().secret()])),
+      done: {}, links: {}, funding: {},
+    };
+    const owner = sdk.Keypair.fromSecret(accounts.keys.owner).publicKey();
+    const actions = [
+      'Fund disposable accounts with Friendbot',
+      'Deploy and configure the vault',
+      'Pay invoice A and cancel B',
+      'Refund invoice A to this vault',
+    ];
+    const amounts = [
+      'Friendbot test funds only',
+      accounts.done.deposit ? 'Deposit already confirmed' : 'Deposit 10 XLM',
+      accounts.done.settle ? 'Payment already confirmed' : 'Pay 1.5 XLM',
+      'Return 1.5 XLM',
+    ];
+    const approved = await confirmTestnet(
+      'Browser sandbox · Owner ' + owner,
+      steps.map(i => actions[i]).join(' → '),
+      steps.map(i => amounts[i]).join(' · '),
+      steps.some(i => i > 0)
+        ? 'Sandbox accounts pay 100 stroops base bid plus variable resource fees per transaction in Testnet XLM.'
+        : 'No wallet fee for Friendbot funding.'
+    );
+    if (!approved) {
+      walletStatus.textContent = 'Sandbox cancelled. No new action was submitted.';
+      return;
     }
+    if (!wallet) {
+      wallet = accounts;
+      saveWallet();
+    }
+    for (const step of steps) await runWalletStep(step);
+  }
+  walletButtons.forEach((id, index) => {
+    $(id).onclick = () => walletAction(() => reviewSandbox([index]));
   });
+  $('walletAutoBtn').onclick = () => walletAction(() =>
+    reviewSandbox(walletProgress().flatMap((complete, index) => complete ? [] : [index])));
   $('walletResetBtn').onclick = () => {
     if (busy || !wallet) return;
     if (wallet.pending && !window.confirm('Discard the local sandbox while a Testnet transaction is awaiting confirmation?')) return;
@@ -2873,8 +3027,8 @@ window.addEventListener('online', loadLegacyIfOpen);
         $('varialBadge').className = 'state';
         $('varialBadge').textContent = conn.fileProtocol ? 'Use Localhost / HTTPS' : 'Not Detected';
         $('varialStatusOut').textContent = conn.fileProtocol
-          ? (conn.error?.message || 'Open via http://127.0.0.1:4021 or GitHub Pages HTTPS to connect a browser wallet extension, or use the 1-Click Sandbox below.')
-          : 'Varial / Freighter extension not detected in this browser. Install Varial (varialwallet.com) or run the 1-Click Auto-Pilot Sandbox right below.';
+          ? (conn.error?.message || 'Open via http://127.0.0.1:4021 or GitHub Pages HTTPS to connect a browser wallet extension, or use the Testnet Sandbox below.')
+          : 'Varial / Freighter extension not detected in this browser. Install Varial (varialwallet.com) or run the Auto-Pilot Sandbox right below.';
         return;
       }
       const verified = await verifyVarialTestnetIdentity(bridge);
@@ -2952,6 +3106,13 @@ window.addEventListener('online', loadLegacyIfOpen);
     const sim = checkSimulation(await server.simulateTransaction(rawTx));
     const assembled = sdk.rpc.assembleTransaction(rawTx, sim).build();
 
+    const approved = await confirmTestnet(
+      'Varial · ' + varialOwnerAddress,
+      stepLabel,
+      stepKey === 'deposit' ? 'Deposit 5 XLM to ' + varialSession.vaultId : '0 XLM transferred in this step',
+      'Maximum fee for this transaction: ' + assembled.fee + ' stroops (Testnet XLM).'
+    );
+    if (!approved) throw new Error('Signature request cancelled.');
     $('varialStatusOut').textContent = 'Approve ' + stepLabel + ' in your Varial popup…';
     const signed = await bridge.signTransaction(assembled.toXDR(), {
       networkPassphrase: network,
@@ -2961,6 +3122,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       throw new Error(signed.error?.message || (stepLabel + ' signing cancelled in Varial.'));
     }
     const parsed = sdk.TransactionBuilder.fromXDR(signed.signedTxXdr, network);
+    if (hex(parsed.hash()) !== hex(assembled.hash())) throw new Error('Signed transaction differs from the reviewed transaction.');
     const txHash = hex(parsed.hash());
     varialSession.pendingHashes[stepKey] = txHash;
     varialSession.pendingMaxTime[stepKey] = Number(parsed.timeBounds?.maxTime || 0);
@@ -3003,7 +3165,18 @@ window.addEventListener('online', loadLegacyIfOpen);
       const cockpit = await cockpitModule;
       const bridge = cockpit.createVarialBridge(window);
 
-      if (!varialSession || varialSession.owner !== varialOwnerAddress || varialSession.completed.mandate) {
+      const resume = varialSession?.owner === varialOwnerAddress && !varialSession.completed.mandate;
+      const approved = await confirmTestnet(
+        'Varial · ' + varialOwnerAddress,
+        'Set up a Testnet vault, allow the merchant and register a 5 XLM mandate. Friendbot may fund an empty account.',
+        resume && varialSession.completed.deposit ? 'Deposit already confirmed' : 'Deposit 5 XLM into the vault',
+        'Variable Testnet network fees. Review the fee for each transaction before signing.'
+      );
+      if (!approved) {
+        $('varialStatusOut').textContent = 'Setup cancelled. No new action was submitted.';
+        return;
+      }
+      if (!resume) {
         varialSession = {
           owner: varialOwnerAddress,
           salt: crypto.getRandomValues(new Uint8Array(32)),

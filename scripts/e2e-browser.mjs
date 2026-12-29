@@ -508,6 +508,83 @@ async function checkPreset(page) {
   }, 'tampered-query commitment and Soroban verdict');
 }
 
+async function checkQuoteStates(page) {
+  const change = async (id, value, reason) => {
+    await page.evaluate(([id, value]) => {
+      const field = document.getElementById(id);
+      field.value = value;
+      field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input'));
+    }, [id, value]);
+    await poll(async () => (await content(page, '#customSimResult'))?.startsWith('Blocked') &&
+      (await content(page, '#layer1Verdict'))?.includes(reason), 'quote state ' + reason);
+    assert.ok(await exists(page, '#copyCustomXdr:disabled'));
+  };
+  for (const amount of ['-5', '0', '0.00000001']) {
+    await change('quote', amount, 'InvalidQuoteAmount');
+    assert.ok(await exists(page, '#simulateCustomOrder:disabled'));
+    assert.ok(await exists(page, '#tamperHash:not([title])'));
+    assert.match(await content(page, '#tamperHash'), /Invalid amount/);
+  }
+  await change('quote', '999999999999999999999', 'QuoteAmountExceeded');
+  assert.ok(await exists(page, '#simulateCustomOrder:enabled'));
+  assert.match(await content(page, '#simulateCustomOrder'), /blocked order .*unsigned/);
+  await page.click('[data-preset="approved-signal"]');
+  await change('tamperNetwork', 'stellar:pubnet', 'QuoteNetworkMismatch');
+  assert.ok(await exists(page, '#simulateCustomOrder:disabled'));
+  assert.match(await content(page, '#customSimResult'), /stellar:testnet/);
+  await page.click('[data-preset="approved-signal"]');
+  await poll(async () => (await content(page, '#customSimResult'))?.startsWith('Ready to simulate'), 'valid order restored');
+  assert.ok(await exists(page, '#simulateCustomOrder:enabled'));
+  assert.ok(await exists(page, '#tamperQuery[placeholder*="empty"]'));
+}
+
+async function checkSandboxReview(page) {
+  for (const button of ['#walletFundBtn', '#walletAutoBtn']) {
+    await page.click(button);
+    await poll(() => exists(page, '#testnetReview[open]'), 'sandbox review');
+    assert.ok(await exists(page, '#reviewContinue:disabled'));
+    assert.match(await content(page, '#reviewAddress'), /Owner G[A-Z2-7]{55}/);
+    if (button === '#walletAutoBtn') {
+      assert.match(await content(page, '#reviewAmount'), /10 XLM.*1\.5 XLM/);
+      assert.match(await content(page, '#reviewFees'), /resource fees/);
+    }
+    await page.click('#reviewConsent');
+    assert.ok(await exists(page, '#reviewContinue:enabled'));
+    await page.click('#reviewCancel');
+    await poll(async () => (await content(page, '#walletStatus'))?.includes('cancelled'), 'cancel review');
+    await poll(() => exists(page, '#walletFundBtn:enabled'), 'wallet controls restored after dialog close');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('apg-v64-browser-wallet')), null);
+  }
+}
+
+async function checkVarialReview(page) {
+  // An isolated browser stub only. No extension, funding or signature is needed.
+  await page.evaluate(() => {
+    const sdk = window.StellarSdk;
+    window.reviewTest = { address: sdk.Keypair.random().publicKey(), signatures: 0, network: sdk.Networks.PUBLIC };
+    window.freighterApi = {
+      isConnected: () => ({ isConnected: true }),
+      requestAccess: () => ({ address: window.reviewTest.address }),
+      getNetworkDetails: () => ({ networkPassphrase: window.reviewTest.network }),
+      signTransaction: () => { window.reviewTest.signatures++; throw new Error('Unexpected signature request'); },
+    };
+  });
+  await page.click('#connectVarialBtn');
+  await poll(async () => (await content(page, '#varialBadge')) === 'Switch to Testnet', 'Varial wrong network');
+  assert.ok(await exists(page, '#varialSignMandateBtn:disabled'));
+  await page.evaluate(() => { window.reviewTest.network = window.StellarSdk.Networks.TESTNET; });
+  await page.click('#connectVarialBtn');
+  await poll(() => exists(page, '#varialSignMandateBtn:enabled'), 'Varial Testnet connected');
+  await page.click('#varialSignMandateBtn');
+  await poll(() => exists(page, '#testnetReview[open]'), 'Varial setup review');
+  assert.ok(await exists(page, '#reviewContinue:disabled'));
+  assert.match(await content(page, '#reviewAmount'), /5 XLM/);
+  assert.equal(await content(page, '#reviewAddress'), 'Varial · ' + await page.evaluate(() => window.reviewTest.address));
+  await page.click('#reviewCancel');
+  await poll(async () => (await content(page, '#varialStatusOut'))?.includes('Setup cancelled'), 'Varial cancelled');
+  assert.equal(await page.evaluate(() => window.reviewTest.signatures), 0);
+}
+
 async function checkOrderFix(page) {
   const state = () => page.evaluate(() => ({
     steps: document.querySelectorAll('#orderFixSteps tr').length,
@@ -777,9 +854,14 @@ async function checkViewport(browser, url, viewport, features) {
         'Tab panel did not open: ' + panel);
       await layout(panel);
       if (panel === 'comparison' && (features.expectsCockpit || await exists(page, '#presetBar'))) {
+        await checkQuoteStates(page);
         await checkPreset(page);
         presetsVerified = true;
         await layout('tampered order');
+      }
+      if (panel === 'browserWallet') {
+        await checkSandboxReview(page);
+        await checkVarialReview(page);
       }
       if (panel === 'safetyDrills' && (features.expectsChaos || await exists(page, '#runChaos'))) {
         await checkChaos(page);
@@ -893,6 +975,10 @@ async function checkPublicServer(browser, directory) {
     if (!browser?.driver) return { ok: true, mode: 'static' };
     const report = await checkPage(browser, pubUrl, viewports[1], async (page) => {
       assert.ok(await page.evaluate(() => Boolean(window.StellarSdk)), 'Public server failed to load StellarSdk');
+      await page.evaluate(() => { location.hash = '#pilotTrialCard'; });
+      await page.reload();
+      assert.ok(await page.evaluate(() => document.getElementById('pilotTrialCard').getClientRects().length > 0),
+        'Developer trial link must open its panel');
       await page.evaluate(() => { location.hash = '#safetyDrills'; });
       await page.reload();
       assert.ok(await page.evaluate(() => document.getElementById('devTools').open &&
