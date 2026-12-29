@@ -25,6 +25,14 @@ The ledger close times show **10 seconds** from payment to refund (ledgers 64978
 Run `npm run shop:verify` with Node.js 24.8 or newer to check the [seven transactions](evidence-shop-pilot.json) against Horizon.
 No keys or packages are needed. A mismatch exits with code 1. A network error exits with code 2.
 
+## What the seller said
+
+The seller posted [a comment on GitHub](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875) the same day and listed the shop wallet used in this pilot.
+They wrote a small tool to integrate the shop and used the rest of the system as provided.
+They said the first order took about 30 minutes, that it takes some time to learn, and that they plan to use it for their own API.
+The same account also reported the demo page problems in [issue 2](https://github.com/coby245/agentpay-guard/issues/2).
+This is the seller's own account. We have not verified the setup time or their plans.
+
 ## What this does not show
 
 The shop did not pay to use AgentPay Guard. The project owner confirmed that the tester is not on the team. The chain cannot prove who controls a wallet or what the buyer received.

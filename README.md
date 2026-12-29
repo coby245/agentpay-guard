@@ -95,7 +95,7 @@ The demo approves a product, has the vault refuse a different one at the same pr
 | **Testnet**: payments made with the Stellar CLI plugin | [MPP, 1.5 XLM](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1) · [x402, 1 XLM](https://stellar.expert/explorer/testnet/tx/784dfd87ef220f1d1cad5da9af5b460aa625273d168903d65d161358b6132a19) |
 | **Testnet**: vault owned by a post-quantum (ML-DSA-65) account | [Approval](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) |
 
-In the [x402 shop pilot](docs/shop-pilot.md), a tester from outside the team ran the shop on their own machine and our team ran the buyer. Three vaults each paid 1.5 XLM on Stellar Testnet. The shop refunded one payment after a simulated failure.
+In the [x402 shop pilot](docs/shop-pilot.md), a tester from outside the team ran the shop on their own machine and our team ran the buyer. Three vaults each paid 1.5 XLM on Stellar Testnet. The shop refunded one payment after a simulated failure. The seller [wrote](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875) that the first order took about 30 minutes to get working and that they plan to use it for their own API.
 
 The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allowance-guard/src/lib.rs#L409). The deployed code matches the compiled contract in this repository (WebAssembly, or WASM).
 

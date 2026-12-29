@@ -115,6 +115,6 @@ As of December 23, 2026, one external developer has self-reported a browser tria
 
 On December 29, a tester from outside the team ran an [x402 shop](https://github.com/coby245/agentpay-guard/blob/main/docs/shop-pilot.md) on their own machine and our team ran the buyer. The shop received three payments of 1.5 XLM on Stellar Testnet and refunded one after a simulated HTTP 503 error.
 
-A [public QA report dated December 29](https://github.com/coby245/agentpay-guard/issues/2) flagged "Ready to simulate" on blocked orders, and web v6.6.2 fixed the message.
+The seller [wrote on GitHub](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875) that they built a small tool to integrate the shop, got the first order working in about 30 minutes and plan to use AgentPay Guard for their own API. They also said it takes some time to learn. We have not verified the setup time or their plans. The same person [reported problems on the demo page](https://github.com/coby245/agentpay-guard/issues/2), including "Ready to simulate" on blocked orders. Web v6.6.2 fixed that message.
 
 Other GitHub projects also use the name AgentPay Guard. This entry is `coby245/agentpay-guard`, with the Mainnet vault `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`.
