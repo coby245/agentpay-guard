@@ -44,7 +44,7 @@ The agent never holds the buyer's funds. The buyer can cancel an unpaid invoice,
 git clone https://github.com/coby245/agentpay-guard.git
 cd agentpay-guard
 npm run agent:verify   # checks payments from the 40 runs without installing packages
-npm run shop:verify    # checks 3 invoices, 3 payments and 1 refund on Testnet
+npm run shop:verify    # checks 4 invoices, 4 payments and 1 refund on Testnet
 npm run setup:all
 npm run compare        # three orders at the same price, one approved
 npm run judge          # the judge suite, about a minute
@@ -95,7 +95,7 @@ The demo approves a product, has the vault refuse a different one at the same pr
 | **Testnet**: payments made with the Stellar CLI plugin | [MPP, 1.5 XLM](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1) · [x402, 1 XLM](https://stellar.expert/explorer/testnet/tx/784dfd87ef220f1d1cad5da9af5b460aa625273d168903d65d161358b6132a19) |
 | **Testnet**: vault owned by a post-quantum (ML-DSA-65) account | [Approval](https://stellar.expert/explorer/testnet/tx/c932f90b66532db1c227d2511503393fa5bb530c113dc7b4bb1ea37c54738fba) |
 
-In the [x402 shop pilot](docs/shop-pilot.md), a tester from outside the team ran the shop on their own machine and our team ran the buyer. Three vaults each paid 1.5 XLM on Stellar Testnet. The shop refunded one payment after a simulated failure. The seller [wrote](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875) that the first order took about 30 minutes to get working and that they plan to use it for their own API.
+In the [x402 shop pilot](docs/shop-pilot.md) on Stellar Testnet, two sellers from outside the team ran shops. Our team bought three times from the first, and that seller refunded one order after a simulated failure. In the fourth order, both the seller and the buyer were from outside the team. Each vault paid 1.5 XLM. The first seller [wrote](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875) that the first order took about 30 minutes to get working and that they plan to use it for their own API.
 
 The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allowance-guard/src/lib.rs#L409). The deployed code matches the compiled contract in this repository (WebAssembly, or WASM).
 
@@ -103,7 +103,7 @@ The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allo
 
 - **The buyer approves each product in advance, and the shop must register invoices.** This suits repeat purchases of known products, not open-ended browsing.
 - **The vault compares hashes. It cannot see what was delivered.** A dishonest shop can register the approved hash and send something else. Refunds depend on the shop.
-- **No one has paid to use AgentPay Guard.** One external developer [reported trying the demo in a browser](https://github.com/coby245/agentpay-guard/issues/1). We have not verified that report. In the shop pilot, our team played the buyer.
+- **No one has paid to use AgentPay Guard.** One external developer [reported trying the demo in a browser](https://github.com/coby245/agentpay-guard/issues/1). We have not verified that report. The shop pilot was small: four orders on Testnet, and our team placed three of them.
 - **The contract has had no independent audit.** Do not keep large sums in it.
 
 Spending limits and pre-approved payments already exist on Stellar, and SegelAI and Mandate402 Vault also check a purchase hash. [How we differ, with links to their code](docs/REFERENCE.md#prior-art)

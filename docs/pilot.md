@@ -13,7 +13,7 @@ to SHA-256 `11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba`.
 v6.6 gives trial participants a one-click Judge Cockpit and a visual Tamper Ticket.
 [Frozen v6.4 ledger evidence](evidence-v64-flagship.json) · [Verification boundaries](SECURITY.md#v66-judge-cockpit-verification-boundaries)
 
-In a separate [Testnet shop pilot](shop-pilot.md), a tester from outside the team ran the shop on their own machine and our team ran the buyer. [Seller's comment](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875)
+In a separate [Testnet shop pilot](shop-pilot.md), two sellers from outside the team ran shops. Our team placed three orders and a buyer from outside the team placed the fourth. [First seller's comment](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875)
 
 ## Invitation and consent
 

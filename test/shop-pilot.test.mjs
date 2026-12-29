@@ -25,6 +25,13 @@ const fixtures = [
     innerHash: '77ef44f77954cbc8a2bfd03cd62f85f6a61f0e3ac3a736bb006a8386ab45ccbe',
     payment: 'UHzz76Q6zlYQvVe+rLehsuy+TbbVHertAMC9BsjvmCYMl0on4y42Y+w1cATG7U37fwKw87s23EaUDQ3dXzbzCg==',
   },
+  {
+    vault: 'AAAAEgAAAAFDYsHRetTJcYwAyFrgs88A8PjHC6OgO7vKXdtOWjg29A==',
+    shop: 'AAAAEgAAAAAAAAAA3ZZVRn7NYUYyZy0NwtRv2eLMpjiDDtlgHaeC67ZSDZA=',
+    registration: 'Q28JPrn1paiqkcow7sdd+QZaakIT/ZJNzHr+LGsflH60qUvhaBkAQ+et0mjJWxHxRuh9C2dRBXwPTSWHop7zBw==',
+    innerHash: '5a08660fce56a44d60d2ff7957b7e6d3001c26213a122466159e6dbb6e6b0501',
+    payment: 'OaSkhZy9mi9Jee7PWksR/V/RUoyLPZqMfIf4WcfLWb+wyzSqrZchEv+glhBVh/25P82rF2Vld0KUdkmuEV1aAA==',
+  },
 ];
 const refundSignature = 'J8DbyK0vRO9Faho1nVVt9xg/+fcaFZI7ZZwMZrscyFv/QAnGQCgDr6ERJouxbxQI4+ETT+Sx66KKJ3Ov0MWgDg==';
 const base64 = hex => Buffer.from(hex, 'hex').toString('base64');
@@ -33,7 +40,8 @@ function fakeHorizon(change = () => {}) {
   const pages = new Map();
   evidence.orders.forEach((order, i) => {
     const { vault, registration, innerHash, payment } = fixtures[i];
-    const shop = 'AAAAEgAAAAAAAAAAs80afO7oKBBeN66w3wjG6tE+dO+d3uFaioZfbAnUtqc=';
+    const seller = order.shop ?? evidence.shop;
+    const shop = fixtures[i].shop ?? 'AAAAEgAAAAAAAAAAs80afO7oKBBeN66w3wjG6tE+dO+d3uFaioZfbAnUtqc=';
     const amount = 'AAAACgAAAAAAAAAAAAAAAADk4cA=';
     // Keep just the two ledger keys from each envelope.
     const address = Buffer.from(vault, 'base64').subarray(4).toString('hex');
@@ -49,8 +57,8 @@ function fakeHorizon(change = () => {}) {
       if (!order[step]) continue;
       const { hash, ledger, time } = order[step];
       const paying = step === 'payment';
-      const source = paying ? evidence.paymentSource : evidence.shop;
-      const [from, to] = paying ? [order.vault, evidence.shop] : [evidence.shop, order.vault];
+      const source = paying ? evidence.paymentSource : seller;
+      const [from, to] = paying ? [order.vault, seller] : [seller, order.vault];
       const op = {
         type: 'invoke_host_function', source_account: source, transaction_hash: hash, transaction_successful: true,
         transaction: {
@@ -72,7 +80,7 @@ function fakeHorizon(change = () => {}) {
   };
 }
 
-test('checks all seven Testnet transactions without network access', async () => {
+test('checks all nine Testnet transactions without network access', async () => {
   const get = fakeHorizon();
   const urls = new Set();
   const result = await verifyShopPilot(evidence, (url, options) => {
@@ -80,7 +88,7 @@ test('checks all seven Testnet transactions without network access', async () =>
     return get(url, options);
   });
   assert.deepEqual(result, { failed: [], unavailable: [] });
-  assert.equal(urls.size, 7);
+  assert.equal(urls.size, 9);
 });
 
 for (const [problem, target, change] of [
@@ -93,6 +101,7 @@ for (const [problem, target, change] of [
   ['wrong purpose', 'register', op => { op.parameters[4].value = ''; }],
   ['missing WASM key', 'payment', op => { op.transaction.envelope_xdr = ''; }],
   ['wrong payment source', 'payment', op => { op.source_account = evidence.shop; }],
+  ['a payment to the other seller', 'payment', op => { op.asset_balance_changes[0].to = evidence.orders[3].shop; }],
   ['wrong asset', 'payment', op => { op.asset_balance_changes[0].asset_type = 'credit_alphanum4'; }],
   ['wrong amount', 'payment', op => { op.asset_balance_changes[0].amount = '1.5000001'; }],
   ['wrong recipient', 'payment', op => { op.asset_balance_changes[0].to = evidence.paymentSource; }],
@@ -112,10 +121,10 @@ for (const [problem, target, change] of [
 test('distinguishes unavailable Horizon from missing transactions', async () => {
   for (const get of [async () => { throw new Error('offline'); }, async () => new Response(null, { status: 503 })]) {
     const result = await verifyShopPilot(evidence, get);
-    assert.equal(result.unavailable.length, 7);
+    assert.equal(result.unavailable.length, 9);
     assert.equal(result.failed.length, 0);
   }
   const missing = await verifyShopPilot(evidence, async () => new Response(null, { status: 404 }));
-  assert.equal(missing.failed.length, 7);
+  assert.equal(missing.failed.length, 9);
   assert.equal(missing.unavailable.length, 0);
 });

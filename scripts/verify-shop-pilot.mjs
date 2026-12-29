@@ -30,7 +30,8 @@ const bytes32 = hex => xdr(13, 32, Buffer.from(hex, 'hex'));
 
 function checkOperation(e, order, step, records) {
   const { hash, ledger, time } = order[step];
-  const source = step === 'payment' ? e.paymentSource : e.shop;
+  const seller = order.shop ?? e.shop; // Order 4 used another seller.
+  const source = step === 'payment' ? e.paymentSource : seller;
   assert(records?.length === 1, 'expected one operation');
   const [op] = records;
   const tx = op.transaction;
@@ -57,7 +58,7 @@ function checkOperation(e, order, step, records) {
   const args = op.parameters.map(p => Buffer.from(p.value, 'base64'));
   const method = { register: 'register_invoice', payment: 'transfer', refund: 'refund_invoice' }[step];
   assert(args[1]?.equals(symbol(method)), `expected ${method}`);
-  const shop = xdr(18, 0, 0, rawKey(e.shop));
+  const shop = xdr(18, 0, 0, rawKey(seller));
   const amount = xdr(10, 0, 0, 0, 15_000_000); // i128 stroops
   if (step === 'payment') {
     assert(args[2].equals(xdr(18, vault)) && args[3].equals(shop) && args[4].equals(amount), 'wrong transfer arguments');
@@ -73,7 +74,7 @@ function checkOperation(e, order, step, records) {
     return;
   }
   if (step === 'refund') assert(args[2].equals(invoice), 'wrong refund invoice');
-  const [from, to] = step === 'payment' ? [order.vault, e.shop] : [e.shop, order.vault];
+  const [from, to] = step === 'payment' ? [order.vault, seller] : [seller, order.vault];
   const [move] = moves;
   assert(moves.length === 1 && move.type === 'transfer' && move.asset_type === 'native'
     && move.from === from && move.to === to && move.amount === e.amountXlm,
@@ -82,13 +83,13 @@ function checkOperation(e, order, step, records) {
 
 export async function verifyShopPilot(e, fetchFn = fetch) {
   assert(e.network === 'stellar:testnet' && e.amountXlm === '1.5000000' && e.wasmHash === WASM, 'wrong pilot terms');
-  assert(e.orders.length === 3 && new Set(e.orders.map(o => o.vault)).size === 3, 'expected three vaults');
+  assert(e.orders.length === 4 && new Set(e.orders.map(o => o.vault)).size === 4, 'expected four vaults');
   const checks = e.orders.flatMap(order => {
     assert(HEX32.test(order.invoiceId) && HEX32.test(order.purposeHash), 'invalid invoice or purpose hash');
     return ['register', 'payment', ...(order.refund ? ['refund'] : [])].map(step => ({ order, step }));
   });
   const hashes = checks.map(({ order, step }) => order[step]?.hash);
-  assert(hashes.length === 7 && hashes.every(h => HEX32.test(h)) && new Set(hashes).size === 7, 'expected seven different transactions');
+  assert(hashes.length === 9 && hashes.every(h => HEX32.test(h)) && new Set(hashes).size === 9, 'expected nine different transactions');
 
   const failed = [], unavailable = [];
   await Promise.all(checks.map(async ({ order, step }) => {
@@ -122,7 +123,7 @@ if (import.meta.main) {
     for (const msg of failed) console.error('FAIL', msg);
     for (const msg of unavailable) console.error('INCONCLUSIVE  Horizon unavailable', msg);
     process.exitCode = failed.length ? 1 : unavailable.length ? 2 : 0;
-    if (!process.exitCode) console.log('PASS  7 Testnet transactions, 3 invoice registrations, 3 payments of 1.5 XLM and 1 full refund');
+    if (!process.exitCode) console.log('PASS  9 Testnet transactions, 4 invoice registrations, 4 payments of 1.5 XLM and 1 full refund');
   } catch (error) {
     console.error('FAIL', error.message);
     process.exitCode = 1;

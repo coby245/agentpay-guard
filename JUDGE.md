@@ -67,5 +67,5 @@ We measured these fees in one Mainnet run on December 18, 2026. Network fees can
 | --- | --- |
 | Working product | The live demo, `npm run judge` and the [Mainnet payment](https://stellar.expert/explorer/public/tx/9b3874887c106c512da5b66793bb42702edf4424d714e958c4942412c00a38fa) |
 | Innovation | [`register_invoice`](contracts/allowance-guard/src/lib.rs#L409) and the [hash comparison](contracts/allowance-guard/src/lib.rs#L434) · [a shop that sells a different item at the same URL and price](docs/stellar-cli.md#see-a-different-item-refused) · [closest projects](docs/REFERENCE.md#prior-art) |
-| Market fit | [Who it is for and its limits](README.md#limits) · [developer trial](docs/pilot.md) · [Testnet shop pilot with a team-run buyer](docs/shop-pilot.md) |
+| Market fit | [Who it is for and its limits](README.md#limits) · [developer trial](docs/pilot.md) · [Testnet shop pilot with outside sellers and one outside buyer](docs/shop-pilot.md) |
 | Code quality | [Contract tests](contracts/allowance-guard/src) (`npm run test:contract`) · `npm test` · [security notes](docs/SECURITY.md) |
