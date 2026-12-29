@@ -525,6 +525,11 @@ async function checkQuoteStates(page) {
     assert.ok(await exists(page, '#tamperHash:not([title])'));
     assert.match(await content(page, '#tamperHash'), /Invalid amount/);
   }
+  await change('quote', '3.1', 'QuoteAmountExceeded');
+  assert.match(await content(page, '#layer2Verdict'), /blocked by Layer 1/);
+  assert.ok(!await exists(page, '#layer2Verdict.good'));
+  await change('quote', '25', 'QuoteAmountExceeded');
+  assert.match(await content(page, '#layer2Verdict'), /MandateExceeded.*#18/);
   await change('quote', '999999999999999999999', 'QuoteAmountExceeded');
   assert.ok(await exists(page, '#simulateCustomOrder:enabled'));
   assert.match(await content(page, '#simulateCustomOrder'), /blocked order .*unsigned/);
@@ -986,6 +991,23 @@ async function checkPublicServer(browser, directory) {
       await page.click('#jumpTamperBtn');
       assert.ok(await exists(page, '#devTools[open]'), 'Order editor button did not open the developer tools');
       await checkPreset(page);
+      await page.reload();
+      await poll(async () => (await content(page, '#customSimResult'))?.startsWith('Blocked'), 'restore quote draft');
+      assert.equal(await page.evaluate(() => document.getElementById('tamperQuery').value), 'tier=pro');
+      assert.ok(await exists(page, '#copyCustomXdr:disabled'));
+      await page.click('[data-preset="approved-signal"]');
+      await poll(async () => (await content(page, '#customSimResult'))?.startsWith('Ready'), 'clear quote draft');
+      assert.equal(await page.evaluate(() => sessionStorage.getItem('apg-order-draft-v1')), null);
+      const lookup = value => page.evaluate(value => {
+        const input = document.getElementById('ledgerLookup');
+        input.value = value;
+        input.dispatchEvent(new Event('input'));
+        return document.getElementById('lookupLink').getAttribute('href');
+      }, value);
+      assert.equal(await lookup('6499552'), 'https://horizon-testnet.stellar.org/ledgers/6499552');
+      assert.equal(await lookup('A'.repeat(64)), 'https://stellar.expert/explorer/testnet/tx/' + 'a'.repeat(64));
+      assert.match(await lookup('GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF'), /testnet\/account\/G/);
+      for (const invalid of ['0', '4294967296', 'S'.repeat(56), 'https://example.com']) assert.equal(await lookup(invalid), null);
     });
     return report;
   } finally {

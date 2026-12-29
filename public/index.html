@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AgentPay Guard v6.6.1 | A Stellar vault that refuses invoices for the wrong product</title>
+<title>AgentPay Guard v6.6.2 | A Stellar vault that refuses invoices for the wrong product</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%23181A20'/%3E%3Cpath d='M16 5l9 9-9 9-9-9 9-9zm0 4.2L11.2 14 16 18.8 20.8 14 16 9.2z' fill='%23F0B90B'/%3E%3Ccircle cx='16' cy='14' r='2.1' fill='%23F0B90B'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -318,7 +318,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
     <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M12 3l8 8-8 8-8-8 8-8zm0 3.8L7.8 11 12 15.2 16.2 11 12 6.8z" fill="currentColor"/><circle cx="12" cy="11" r="1.7" fill="currentColor"/></svg></span>
     <span>AgentPay Guard</span>
     <span class="brand-divider" aria-hidden="true"></span>
-    <span class="version">v6.6.1 · Stellar Testnet</span>
+    <span class="version">v6.6.2 · Stellar Testnet</span>
   </div>
   <div class="nav-right">
     <button class="ghost" type="button" id="themeToggle">Switch theme</button>
@@ -537,6 +537,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
           <label for="tamperNetwork">Network<select id="tamperNetwork" aria-describedby="customSimResult"><option>stellar:testnet</option><option>stellar:pubnet</option></select></label>
           <label for="tamperMerchant">Payee Address<select id="tamperMerchant"><option value="GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G">Approved Merchant</option><option value="GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF">Unlisted Attacker Address</option></select></label>
         </div>
+        <span id="draftHint" class="sub">Draft stays in this tab. Select Approved to clear it. Use sample data only.</span>
         <output id="priceResult" aria-live="polite"></output>
 
         <div class="decision-console">
@@ -697,6 +698,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         <button id="varialSignMandateBtn" class="ghost" type="button" disabled>Deploy Vault &amp; Sign Mandate via Varial</button>
       </div>
       <output id="varialStatusOut" aria-live="polite">Ready · Click Connect Varial Wallet to detect Varial v7.0 / Freighter, or use the zero-extension sandbox below.</output>
+      <div id="varialWait" hidden></div>
       <ul class="proofs" id="varialLog"></ul>
     </article>
 
@@ -719,10 +721,33 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
       <article class="card"><h3>Payment and cancellation</h3><p class="sub">Settle invoice A for 1.5 XLM through the Stellar Asset Contract. Cancel invoice B and verify #26.</p><button id="walletPayBtn" type="button" disabled>3. Settle x402 Smart-Account Payment &amp; Test Kill-Switch</button></article>
       <article class="card"><h3>Merchant refund</h3><p class="sub">Return the 1.5 XLM payment to the vault and retain its gross mandate spend.</p><button id="walletRefundBtn" type="button" disabled>4. Execute On-Chain Merchant Refund</button></article>
     </div>
-    <div class="card wallet-results"><output id="walletStatus" aria-live="polite">Create a sandbox to begin.</output><p id="walletMetrics" class="mono" hidden></p><ul id="walletLog"></ul></div>
+    <div class="card wallet-results">
+      <output id="walletStatus" aria-live="polite">Create a sandbox to begin.</output>
+      <div id="walletWait" hidden></div>
+      <p id="walletMetrics" class="mono" hidden></p><ul id="walletLog"></ul>
+    </div>
+    <template id="confirmationControls">
+      <div class="actions">
+        <span class="mono" role="timer"></span>
+        <button type="button" class="ghost">Stop waiting</button>
+        <a target="_blank" rel="noopener noreferrer">Check transaction ↗</a>
+      </div>
+      <span class="sub">Stopping only pauses local checks. A submitted transaction can still settle. Keep this tab open.</span>
+    </template>
   </section>
 
   <section class="panel" id="payments" role="tabpanel" aria-labelledby="tabProofs" hidden>
+    <article class="card" aria-labelledby="lookupTitle">
+      <h2 id="lookupTitle">Stellar Testnet lookup</h2>
+      <label for="ledgerLookup">Ledger number, transaction hash, public account or contract
+        <input id="ledgerLookup" maxlength="96" autocomplete="off" spellcheck="false" aria-describedby="lookupHint" placeholder="e.g. 6499552">
+      </label>
+      <p id="lookupHint" class="sub">Public identifiers only. Never enter a secret key. The link opens an external read-only page.</p>
+      <div class="actions">
+        <span id="lookupStatus" role="status"></span>
+        <a id="lookupLink" target="_blank" rel="noopener noreferrer" hidden></a>
+      </div>
+    </article>
     <article id="mcpWalkthrough" class="card mcp-demo" aria-labelledby="mcpTitle">
       <h2 id="mcpTitle">Interactive 5-Tool MCP &amp; Dual-Protocol (<code>x402 v2</code> + <code>MPP</code>) Walkthrough</h2>
       <p class="sub">Inspect simulated JSON-RPC requests and replies alongside recorded Testnet proofs for both <code>x402 v2</code> and Stellar <code>MPP</code> (<code>WWW-Authenticate: Payment</code>).</p>
@@ -823,7 +848,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
   </details>
   <footer>
     <span class="foot-status" id="rpcStatus"><span class="dot-live" aria-hidden="true"></span> <span id="rpcStatusText">Testnet RPC not checked yet</span> · WASM 11843f09…712aba (28,638B)</span>
-    <span>AgentPay Guard v6.6.1 · External pilots: 1 self-reported · 0 independently verified</span>
+    <span>AgentPay Guard v6.6.2 · External pilots: 1 self-reported · 0 independently verified</span>
   </footer>
 </main>
 <script src="stellar-sdk.min.js"></script>
@@ -1195,6 +1220,24 @@ window.addEventListener('online', loadLegacyIfOpen);
   const sdk = window.StellarSdk;
   const flagship = evidence.vault;
   const txBase = 'https://stellar.expert/explorer/testnet/tx/';
+  $('ledgerLookup').oninput = event => {
+    const value = event.target.value.trim();
+    const link = $('lookupLink');
+    const ledger = /^[1-9][0-9]{0,9}$/.test(value) && isLedger(Number(value));
+    const kind = ledger ? 'ledger' : /^[0-9a-f]{64}$/i.test(value) ? 'tx'
+      : sdk?.StrKey?.isValidEd25519PublicKey?.(value) ? 'account'
+      : sdk?.StrKey?.isValidContract?.(value) ? 'contract' : null;
+    link.hidden = !kind;
+    link.removeAttribute('href');
+    link.textContent = '';
+    event.target.setAttribute('aria-invalid', String(Boolean(value && !kind)));
+    $('lookupStatus').textContent = !value ? '' : kind ? 'Valid format · existence unverified'
+      : 'Enter a ledger number, a 64-digit hex hash or a valid G or C address.';
+    if (!kind) return;
+    link.href = ledger ? 'https://horizon-testnet.stellar.org/ledgers/' + value
+      : 'https://stellar.expert/explorer/testnet/' + kind + '/' + (kind === 'tx' ? value.toLowerCase() : value);
+    link.textContent = ledger ? 'Open ledger on Horizon ↗' : 'Open ' + (kind === 'tx' ? 'transaction' : kind) + ' on Stellar Expert ↗';
+  };
   const contractBase = 'https://stellar.expert/explorer/testnet/contract/';
   const systemTheme = matchMedia('(prefers-color-scheme: dark)');
   let selectedTheme;
@@ -1972,6 +2015,34 @@ window.addEventListener('online', loadLegacyIfOpen);
   let editorRequest = 0;
   let orderRevision = 0;
   let canSimulate = false;
+  let quoteBlocked = false;
+  const draftKey = 'apg-order-draft-v1';
+  function rememberDraft(order) {
+    const preset = $('presetBar').querySelector('[aria-pressed=true]')?.dataset.preset;
+    try {
+      if (preset === 'approved-signal') sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, JSON.stringify({ order, preset }));
+    } catch {
+      $('draftHint').textContent = 'Tab storage unavailable. Reloading may discard edits.';
+    }
+  }
+  function restoreDraft() {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(draftKey));
+      if (!draft?.order) return;
+      const fields = Object.entries(orderFields);
+      for (const [name, id] of fields) {
+        const input = $(id);
+        const value = draft.order[name];
+        if (typeof value !== 'string' || /[\r\n]/.test(value)) return;
+        if (input.options ? !Array.from(input.options).some(o => o.value === value) : value.length > input.maxLength) return;
+      }
+      for (const [name, id] of fields) $(id).value = draft.order[name];
+      const chip = [...$('presetBar').querySelectorAll('[data-preset]')].find(b => b.dataset.preset === draft.preset);
+      setActivePresetButton(chip);
+      $('skuHint').hidden = draft.preset !== 'sku-substitution';
+    } catch { /* Tab storage can be disabled. */ }
+  }
   let previewStatus = '';
   function showPreviewStatus() {
     $('customSimResult').textContent = canSimulate && !navigator.onLine
@@ -1999,6 +2070,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   async function updateTamper() {
     const revision = ++orderRevision;
     const order = readOrder();
+    rememberDraft(order);
     canSimulate = false;
     unsignedXdr = '';
     problemDetailsJson = '';
@@ -2068,8 +2140,14 @@ window.addEventListener('online', loadLegacyIfOpen);
       $('quote').setAttribute('aria-invalid', String(invalid));
       $('tamperNetwork').setAttribute('aria-invalid', String(wrongNetwork));
       setVerdict('layer1Verdict', result.layer1Sdk.verdict, result.layer1Sdk.allowed, result.layer1Sdk.detail);
-      setVerdict('layer2Verdict', 'Predicted ' + result.layer2Soroban.verdict, result.layer2Soroban.expectedAllowed, result.layer2Soroban.detail);
-      if (result.layer2Soroban.expectedAllowed) skuHint.textContent = 'Local prediction · ACCEPT';
+      quoteBlocked = !result.layer1Sdk.allowed;
+      if (quoteBlocked && result.layer2Soroban.expectedAllowed) {
+        setVerdict('layer2Verdict', 'Order blocked by Layer 1', undefined,
+          'The vault may register the invoice. This does not authorize payment.');
+      } else {
+        setVerdict('layer2Verdict', 'Predicted ' + result.layer2Soroban.verdict, result.layer2Soroban.expectedAllowed, result.layer2Soroban.detail);
+        if (!blocked) skuHint.textContent = 'Local prediction · ACCEPT';
+      }
       const problem = cockpit.formatOrderProblemDetails?.(result) ?? null;
       problemDetailsJson = problem ? JSON.stringify(problem, null, 2) : '';
       $('copyProblemJson').disabled = !problemDetailsJson;
@@ -2084,7 +2162,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       } else if (blocked) {
         $('simulateCustomOrder').textContent = 'Simulate blocked order (unsigned)';
         const reason = result.layer1Sdk.allowed ? result.layer2Soroban.expectedCode : result.layer1Sdk.code;
-        previewStatus = 'Blocked · ' + reason + '. You can inspect the rejection on Testnet without signing.';
+        previewStatus = 'Blocked · ' + reason + '. Simulation checks invoice registration only. No payment is signed or submitted.';
       } else {
         previewStatus = 'Ready to simulate. No payment is signed or submitted.';
       }
@@ -2182,7 +2260,10 @@ window.addEventListener('online', loadLegacyIfOpen);
           : 'Simulation inconclusive · ' + (detail || 'Unknown RPC error') + ledger;
         return;
       }
-      result.textContent = 'ACCEPT (Unsigned Simulation · Not Submitted) · Invoice ' + simulationInvoice(sim) + ledger;
+      result.classList.toggle('blocked', quoteBlocked);
+      result.textContent = quoteBlocked
+        ? 'BLOCKED by Layer 1 · Unsigned simulation accepted invoice registration only. No payment authorized.' + ledger
+        : 'ACCEPT (Unsigned Simulation · Not Submitted) · Invoice ' + simulationInvoice(sim) + ledger;
     } catch (error) {
       if (revision === orderRevision) result.textContent = 'Simulation unavailable · ' + (error.message || String(error));
     } finally {
@@ -2206,6 +2287,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   }
   window.addEventListener('offline', updateSimulationNetwork);
   window.addEventListener('online', updateSimulationNetwork);
+  restoreDraft();
   updateTamper();
 
   const ORDER_PICKS = {
@@ -2659,7 +2741,8 @@ window.addEventListener('online', loadLegacyIfOpen);
       const state = complete[index] ? 'pass' : activeWalletStep === index ? 'running'
         : failedWalletStep === index ? 'fail' : 'ready';
       const labels = { pass: 'Confirmed', running: 'Running…', fail: 'Retry available', ready: index === next ? 'Ready' : 'Waiting' };
-      setStage(walletStepper[index], state, labels[state]);
+      const pending = wallet?.pending && index === next && !busy;
+      setStage(walletStepper[index], pending ? 'ready' : state, pending ? 'Resume to check' : labels[state]);
     });
     $('walletAutoBtn').disabled = !navigator.onLine || busy || next === -1 || missingSigner;
     $('walletResetBtn').disabled = busy || !wallet;
@@ -2749,6 +2832,40 @@ window.addEventListener('online', loadLegacyIfOpen);
     walletStatus.textContent = 'All four Friendbot accounts funded. Deploy the vault next.';
   }
 
+  // Race one RPC or delay at a time. A stopped lookup must never continue into a send.
+  async function trackConfirmation(panel, hash, operation) {
+    panel.replaceChildren($('confirmationControls').content.cloneNode(true));
+    const stop = panel.querySelector('button');
+    const timer = panel.querySelector('[role=timer]');
+    const start = performance.now();
+    const limit = 60000;
+    let cancel;
+    const interrupted = new Promise((_, reject) => { cancel = reject; });
+    const message = ' A submitted transaction may still settle. Resume this step to check the same hash.';
+    const timeout = new Error('Confirmation still unknown after 60 seconds.' + message);
+    const tick = () => {
+      const elapsed = Math.min(60, Math.floor((performance.now() - start) / 1000));
+      timer.textContent = 'Checking confirmation · ' + elapsed + ' / 60 s';
+    };
+    panel.querySelector('a').href = txBase + hash;
+    stop.onclick = () => cancel(new Error('Stopped waiting.' + message));
+    panel.hidden = false;
+    tick();
+    const clock = setInterval(tick, 1000);
+    const deadline = setTimeout(() => cancel(timeout), limit);
+    try {
+      return await operation(run => {
+        if (performance.now() - start >= limit) throw timeout;
+        return Promise.race([run(), interrupted]);
+      });
+    } finally {
+      clearTimeout(deadline);
+      clearInterval(clock);
+      panel.hidden = true;
+      panel.replaceChildren();
+    }
+  }
+
   // Check the exact hash on resume. Only a confirmed failure permits a fresh
   // transaction for the same step. Unknown settlement keeps its explorer link.
   async function walletTx(id, label, role, makeTx, onSuccess = () => {}) {
@@ -2764,19 +2881,22 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
     const pending = wallet.pending;
     if (pending.id !== id) throw new Error('Confirm the previous transaction before continuing.');
-    let result = await server.getTransaction(pending.hash);
-    if (result.status === 'NOT_FOUND' && Date.now() / 1000 < pending.maxTime) {
-      const sent = await server.sendTransaction(sdk.TransactionBuilder.fromXDR(pending.xdr, network));
-      if (sent.status === 'ERROR') {
-        // An earlier broadcast might have landed between lookup and send.
-        result = await server.getTransaction(pending.hash);
-        if (result.status === 'NOT_FOUND') throw new Error(label + ' · submission unconfirmed. Check the hash or retry this step.');
+    const result = await trackConfirmation($('walletWait'), pending.hash, async wait => {
+      let result = await wait(() => server.getTransaction(pending.hash));
+      if (result.status === 'NOT_FOUND' && Date.now() / 1000 < pending.maxTime) {
+        const sent = await wait(() => server.sendTransaction(sdk.TransactionBuilder.fromXDR(pending.xdr, network)));
+        if (sent.status === 'ERROR') {
+          // An earlier broadcast might have landed between lookup and send.
+          result = await wait(() => server.getTransaction(pending.hash));
+          if (result.status === 'NOT_FOUND') throw new Error(label + ' · submission unconfirmed. Check the hash or retry this step.');
+        }
       }
-    }
-    for (let i = 0; i < 24 && result.status === 'NOT_FOUND'; i++) {
-      await sleep(2000);
-      result = await server.getTransaction(pending.hash);
-    }
+      for (let i = 0; i < 24 && result.status === 'NOT_FOUND'; i++) {
+        await wait(() => sleep(2000));
+        result = await wait(() => server.getTransaction(pending.hash));
+      }
+      return result;
+    });
     if (result.status === 'FAILED') {
       wallet.links[label + ' (failed)'] = pending.hash;
       wallet.pending = null;
@@ -2930,7 +3050,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     const actions = [
       'Fund disposable accounts with Friendbot',
       'Deploy and configure the vault',
-      'Pay invoice A and cancel B',
+      accounts.done.settle ? 'Check cancellation of B · invoice A is already paid' : 'Pay invoice A and cancel B',
       'Refund invoice A to this vault',
     ];
     const amounts = [
@@ -2941,7 +3061,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     ];
     const approved = await confirmTestnet(
       'Browser sandbox · Owner ' + owner,
-      steps.map(i => actions[i]).join(' → '),
+      (accounts.pending ? 'Resume transaction ' + accounts.pending.hash + ' · ' : '') + steps.map(i => actions[i]).join(' → '),
       steps.map(i => amounts[i]).join(' · '),
       steps.some(i => i > 0)
         ? 'Sandbox accounts pay 100 stroops base bid plus variable resource fees per transaction in Testnet XLM.'
@@ -2964,7 +3084,8 @@ window.addEventListener('online', loadLegacyIfOpen);
     reviewSandbox(walletProgress().flatMap((complete, index) => complete ? [] : [index])));
   $('walletResetBtn').onclick = () => {
     if (busy || !wallet) return;
-    if (wallet.pending && !window.confirm('Discard the local sandbox while a Testnet transaction is awaiting confirmation?')) return;
+    const warning = wallet.pending ? ' Awaiting confirmation for ' + wallet.pending.hash + '. This transaction may still settle.' : '';
+    if (!window.confirm('Reset sandbox? This deletes the disposable keys and progress in this tab. It cannot undo Testnet transactions.' + warning)) return;
     try {
       sessionStorage.removeItem(sessionKey);
       wallet = null;
@@ -3064,32 +3185,26 @@ window.addEventListener('online', loadLegacyIfOpen);
   async function signAndBroadcastViaVarial(bridge, stepKey, stepLabel, buildOpFn, onConfirmed = () => {}) {
     const existingHash = varialSession.pendingHashes[stepKey];
     if (existingHash) {
-      const prev = await server.getTransaction(existingHash);
+      $('varialStatusOut').textContent = 'Checking previous transaction for ' + stepLabel + '…';
+      const prev = await trackConfirmation($('varialWait'), existingHash, async wait => {
+        let polled = await wait(() => server.getTransaction(existingHash));
+        // Until a ledger closes after expiry, a second signature could pay twice.
+        const expired = () => varialSession.pendingMaxTime[stepKey] > 0
+          && Number(polled.latestLedgerCloseTime) > varialSession.pendingMaxTime[stepKey];
+        for (let i = 0; i < 18 && polled.status === 'NOT_FOUND' && !expired(); i++) {
+          await wait(() => sleep(2000));
+          polled = await wait(() => server.getTransaction(existingHash));
+        }
+        if (polled.status !== 'SUCCESS' && polled.status !== 'FAILED' && !(polled.status === 'NOT_FOUND' && expired())) {
+          throw new Error(stepLabel + ' is still unconfirmed (tx ' + existingHash.slice(0, 12) + '…). Resume to check again. Nothing new was signed.');
+        }
+        return polled;
+      });
       if (prev.status === 'SUCCESS') {
         onConfirmed(prev, existingHash);
         delete varialSession.pendingHashes[stepKey];
         varialSession.completed[stepKey] = existingHash;
         return existingHash;
-      }
-      if (prev.status === 'NOT_FOUND') {
-        $('varialStatusOut').textContent = 'Awaiting confirmation for ' + stepLabel + ' (' + existingHash.slice(0, 10) + '…)…';
-        let polled = prev;
-        // Until a ledger closes after its time limit, the signed transaction can still go through. A second one could pay twice.
-        const expired = () => varialSession.pendingMaxTime[stepKey] > 0
-          && Number(polled.latestLedgerCloseTime) > varialSession.pendingMaxTime[stepKey];
-        for (let i = 0; i < 18 && polled.status === 'NOT_FOUND' && !expired(); i++) {
-          await sleep(2000);
-          polled = await server.getTransaction(existingHash);
-        }
-        if (polled.status === 'SUCCESS') {
-          onConfirmed(polled, existingHash);
-          delete varialSession.pendingHashes[stepKey];
-          varialSession.completed[stepKey] = existingHash;
-          return existingHash;
-        }
-        if (polled.status === 'NOT_FOUND' && !expired()) {
-          throw new Error(stepLabel + ' is still unconfirmed (tx ' + existingHash.slice(0, 12) + '…). Wait two minutes, then click again. Nothing new was signed.');
-        }
       }
       delete varialSession.pendingHashes[stepKey];
       delete varialSession.pendingMaxTime[stepKey];
@@ -3128,21 +3243,24 @@ window.addEventListener('online', loadLegacyIfOpen);
     varialSession.pendingMaxTime[stepKey] = Number(parsed.timeBounds?.maxTime || 0);
 
     $('varialStatusOut').textContent = 'Broadcasting ' + stepLabel + ' (' + txHash.slice(0, 10) + '…)…';
-    let sent = await server.sendTransaction(parsed);
-    if (sent?.status === 'TRY_AGAIN_LATER') {
-      await sleep(2000);
-      sent = await server.sendTransaction(parsed);
-    }
-    if (sent?.status === 'ERROR') {
-      delete varialSession.pendingHashes[stepKey];
-      const errCode = sent.errorResult?.toXDR?.('base64') || 'RPC_REJECTED';
-      throw new Error(stepLabel + ' rejected by RPC (' + errCode + ') · tx ' + txHash.slice(0, 12) + '…');
-    }
-    let txRes = await server.getTransaction(txHash);
-    for (let i = 0; i < 24 && txRes.status === 'NOT_FOUND'; i++) {
-      await sleep(2000);
-      txRes = await server.getTransaction(txHash);
-    }
+    const txRes = await trackConfirmation($('varialWait'), txHash, async wait => {
+      let sent = await wait(() => server.sendTransaction(parsed));
+      if (sent?.status === 'TRY_AGAIN_LATER') {
+        await wait(() => sleep(2000));
+        sent = await wait(() => server.sendTransaction(parsed));
+      }
+      if (sent?.status === 'ERROR') {
+        delete varialSession.pendingHashes[stepKey];
+        const errCode = sent.errorResult?.toXDR?.('base64') || 'RPC_REJECTED';
+        throw new Error(stepLabel + ' rejected by RPC (' + errCode + ') · tx ' + txHash.slice(0, 12) + '…');
+      }
+      let txRes = await wait(() => server.getTransaction(txHash));
+      for (let i = 0; i < 24 && txRes.status === 'NOT_FOUND'; i++) {
+        await wait(() => sleep(2000));
+        txRes = await wait(() => server.getTransaction(txHash));
+      }
+      return txRes;
+    });
     if (txRes.status === 'FAILED') {
       delete varialSession.pendingHashes[stepKey];
       throw new Error(stepLabel + ' FAILED on-chain · tx ' + txHash);
