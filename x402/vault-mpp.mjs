@@ -39,6 +39,7 @@ import { parseBody } from '../sdk/guarded-fetch.mjs';
 import { classifySorobanContractError } from '../sdk/problem-details.mjs';
 import { PROBLEM_CONTENT_TYPE } from '../sdk/problem-details.mjs';
 import { createVaultSmartSigner } from './vault-signer.mjs';
+import { acquireFeePayer, FeePayerBusy, withinTimeBounds } from './fee-payer.mjs';
 
 const sdk = createRequire(import.meta.url)('@stellar/stellar-sdk');
 const {
@@ -545,6 +546,13 @@ export async function payMppFromVault({
   };
 }
 
+class PaymentExpired extends Error {
+  constructor(reasonCode, message) {
+    super(message);
+    this.reasonCode = reasonCode;
+  }
+}
+
 class RpcTransportError extends Error {
   constructor(step, cause) {
     super(`Soroban RPC unavailable during ${step}: ${cause?.message || cause}`);
@@ -577,7 +585,7 @@ export async function startLocalMppChargeServer({
   const networkPassphrase = passphraseForNetwork(caip2);
   const resolvedRpcUrl = resolveMppRpcUrl(caip2, rpcUrl);
   const feePayerKP = Keypair.fromSecret(feePayerSecret);
-  const rpcServer = new rpc.Server(resolvedRpcUrl);
+  const rpcServer = new rpc.Server(resolvedRpcUrl, { timeout: 30_000 });
   // Map<challengeId, { state: 'in_flight' | 'ambiguous' | 'settled', txHash, receipt, body, retainUntilMs }>
   const challengeLedger = new Map();
   const usedHashes = new Map();
@@ -744,6 +752,7 @@ export async function startLocalMppChargeServer({
     const slot = { state: 'in_flight', txHash: null, payerVault: null, receipt: null, body: null, retainUntilMs };
     challengeLedger.set(challenge.id, slot);
 
+    let release, maxTime;
     try {
       const did = parseStellarDidPkh(source);
       if (did.network !== caip2) throw new Error('Credential DID network mismatch');
@@ -770,6 +779,16 @@ export async function startLocalMppChargeServer({
       };
       verifyEnvelopeSingleTransferOp(clientTx, expected);
 
+      const checkExpiry = () => {
+        if (expiresMs !== null && Date.now() >= expiresMs) {
+          throw new PaymentExpired('challenge_expired', 'The MPP challenge expired. Request a new quote.');
+        }
+        if (!withinTimeBounds(clientTx.timeBounds)) {
+          throw new PaymentExpired('transaction_expired', 'The transaction is outside its time bounds. Request a new quote.');
+        }
+      };
+      release = await acquireFeePayer(caip2, feePayerKP.publicKey());
+      checkExpiry();
       const sponsorAcc = await rpcServer.getAccount(feePayerKP.publicKey()).catch((e) => {
         throw new RpcTransportError('getAccount', e);
       });
@@ -809,6 +828,8 @@ export async function startLocalMppChargeServer({
       if (Number(preparedTx.fee) > maxFeeStroops) {
         throw new Error(`Settlement fee ${preparedTx.fee} exceeds maxFeeStroops ${maxFeeStroops}`);
       }
+      checkExpiry();
+      maxTime = Number(preparedTx.timeBounds.maxTime);
       preparedTx.sign(feePayerKP);
 
       const txHash = Buffer.from(preparedTx.hash()).toString('hex');
@@ -879,6 +900,16 @@ export async function startLocalMppChargeServer({
       if (slot.state !== 'ambiguous') {
         challengeLedger.delete(challenge.id);
       }
+      if (err instanceof FeePayerBusy) {
+        return sendProblem(res, 503, realm, 'fee-payer-busy', 'Fee Payer Busy', err.message, {
+          reasonCode: 'fee_payer_busy', paymentUncertain: false,
+        });
+      }
+      if (err instanceof PaymentExpired) {
+        return sendProblem(res, 402, realm, 'mpp-challenge-expired', 'Payment Expired', err.message, {
+          reasonCode: err.reasonCode,
+        });
+      }
       if (err instanceof RpcTransportError) {
         return sendProblem(
           res,
@@ -915,18 +946,35 @@ export async function startLocalMppChargeServer({
           ...(slot.state === 'ambiguous' && slot.txHash ? { paymentUncertain: true, txHash: slot.txHash } : {}),
         },
       );
+    } finally {
+      release?.(slot.state === 'ambiguous' ? maxTime : 0);
     }
   });
 
   if (invoices) {
+    let waiting = 0;
     app.post(invoices.path, express.json({ limit: '8kb' }), async (req, res) => {
       res.setHeader('Cache-Control', 'no-store');
+      // Preserve the invoice desk's admission limit while waiting on other users of the account.
+      if (waiting >= 8) return res.status(409).json({ ok: false, code: 'Busy' });
+      waiting++;
+      let release, confirmed = false;
       try {
+        // The merchant signs invoices, even when another account sponsors the transfers.
+        release = await acquireFeePayer(caip2, recipient);
         const result = await invoices.issue(req.body);
+        confirmed = true;
         res.status(result.ok ? 200 : 409).json(result);
-      } catch {
+      } catch (err) {
+        if (err instanceof FeePayerBusy) {
+          return res.status(503).json({ ok: false, code: 'Busy', detail: 'The shop is busy. Try again later.' });
+        }
         // No money moves when an invoice is registered, so the buyer can simply ask again.
         res.status(503).json({ ok: false, code: 'InvoiceNotConfirmed' });
+      } finally {
+        waiting--;
+        // registerInvoice uses a 120 s timeout and does not expose the envelope on a lost response.
+        release?.(confirmed ? 0 : Math.ceil(Date.now() / 1000) + 120);
       }
     }, (err, req, res, next) => { res.status(400).json({ ok: false, code: 'InvalidRequest' }); });
   }

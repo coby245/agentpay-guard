@@ -33,6 +33,7 @@ export async function run({ positionals, io }) {
     );
     if (offer.description) text.push(`  Item    ${offer.description}`);
     if (offer.expires != null) text.push(`  Expires ${offer.expires}`);
+    if (!offer.vaultPayable) text.push(`  Vault   ${offer.vaultReason}`);
   }
   if (data.skipped) text.push('', `Offers skipped because they could not be read: ${data.skipped}`);
   return { data, text: text.map(line => line.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')) };

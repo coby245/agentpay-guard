@@ -18,3 +18,5 @@ test_snapshots/
 /AgentPay-Guard-v6.5.html
 /AgentPay-Guard-v6.6.html
 /pilot-session-result.json
+/order.json
+/examples/order.json

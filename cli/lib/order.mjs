@@ -8,6 +8,7 @@ import {
 } from '../../sdk/purchase-commitment.mjs';
 import { assertValidRfc3339 } from '../../sdk/mpp-wire.mjs';
 import { CliError, refused, usage } from './errors.mjs';
+import { vaultSchemeReason } from './quote.mjs';
 
 export const SCHEMA = 'agentpay-guard/order/1';
 export const NETWORK = 'stellar:testnet';
@@ -137,9 +138,9 @@ export function selectOffer(quote, { asset, merchant, amountBoundStroops, maxTot
     if (!merchantAddress(offer?.payTo) || (merchant && offer.payTo !== merchant)) {
       issues.push('The merchant (payTo) is invalid or different.');
     }
-    const scheme = quote.protocol === 'x402' ? 'exact' : 'stellar/charge';
-    if (offer?.scheme !== scheme) issues.push(`Expected the ${scheme} scheme.`);
-    if (offer?.vaultPayable === false) issues.push(offer.vaultReason
+    const schemeReason = vaultSchemeReason(quote.protocol, offer?.scheme);
+    if (schemeReason) issues.push(schemeReason);
+    else if (offer?.vaultPayable === false) issues.push(offer.vaultReason
       ?? 'A vault can only pay an x402 v2 or MPP offer whose shop sponsors the network fee.');
     if (!validStroops(offer?.amount)) issues.push('The quoted amount must be positive integer stroops.');
     else {

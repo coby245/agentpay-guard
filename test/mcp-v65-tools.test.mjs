@@ -103,6 +103,47 @@ test('check_purchase without a quote can report capacity below the caller budget
   assert.equal(result.limits.mandateRemaining, 2);
 });
 
+test('check_purchase and guarded_fetch both require GET without a body', async () => {
+  for (const bodyHash of ['', 'a'.repeat(64)]) {
+    const commitment = { ...COMMITMENT, bodyHash };
+    const args = { ...PURCHASE, commitment };
+    let gets = 0;
+    const call = setup({
+      readMandateImpl: () => ({ ...MANDATE_STATE, purposeHashHex: computePurchaseCommitment(commitment) }),
+      fetchImpl: () => { gets++; return Response.json({ ok: true }); },
+    });
+    const check = await call('check_purchase', args);
+    const result = await call('guarded_fetch', { ...args, purpose: 'premium' });
+    assert.equal(check.eligible, !bodyHash);
+    assert.equal(result.decision, bodyHash ? 'reject' : 'allow');
+    assert.equal(gets, bodyHash ? 0 : 1);
+    if (bodyHash) {
+      assert.equal(result.code, 'MandateMismatch');
+      assert.match(result.reason, /GET.*without a body/i);
+      assert.deepEqual(check.reasons, [result.reason]);
+    }
+  }
+});
+
+test('a stored Unicode path matches the HTTP pathname without changing its approved hash', async () => {
+  const commitment = { ...COMMITMENT, path: '/free/cà phê' };
+  const hash = computePurchaseCommitment(commitment);
+  const args = { ...PURCHASE, url: `${ORIGIN}${commitment.path}?tier=basic`, commitment };
+  const requests = [];
+  const call = setup({
+    readMandateImpl: () => ({ ...MANDATE_STATE, purposeHashHex: hash }),
+    fetchImpl: url => { requests.push(url); return Response.json({ ok: true }); },
+  });
+  const check = await call('check_purchase', args);
+  assert.equal(check.eligible, true);
+  assert.equal(check.commitmentHash, hash);
+  const result = await call('guarded_fetch', { ...args, purpose: 'premium' });
+  assert.equal(result.decision, 'allow');
+  assert.equal(result.commitmentHash, hash);
+  assert.deepEqual(requests, [new URL(args.url).href]);
+  assert.equal((await call('check_purchase', { ...args, url: PURCHASE.url })).eligible, false);
+});
+
 for (const [label, overrides, patch, reason] of [
   ['changed query', {}, { url: `${PURCHASE.url}&rush=1` }, /url query/],
   ['revoked mandate', { readMandateImpl: () => ({ ...MANDATE_STATE, revoked: true }) }, {}, /revoked/],
@@ -426,6 +467,31 @@ for (const [label, payAdapter] of [
       assert.equal(layer.enforcementLayer, 'settlement_confirmation');
     }
     assert.equal(result.problemDetails.signedStroops, 'unknown_reconcile_before_retry');
+  });
+}
+
+for (const headers of [{ authorization: 'Payment private-credential' }, { 'PAYMENT-SIGNATURE': 'private-credential' }]) {
+  test(`guarded_fetch reconciles a lost signed GET with ${Object.keys(headers)[0]}`, async () => {
+    const methods = [];
+    const result = await setup({
+      localCheckoutUrl: 'http://localhost/pay',
+      payAdapter: undefined,
+      fetchImpl: async (url, init) => {
+        methods.push(init.method ?? 'GET');
+        if (url !== PURCHASE.url) return Response.json({ headers, receipt: { invoiceId: INVOICE } });
+        if (methods.length === 1) return Response.json({ priceXLM: 1.5 }, { status: 402 });
+        throw new Error('disconnected');
+      },
+    })('guarded_fetch', { ...PURCHASE, purpose: 'premium' });
+    assert.deepEqual(methods, ['GET', 'POST', 'GET']);
+    assert.equal(result.receipt.invoiceId, INVOICE);
+    for (const layer of [result, result.problemDetails]) {
+      assert.equal(layer.code, 'PaymentOutcomeUncertain');
+      assert.equal(layer.paymentUncertain, true);
+      assert.equal(layer.signedStroops, 'unknown_reconcile_before_retry');
+      assert.equal(layer.invoiceId, INVOICE);
+    }
+    assert.doesNotMatch(JSON.stringify(result), /private-credential/);
   });
 }
 

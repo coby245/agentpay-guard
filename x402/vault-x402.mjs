@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import express from 'express';
 import { x402Client, x402HTTPClient } from '@x402/fetch';
 import { x402Facilitator } from '@x402/core/facilitator';
-import { createEd25519Signer, getNetworkPassphrase } from '@x402/stellar';
+import { createEd25519Signer, getNetworkPassphrase, getRpcClient } from '@x402/stellar';
 import { ExactStellarScheme } from '@x402/stellar/exact/client';
 import { ExactStellarScheme as ExactStellarFacilitator } from '@x402/stellar/exact/facilitator';
 import { expiryTime } from '../cli/lib/order.mjs';
@@ -15,6 +15,7 @@ import {
   normalizePurchaseDescriptor,
 } from '../sdk/purchase-commitment.mjs';
 import { createVaultSmartSigner } from './vault-signer.mjs';
+import { acquireFeePayer, FeePayerBusy, withinTimeBounds } from './fee-payer.mjs';
 
 const { Transaction, TransactionBuilder, Networks, xdr } = createRequire(import.meta.url)('@stellar/stellar-sdk');
 const TESTNET = 'stellar:testnet';
@@ -100,11 +101,84 @@ export async function startLocalX402Facilitator({
   if (!Number.isSafeInteger(maxTransactionFeeStroops) || maxTransactionFeeStroops < 1) {
     throw new RangeError('Facilitator fee ceiling must be a positive safe integer');
   }
-  const { caip2 } = resolveX402Network(network);
+  const { caip2, passphrase } = resolveX402Network(network);
   const signer = createEd25519Signer(facilitatorSecret, caip2);
-  const facilitator = new x402Facilitator().register(
-    caip2, new ExactStellarFacilitator([signer], { rpcConfig, maxTransactionFeeStroops }),
+  const createFacilitator = source => new x402Facilitator().register(
+    caip2, new ExactStellarFacilitator([source], { rpcConfig, maxTransactionFeeStroops }),
   );
+  const facilitator = createFacilitator(signer);
+
+  async function settle(payload, requirements) {
+    const refuse = (errorReason, errorMessage) => ({
+      success: false, network: caip2, transaction: '', errorReason, errorMessage,
+    });
+    const expired = () => refuse('payment_expired', 'The payment is outside its time bounds. Request a new quote.');
+    let release, timer, pending, closed = false;
+    try {
+      release = await acquireFeePayer(caip2, signer.address);
+      let original;
+      try { original = new Transaction(payload.payload.transaction, passphrase); }
+      catch { return refuse('invalid_exact_stellar_payload_malformed', 'Invalid Stellar transaction.'); }
+      const current = () => withinTimeBounds(original.timeBounds) && [requirements, payload.accepted].every(offer => {
+        const expiry = expiryTime(offer.expires ?? offer.expiresAt);
+        return expiry === null || expiry > Date.now();
+      });
+      if (!current()) return expired();
+      if (requirements.maxTimeoutSeconds != null && !hasValidX402Timeout(requirements)) {
+        return refuse('invalid_timeout', X402_TIMEOUT_ERROR);
+      }
+
+      // The Stellar scheme rebuilds the envelope. Record its actual maxTime before RPC submission,
+      // even if the reply is lost and the scheme returns an empty transaction hash.
+      let expiredBeforeSigning = false;
+      const local = createFacilitator({
+        ...signer,
+        async signTransaction(encoded, options) {
+          const tx = new Transaction(encoded, passphrase);
+          if (closed || !current() || !Number(tx.timeBounds?.maxTime) || !withinTimeBounds(tx.timeBounds)) {
+            expiredBeforeSigning = true;
+            return { error: 'Payment expired.' };
+          }
+          const signed = await signer.signTransaction(encoded, options);
+          if (closed) return { error: 'Payment expired.' };
+          if (!signed.error) pending = { maxTime: Number(tx.timeBounds.maxTime), hash: Buffer.from(tx.hash()).toString('hex') };
+          return signed;
+        },
+      });
+      // The scheme limits poll attempts, but an individual RPC request can outlive them.
+      const timeout = new Promise(resolve => {
+        timer = setTimeout(resolve, Math.min(2_147_483_647, (requirements.maxTimeoutSeconds ?? 60) * 1000));
+      });
+      const result = await Promise.race([local.settle(payload, requirements), timeout]);
+      if (!result) {
+        if (!pending) return refuse('settlement_timeout', 'The payment was not sent. Try again later.');
+        return {
+          ...refuse('settlement_confirmation_timeout', 'Payment status is unknown. Check the transaction before retrying.'),
+          transaction: pending.hash, paymentUncertain: true,
+        };
+      }
+      if (expiredBeforeSigning) return expired();
+      if (result.success || result.extra?.rpcStatus === 'ERROR') pending = null;
+      if (result.errorReason === 'settle_exact_stellar_transaction_failed' && result.transaction) {
+        // The scheme uses the same reason for a confirmed failure and a polling timeout.
+        const lookup = getRpcClient(caip2, rpcConfig).getTransaction(result.transaction).catch(() => null);
+        const status = await Promise.race([lookup, timeout]);
+        if (status?.status === 'FAILED' || status?.status === 'SUCCESS') pending = null;
+        if (status?.status === 'SUCCESS') {
+          return { success: true, network: caip2, payer: result.payer, transaction: result.transaction };
+        }
+      }
+      return result;
+    } catch (err) {
+      if (err instanceof FeePayerBusy) return refuse('fee_payer_busy', err.message);
+      throw err;
+    } finally {
+      closed = true;
+      clearTimeout(timer);
+      release?.(pending?.maxTime);
+    }
+  }
+
   const app = express();
   app.use(express.json({ limit: '256kb' }));
   app.get('/supported', async (_req, res) => res.json(await facilitator.getSupported()));
@@ -121,7 +195,9 @@ export async function startLocalX402Facilitator({
           typeof paymentRequirements.payTo !== 'string') {
         return res.status(400).json({ error: `Invalid Stellar x402 request for ${caip2}` });
       }
-      res.json(await facilitator[action](paymentPayload, paymentRequirements));
+      res.json(action === 'settle'
+        ? await settle(paymentPayload, paymentRequirements)
+        : await facilitator.verify(paymentPayload, paymentRequirements));
     });
   }
   app.use((err, _req, res, _next) => {

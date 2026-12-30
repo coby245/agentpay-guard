@@ -10,10 +10,10 @@ import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { Contract, Networks, TransactionBuilder, nativeToScVal, rpc as stellarRpc } from '@stellar/stellar-sdk';
 import {
-  guardedFetch, paymentEvidence, readBody, toProblemDetails, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_BODY_BYTES,
+  guardedFetch, guardedGetIssue, paymentEvidence, readBody, toProblemDetails, DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_BODY_BYTES,
 } from '../sdk/guarded-fetch.mjs';
 import {
-  computePurchaseCommitment, normalizePurchaseDescriptor, canonicalizeQuery,
+  computePurchaseCommitment, normalizePurchaseDescriptor, canonicalizeQuery, purchasePathname,
 } from '../sdk/purchase-commitment.mjs';
 import { isInvoiceCancelled, loadDeployment, parseExactStroops, readMandate, readContractState, rpc } from '../src/contract.mjs';
 import { listCatalogServices } from '../src/catalog.mjs';
@@ -270,7 +270,7 @@ export function verifyMandateBinding({ url, commitment, mandate }) {
     if (origin !== normalized.origin) {
       reasons.push(`url origin ${origin} != committed origin ${normalized.origin}`);
     }
-    if (u.pathname !== normalized.path) {
+    if (u.pathname !== purchasePathname(normalized.origin, normalized.path)) {
       reasons.push(`url path ${u.pathname} != committed path ${normalized.path}`);
     }
     let urlQuery = null;
@@ -440,7 +440,8 @@ export function createCallTool({
       if (args.commitment && typeof args.commitment === 'object') {
         try {
           normalizedPre = normalizePurchaseDescriptor(args.commitment);
-          if (normalizedPre.method !== 'GET') reasons.push('purchase commitment must authorize GET');
+          const requestIssue = guardedGetIssue(normalizedPre);
+          if (requestIssue) reasons.push(requestIssue);
           if (normalizedPre.network !== expectedDepNetwork) {
             reasons.push(`purchase commitment must authorize ${expectedDepNetwork === 'stellar:pubnet' ? 'Stellar Public Mainnet' : 'Stellar Testnet'}`);
           }
@@ -513,8 +514,10 @@ export function createCallTool({
       const body = localReceipt?.body;
       // Error responses can echo the requested identifiers without finding a payment.
       const found = [200, 202, 503].includes(localReceipt?.status);
+      const refundHash = body?.refund?.status === 'refunded' ? body.refund.txHash : null;
       const identityMatches = (!ids.invoiceId || ids.invoiceId === body?.invoiceId) &&
-        (!ids.txHash || (typeof body?.txHash === 'string' && ids.txHash === body.txHash.toLowerCase()));
+        (!ids.txHash || [body?.txHash, refundHash].some((hash) =>
+          typeof hash === 'string' && ids.txHash === hash.toLowerCase()));
       if (localReceipt && !found) reasons.push(`local receipt lookup returned HTTP ${localReceipt.status}`);
       if (found && !identityMatches) reasons.push('local response does not match the requested receipt identifiers');
       const locallySettled = found && identityMatches && (

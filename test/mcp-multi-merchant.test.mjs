@@ -66,6 +66,31 @@ function setup(overrides = {}) {
   return { callTool, mandateReads, merchantRequests, payments };
 }
 
+test('verify_receipt matches a completed refund by either hash and checks the invoice', async () => {
+  const invoiceId = 'local-order';
+  const txHash = 'ab'.repeat(32);
+  const refundHash = 'cd'.repeat(32);
+  const body = { invoiceId, txHash, refund: { status: 'refunded', txHash: refundHash.toUpperCase() } };
+  const { callTool } = setup({ fetchImpl: async () => Response.json(body) });
+  const lookup = (ids) => callTool('verify_receipt', { localReceiptUrl: 'http://localhost/receipt', ...ids });
+
+  for (const ids of [{ txHash }, { txHash: refundHash }, { invoiceId, txHash: refundHash }]) {
+    const result = await lookup(ids);
+    assert.equal(result.alreadySettled, true);
+    assert.equal(result.safeToRetryWithoutPaying, true);
+    assert.deepEqual(result.localReceipt, { status: 200, body });
+    assert.deepEqual(result.reasons, []);
+  }
+  for (const ids of [{ invoiceId: 'other', txHash: refundHash }, { invoiceId, txHash: 'ef'.repeat(32) }]) {
+    const result = await lookup(ids);
+    assert.equal(result.alreadySettled, false);
+    assert.equal(result.safeToRetryWithoutPaying, false);
+    assert.equal(result.localReceipt, null);
+  }
+  body.refund.status = 'pending';
+  assert.equal((await lookup({ txHash: refundHash })).alreadySettled, false);
+});
+
 test('catalog_list is discoverable as a read-only tool and returns three sample services over stdio', () => {
   const catalogTool = TOOLS.find(({ name }) => name === 'catalog_list');
   assert.equal(catalogTool.annotations.readOnlyHint, true);

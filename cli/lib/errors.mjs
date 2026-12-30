@@ -16,3 +16,10 @@ export class CliError extends Error {
 export const usage = (message) => new CliError(message, { exitCode: 2 });
 export const refused = (message, opts) => new CliError(message, { ...opts, exitCode: 3 });
 export const uncertain = (message, opts) => new CliError(message, { ...opts, exitCode: 4 });
+
+export function shopConnectionError(error) {
+  if (error?.code !== 'ECONNREFUSED' && error?.cause?.code !== 'ECONNREFUSED') return null;
+  return new CliError('The shop refused the connection.', {
+    code: 'ECONNREFUSED', hint: 'Check the address and port, and make sure the shop is running.',
+  });
+}

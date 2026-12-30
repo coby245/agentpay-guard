@@ -79,10 +79,10 @@ test('invoice registers the exact price, original commitment and a 720-ledger ex
   }]);
   assert.equal(data.invoiceId, invoiceId);
   assert.equal(data.payCommand, "stellar agentpay pay 'https://shop.example/signal?a=1&a=2&z=red%20fox' " +
-    `--order 'my order.json' --invoice ${invoiceId} --source agent`);
+    `--order '${file}' --invoice ${invoiceId} --source agent`);
   assert.ok(text.includes(data.payCommand));
   assert.ok(text.some(line => line.startsWith('Invoice ID') && line.includes(invoiceId)));
-  assert.doesNotMatch(JSON.stringify({ data, text }), /private|my-shop/);
+  assert.doesNotMatch(JSON.stringify({ data, text }).replaceAll(file, ''), /private|my-shop|in the order folder/);
 });
 
 test('equivalent URLs match, and the invoice lifetime never extends the order', async t => {
@@ -105,7 +105,7 @@ test('the buyer command quotes literal apostrophes and shell punctuation', async
   const { data } = await issue();
   const quote = process.platform === 'win32' ? "''" : `'"'"'`;
   assert.equal(data.payCommand, `stellar agentpay pay 'https://shop.example/today${quote}s/$stock' ` +
-    `--order 'O${quote}Brien & Co.json' --invoice ${invoiceId} --source agent`);
+    `--order 'shop/O${quote}Brien & Co.json' --invoice ${invoiceId} --source agent`);
 });
 
 test('changed items reach the contract with their own hash and propagate MandateMismatch', async t => {

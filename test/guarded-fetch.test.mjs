@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { guardedFetch, toProblemDetails } from '../sdk/guarded-fetch.mjs';
-import { premiumSignalCommitment } from '../sdk/purchase-commitment.mjs';
+import { computePurchaseCommitment, premiumSignalCommitment } from '../sdk/purchase-commitment.mjs';
 
 const res = (status, body, headers = {}) => ({
   status,
@@ -22,6 +22,45 @@ test('guardedFetch: free resource -> allow, pay never called', async () => {
   assert.equal(payCalls, 0);
   assert.deepEqual(r.data, { signal: 'up' });
 });
+
+test('audit includes the approved commitment on allowed and rejected requests', async () => {
+  const commitment = premiumSignalCommitment({
+    merchant: 'shop', asset: 'XLM', amountBoundStroops: '20000000', expiryLedger: 100,
+  });
+  for (const [priceXLM, decision] of [[1, 'allow'], [3, 'reject']]) {
+    const events = [];
+    const result = await guardedFetch(commitment.origin + commitment.path, {
+      maxAmount: 2, purpose: 'signal', commitment,
+      fetchImpl: (_, init) => init.headers ? Response.json({}) : Response.json({ priceXLM }, { status: 402 }),
+      pay: () => ({ receipt: 'tx' }),
+      audit: event => events.push(event),
+    });
+    assert.equal(result.decision, decision);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].decision, decision);
+    assert.equal(events[0].commitmentHash, computePurchaseCommitment(commitment));
+  }
+});
+
+for (const [label, audit] of [
+  ['synchronous', () => { throw new Error('private detail'); }],
+  ['asynchronous', async () => { throw new Error('private detail'); }],
+]) {
+  test(`${label} audit failures warn once without disclosing details or changing the decision`, async t => {
+    const warn = t.mock.method(console, 'warn', () => {});
+    const result = await guardedFetch('https://m.example/private', {
+      maxAmount: 2, purpose: 'private purpose', audit,
+      fetchImpl: () => Response.json({ ok: true }),
+      pay: () => assert.fail('free request'),
+    });
+    assert.equal(result.decision, 'allow');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(warn.mock.callCount(), 1);
+    const message = warn.mock.calls[0].arguments.join(' ');
+    assert.match(message, /audit/i);
+    assert.doesNotMatch(message, /private|[\r\n]/);
+  });
+}
 
 test('guardedFetch: over-budget 402 -> reject before payment', async () => {
   let payCalls = 0;

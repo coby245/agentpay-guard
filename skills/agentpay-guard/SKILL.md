@@ -40,66 +40,89 @@ Always follow the 5-step MCP sequence:
 2. `mandate_status` — verify remaining mandate allowance and active `purpose_hash` on Soroban RPC.
 3. `check_purchase` — verify candidate `(url, query, sku, quotedAmount)` against the mandate before contacting the merchant.
 4. `guarded_fetch` — execute the Dual-Protocol (`x402 v2` / `MPP`) HTTP `402 → 200` checkout; on rejection, inspect `result.problemDetails` (RFC 9457 `application/problem+json`).
-5. `verify_receipt` — if an upstream `503` or stream timeout occurs after settlement, pass `{ contractId, invoiceId }` (for on-chain Soroban invoice check) or `{ txHash, localReceiptUrl }` before any retry so the agent never double-pays.
+5. `verify_receipt` — after an unclear result, pass `{ contractId, invoiceId }` or `{ txHash, localReceiptUrl }`. If there is no receipt and both chain flags are false, [check the invoice](../../docs/stellar-cli.md#check-an-invoice).
 
-## Self-Contained SDK Quick-Start (`sdk/guarded-fetch.mjs`)
+## Pay one Testnet invoice with the SDK
 
-`guardedFetch` refuses a URL that differs from the approved order, handles quote parsing (`PAYMENT-REQUIRED` for `x402 v2`, `WWW-Authenticate: Payment` for `MPP`, or JSON `402`), enforces `maxAmount` and `commitment` bounds before invoking `pay`, and retries the resource request once with `{ headers }` returned by `pay`:
+Use the buyer's trusted `order.json` and an unpaid invoice from the shop.
+For the [forecast shop](../../docs/stellar-cli.md#sell-your-own-api), stop after `check`, before `pay`.
+Register the invoice in the same PowerShell window. Keep the shop running.
+
+```powershell
+$invoice = node $cli invoice --order examples/order.json --source shop --url $api --sku forecast-v1 --amount 0.37 --json | ConvertFrom-Json
+if (!$invoice.ok) { throw $invoice.message }
+$invoice.invoiceId
+```
+
+Save the code below as `examples/buy.mjs`. From the repository root run
+`node examples/buy.mjs examples/order.json $invoice.invoiceId`. For another MPP shop, pass its
+order file and the 64-hex invoice ID from [invoice registration](../../docs/stellar-cli.md#register-an-invoice-by-hand).
 
 ```js
-import { guardedFetch, toProblemDetails } from './sdk/guarded-fetch.mjs';
+import { currentLedger } from '../cli/lib/ledger.mjs';
+import { readOrder } from '../cli/lib/order.mjs';
+import { formatUnits } from '../cli/lib/quote.mjs';
+import { createStellar } from '../cli/lib/stellar.mjs';
+import { guardedFetch } from '../sdk/guarded-fetch.mjs';
+import { createVaultMppCredential } from '../x402/vault-mpp.mjs';
 
-const commitment = {
-  version: 2,
-  network: 'stellar:testnet',
-  asset: 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC',
-  merchant: 'GDGRPC4HVVMT2NHASQPAKC6PL74QELRVNPNHPFUPGZM26JS4SNMFPC3G',
-  method: 'GET',
-  origin: 'https://merchant.example',
-  path: '/api/signal',
-  query: '',
-  sku: 'premium-market-signal',
-  bodyHash: '',
-  amountBoundStroops: '30000000', // 3.0 XLM ceiling (7 decimals = 10^7 stroops)
-  expiryLedger: '7275845',
-};
+const [file, invoiceId] = process.argv.slice(2);
+export const order = readOrder(file); // Checks the Testnet descriptor and its hash.
+if (order.protocol !== 'mpp' || !/^[a-f0-9]{64}$/.test(invoiceId)) {
+  throw new Error('Use an MPP order and a 64-hex invoice ID.');
+}
+const { vault, descriptor: d } = order;
+export const url = d.origin + d.path + (d.query ? '?' + d.query : '');
+export const maxAmount = formatUnits(d.amountBoundStroops);
+const stellar = createStellar();
 
-const result = await guardedFetch('https://merchant.example/api/signal', {
-  maxAmount: '3',
-  purpose: commitment.sku,
-  commitment,
-  pay: async ({ protocol, mppChallenge, quote, verifyFinalQuote }) => {
-    // Normalizes x402 atomic stroops, MPP challenge.request, or JSON decimal quotes
-    verifyFinalQuote(quote);
+export async function authorize({ atomic, mppChallenge: challenge, verifyFinalQuote, signal }) {
+  const invoice = await stellar.invoke({
+    contractId: vault, source: d.merchant, fn: 'get_invoice', args: { invoice_id: invoiceId }, readOnly: true,
+  });
+  if (invoice?.used !== false || invoice.cancelled !== false || invoice.merchant !== d.merchant
+      || invoice.mandate_id !== order.mandateId || invoice.purpose_hash !== order.purposeHash
+      || BigInt(invoice.amount) !== atomic || atomic > BigInt(order.maxTotalStroops)
+      || !(invoice.expiry_ledger > await currentLedger())) {
+    throw new Error('The invoice is unavailable or does not match this order.');
+  }
+  const request = challenge?.request;
+  if (request?.methodDetails?.network !== d.network || request.currency !== d.asset
+      || request.recipient !== d.merchant) throw new Error('Unexpected MPP offer.');
+  signal?.throwIfAborted();
+  verifyFinalQuote(challenge);
+  const { authorizationHeader } = await createVaultMppCredential({
+    challenge, invoiceId, vaultContractId: vault, agentSecret: await stellar.secret('agent'),
+  });
+  signal?.throwIfAborted();
+  return {
+    headers: { Authorization: authorizationHeader },
+    receipt: { protocol: 'mpp', challengeId: challenge.id, invoiceId },
+  };
+}
 
-    if (protocol === 'mpp') {
-      // Production: use `createVaultMppCredential` from `./x402/vault-mpp.mjs`
-      // (or call `payMppFromVault` directly for standalone one-shot MPP checkout)
-      const { authorizationHeader } = await createMppAuthorization(mppChallenge);
-      return {
-        receipt: { protocol: 'mpp', challengeId: mppChallenge.id },
-        headers: { Authorization: authorizationHeader },
-      };
-    }
-
-    // Production x402 v2: build `PAYMENT-SIGNATURE` via `createVaultX402Client` in `./x402/vault-x402.mjs`
-    // (or call `payHttp402FromVault` directly for standalone one-shot x402 checkout)
-    const { paymentSignatureHeader, invoiceId } = await createX402Signature(quote);
-    return {
-      receipt: { protocol: 'x402', invoiceId },
-      headers: { 'PAYMENT-SIGNATURE': paymentSignatureHeader },
-    };
-  },
-});
-
-if (result.decision === 'reject') {
-  const problem = toProblemDetails(result); // RFC 9457 application/problem+json
-  console.error(problem);
-  if (problem.paymentUncertain) {
-    // Reconcile receipt / Soroban invoice state before retrying!
+export function showResult(result) {
+  console.log({ invoiceId, ...result });
+  const receipt = result.mppReceipt;
+  if (result.decision !== 'allow' || receipt?.method !== 'stellar' || receipt.status !== 'success'
+      || !/^[a-f0-9]{64}$/i.test(receipt.reference)) {
+    console.error('Check the invoice before trying again.');
+    process.exitCode = 1;
   }
 }
+
+if (import.meta.main) {
+  const result = await guardedFetch(url, {
+    maxAmount, commitment: d, purpose: d.sku, pay: authorize, timeoutMs: 90000,
+  });
+  showResult(result);
+}
 ```
+
+The callback returns the invoice ID for lookup. The shop submits the payment on the signed GET.
+Look for HTTP 200 and `mppReceipt.reference` in the result. If the reply is missing or unclear,
+[check the invoice](../../docs/stellar-cli.md#check-an-invoice) before any retry.
+For x402, use [CLI payment](../../docs/stellar-cli.md#agent-payment) with `--invoice INVOICE_ID`.
 
 ## Verification CLI Commands (from repository root)
 

@@ -723,6 +723,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
     </div>
     <div class="card wallet-results">
       <output id="walletStatus" aria-live="polite">Create a sandbox to begin.</output>
+      <button type="button" class="ghost" id="walletRetrySave" hidden>Retry saving progress</button>
       <div id="walletWait" hidden></div>
       <p id="walletMetrics" class="mono" hidden></p><ul id="walletLog"></ul>
     </div>
@@ -777,7 +778,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         <output id="refundExample" aria-live="polite"></output></article>
       <article class="card span-full">
         <h2>Dual-Protocol Stellar MPP (<code>draft-stellar-charge-00</code>) Smart-Account Proof</h2>
-        <p class="sub">HTTP 402 (<code>WWW-Authenticate: Payment</code>) → <code>Authorization: Payment</code> (<code>did:pkh:stellar:testnet:CCXA…TPO6</code>) → HTTP 200 OK + <code>Payment-Receipt</code> · 1.50 XLM settled on Stellar Testnet while AI agent signer <code>GAI2BF…M23O</code> held <strong>0 XLM</strong> (Horizon 404 before &amp; after; Soroban TTL extended past Feb 2027).</p>
+        <p class="sub">HTTP 402 (<code>WWW-Authenticate: Payment</code>) → <code>Authorization: Payment</code> (<code>did:pkh:stellar:testnet:CCXA…TPO6</code>) → HTTP 200 OK + <code>Payment-Receipt</code> · 1.50 XLM settled on Stellar Testnet while AI agent signer <code>GAI2BF…M23O</code> held <strong>0 XLM</strong> (Horizon 404 before &amp; after; Soroban TTL for contracts and records extended to about February 28, 2027).</p>
         <ul class="proofs">
           <li><a href="https://stellar.expert/explorer/testnet/contract/CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6" target="_blank" rel="noopener">MPP Smart-Account Vault · CCXAMQLQKVX3GF4EPEENTDGU47BLP5EZ4YN3K5W7GG3Q27GBTSPHTPO6 ↗</a></li>
           <li><a href="https://stellar.expert/explorer/testnet/tx/4cc8037d2f6b24053c0d9d87673756cf846591b9b5b4f6a8475ea832e570d703" target="_blank" rel="noopener">MPP Sponsored Charge Settlement · 1.5 XLM (0-XLM Agent) · 4cc8037d…0d703 ↗</a></li>
@@ -788,7 +789,7 @@ footer {margin-top:14px;padding:10px 12px;border:1px solid var(--line);border-ra
         <div class="module-head">
           <div>
             <h3>Post-Quantum Cold Owner Smart Account (Protocol 30 <code>CAP-0071-02</code> + <code>CAP-0087 ML-DSA-65</code>)</h3>
-            <p class="sub" style="margin:0">Dual-layer quantum resistance without modifying 1 byte of the 28,638-byte <code>AllowanceGuard</code> Vault WASM: cold treasury governance (<code>PqOwnerAccount</code>, 16,842B) verifies NIST FIPS 204 <code>ML-DSA-65</code> signatures via Protocol 30's native <code>ml_dsa_65_verify</code> host function (mandatory PoP, verified bidirectional <code>bind_vault</code> + <code>invoice_only</code> check, monotonic <code>key_epoch</code> kill-switch, and immutable cold-treasury <code>withdraw</code> recipient lock), while the hot AI agent signs fast <code>Ed25519</code> MPP/x402 payments with <strong>0 XLM</strong> (Horizon 404; Soroban TTL extended past Feb 2027). Browser probe verifies live WASM hashes &amp; contract state; run <code>npm run verify:pq</code> for full 14-tx history &amp; 5 live RPC negative drills.</p>
+            <p class="sub" style="margin:0">Dual-layer quantum resistance without modifying 1 byte of the 28,638-byte <code>AllowanceGuard</code> Vault WASM: cold treasury governance (<code>PqOwnerAccount</code>, 16,842B) verifies NIST FIPS 204 <code>ML-DSA-65</code> signatures via Protocol 30's native <code>ml_dsa_65_verify</code> host function (mandatory PoP, verified bidirectional <code>bind_vault</code> + <code>invoice_only</code> check, monotonic <code>key_epoch</code> kill-switch, and immutable cold-treasury <code>withdraw</code> recipient lock), while the hot AI agent signs fast <code>Ed25519</code> MPP/x402 payments with <strong>0 XLM</strong> (Horizon 404; Soroban TTL for contracts and records extended to about February 28, 2027). Browser probe verifies live WASM hashes &amp; contract state; run <code>npm run verify:pq</code> for full 14-tx history &amp; 5 live RPC negative drills.</p>
           </div>
           <button id="probePqOwnerBtn" class="ghost" type="button">Verify Post-Quantum Owner (CAP-87)</button>
         </div>
@@ -864,6 +865,13 @@ const hexBytes = h => Uint8Array.from(h.match(/../g).map(x => parseInt(x, 16)));
 const ERRORS = {1:'AlreadyInitialized',2:'NotInitialized',3:'Paused',4:'InvalidAmount',
   5:'MerchantNotAllowed',6:'PerTxCapExceeded',7:'DailyCapExceeded',8:'InsufficientBalance',9:'MerchantCapExceeded',10:'InvoiceAlreadyUsed',11:'InvoiceExpired',12:'InvoiceMismatch',13:'InvoiceAlreadyRegistered',14:'InvoiceNotFound',15:'MandateNotFound',16:'MandateMismatch',17:'MandateExpired',18:'MandateExceeded',19:'MandateRevoked',20:'MandateAlreadyRegistered',21:'InvoiceOnlyMode',22:'InvoiceUnpaid',23:'InvoiceAlreadyRefunded',24:'AgentSignerNotSet',25:'UnsupportedAuthContext',26:'InvoiceCancelled',27:'UnauthorizedCancel'};
 const $ = id => document.getElementById(id);
+// Buttons that share an output must also share its request order.
+const latestRequests = new WeakMap();
+function latestFor(element) {
+  const request = {};
+  latestRequests.set(element, request);
+  return () => latestRequests.get(element) === request;
+}
 const isLedger = value => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff;
 function markLastChecked() {
   const status = $('contrastStatus');
@@ -891,6 +899,17 @@ function setRpcStatus(state, ledger) {
     offline: 'Offline · Testnet RPC not reachable',
   }[state] ?? 'Testnet RPC not checked yet';
 }
+const readTimeoutMs = 12000;
+async function boundedRead(promise) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Network read timed out. Try again.')), readTimeoutMs);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 // The footer reports the last real RPC reply, never an assumed connection.
 function trackRpc(server, current = () => true) {
   if (!server) return server;
@@ -898,7 +917,7 @@ function trackRpc(server, current = () => true) {
     const call = server[method].bind(server);
     server[method] = async (...args) => {
       try {
-        const reply = await call(...args);
+        const reply = await boundedRead(call(...args));
         // A simulation ledger still needs validation against the invoice.
         if (current() && method !== 'getAccount') {
           const ledger = method === 'getLatestLedger' ? reply?.sequence : reply?.latestLedger;
@@ -916,20 +935,27 @@ function trackRpc(server, current = () => true) {
 window.addEventListener('offline', () => setRpcStatus('offline'));
 window.addEventListener('online', () => setRpcStatus('unchecked'));
 if (!navigator.onLine) setRpcStatus('offline');
-const rpc = trackRpc(window.StellarSdk ? new StellarSdk.rpc.Server('https://soroban-testnet.stellar.org') : null);
 const fromStroops = v => Number(BigInt(v)) / 1e7;
 $('contractId').innerHTML = 'contract <a target="_blank" href="https://stellar.expert/explorer/testnet/contract/'
   + CONTRACT_ID + '">' + CONTRACT_ID + '</a>';
 
-async function simulate(op) {
-  if (!rpc) throw new Error('Stellar SDK could not load.');
-  const account = await rpc.getAccount(AGENT);
-  const tx = new StellarSdk.TransactionBuilder(account, {
-    fee: '1000000', networkPassphrase: StellarSdk.Networks.TESTNET,
-  }).addOperation(op).setTimeout(60).build();
-  return rpc.simulateTransaction(tx);
+function legacyRequest() {
+  const current = latestFor($('out'));
+  const rpc = trackRpc(window.StellarSdk
+    ? new StellarSdk.rpc.Server('https://soroban-testnet.stellar.org', { timeout: readTimeoutMs }) : null, current);
+  async function simulate(op) {
+    if (!rpc) throw new Error('Stellar SDK could not load.');
+    const account = await rpc.getAccount(AGENT);
+    const tx = new StellarSdk.TransactionBuilder(account, {
+      fee: '1000000', networkPassphrase: StellarSdk.Networks.TESTNET,
+    }).addOperation(op).setTimeout(60).build();
+    return rpc.simulateTransaction(tx);
+  }
+  return { current, rpc, simulate };
 }
 async function load() {
+  const { current, rpc, simulate } = legacyRequest();
+  const refreshing = latestFor($('railRefresh'));
   $('railRefresh').textContent = 'reading chain…';
   $('legacyLive').hidden = true;
   for (const id of ['balance','remaining','caps','paused','invoiceOnly','mandate','subcap']) $(id).textContent = '…';
@@ -938,6 +964,7 @@ async function load() {
   try {
     const c = new StellarSdk.Contract(CONTRACT_ID);
     const sim = await simulate(c.call('get_state'));
+    if (!refreshing()) return;
     if (StellarSdk.rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
     const s = StellarSdk.scValToNative(sim.result.retval);
     $('balance').textContent = fromStroops(s.balance) + ' XLM';
@@ -946,29 +973,36 @@ async function load() {
     $('caps').textContent = fromStroops(s.per_tx_cap) + ' / ' + fromStroops(s.daily_cap) + ' XLM';
     $('paused').textContent = s.paused ? 'YES' : 'no';
     $('invoiceOnly').textContent = s.invoice_only ? 'ON — direct spend() rejected' : 'off';
+    $('bar').style.width = Math.max(0, Math.min(100, 100 * fromStroops(s.remaining_today) / fromStroops(s.daily_cap))) + '%';
+    const arg = StellarSdk.nativeToScVal(MERCHANT, { type: 'address' });
+    const [m, cap, spent, ll] = await Promise.all([
+      simulate(c.call('get_mandate', StellarSdk.nativeToScVal(hexBytes(MANDATE_ID), { type: 'bytes' }))).catch(() => null),
+      simulate(c.call('get_merchant_cap', arg)).catch(() => null),
+      simulate(c.call('get_merchant_spent_today', arg)).catch(() => null),
+      rpc.getLatestLedger().catch(() => null),
+    ]);
+    if (!refreshing()) return;
     try {
-      const m = await simulate(c.call('get_mandate', StellarSdk.nativeToScVal(hexBytes(MANDATE_ID), { type: 'bytes' })));
       const mv = StellarSdk.scValToNative(m.result.retval);
       $('mandate').textContent = mv ? fromStroops(mv.spent) + ' / ' + fromStroops(mv.max_amount) + ' XLM' : 'not found';
     } catch { $('mandate').textContent = '—'; }
-    $('bar').style.width = Math.max(0, Math.min(100, 100 * fromStroops(s.remaining_today) / fromStroops(s.daily_cap))) + '%';
     try {
-      const arg = StellarSdk.nativeToScVal(MERCHANT, { type: 'address' });
-      const cap = await simulate(c.call('get_merchant_cap', arg));
-      const spent = await simulate(c.call('get_merchant_spent_today', arg));
       $('subcap').textContent = StellarSdk.rpc.Api.isSimulationError(cap)
         ? 'unavailable'
         : fromStroops(StellarSdk.scValToNative(spent.result.retval)) + ' / '
           + fromStroops(StellarSdk.scValToNative(cap.result.retval)) + ' XLM today';
     } catch { $('subcap').textContent = '—'; }
-    try { const ll = await rpc.getLatestLedger();
-      $('railRefresh').innerHTML = 'ledger <b>' + Number(ll.sequence) + '</b> · refreshed ' + new Date().toLocaleTimeString();
-    } catch { $('railRefresh').textContent = 'ledger unavailable'; }
-    $('out').textContent = 'Live state read from Soroban RPC at ' + new Date().toLocaleTimeString()
+    if (ll) $('railRefresh').innerHTML = 'ledger <b>' + Number(ll.sequence) + '</b> · refreshed ' + new Date().toLocaleTimeString();
+    else $('railRefresh').textContent = 'ledger unavailable';
+    if (current()) $('out').textContent = 'Live state read from Soroban RPC at ' + new Date().toLocaleTimeString()
       + '\nowner ' + s.owner + '\nagent ' + s.agent + '\ntoken ' + s.token;
-  } catch (e) { $('railRefresh').textContent = 'read failed'; $('out').textContent = 'RPC read failed: ' + e.message; }
+  } catch (e) {
+    if (refreshing()) $('railRefresh').textContent = 'Read failed. Try again.';
+    if (current()) $('out').textContent = 'RPC read failed: ' + e.message;
+  }
 }
 async function sim(amountXLM, dest, label) {
+  const { current, simulate } = legacyRequest();
   $('out').textContent = 'Simulating: ' + label + ' …';
   try {
     const c = new StellarSdk.Contract(CONTRACT_ID);
@@ -976,6 +1010,7 @@ async function sim(amountXLM, dest, label) {
       StellarSdk.nativeToScVal(dest, { type: 'address' }),
       StellarSdk.nativeToScVal(BigInt(Math.round(amountXLM * 1e7)), { type: 'i128' }));
     const r = await simulate(op);
+    if (!current()) return;
     if (StellarSdk.rpc.Api.isSimulationError(r)) {
       const m = String(r.error || '').split('\n', 1)[0].trim().match(/^(?:HostError: )?Error\(Contract, #(\d+)\)$/);
       if (!m) {
@@ -991,9 +1026,10 @@ async function sim(amountXLM, dest, label) {
         + '\nremaining today after spend would be ' + fromStroops(remaining) + ' XLM'
         + '\nSimulation only — run the repo locally to submit for real.';
     }
-  } catch (e) { $('out').textContent = 'Simulation failed: ' + e.message; }
+  } catch (e) { if (current()) $('out').textContent = 'Simulation failed: ' + e.message; }
 }
 async function simReplay() {
+  const { current, simulate } = legacyRequest();
   $('out').textContent = 'Simulating: replay paid mandate invoice …';
   try {
     const c = new StellarSdk.Contract(CONTRACT_ID);
@@ -1002,6 +1038,7 @@ async function simReplay() {
       StellarSdk.nativeToScVal(MERCHANT, { type: 'address' }),
       StellarSdk.nativeToScVal(BigInt(5000000), { type: 'i128' }));
     const r = await simulate(op);
+    if (!current()) return;
     if (StellarSdk.rpc.Api.isSimulationError(r)) {
       const m = String(r.error || '').split('\n', 1)[0].trim().match(/^(?:HostError: )?Error\(Contract, #(\d+)\)$/);
       if (!m) {
@@ -1014,7 +1051,7 @@ async function simReplay() {
     } else {
       $('out').textContent = 'Replay protection could not be confirmed. No payment was sent.';
     }
-  } catch (e) { $('out').textContent = 'Simulation failed: ' + e.message; }
+  } catch (e) { if (current()) $('out').textContent = 'Simulation failed: ' + e.message; }
 }
 function loadLegacyIfOpen() {
   if (navigator.onLine && $('legacy').open && !$('legacy').dataset.loaded) {
@@ -1382,7 +1419,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   ]);
 
   const network = sdk?.Networks.TESTNET;
-  const testnetServer = current => trackRpc(sdk ? new sdk.rpc.Server(evidence.rpcUrl, { timeout: 12000 }) : null, current);
+  const testnetServer = current => trackRpc(sdk ? new sdk.rpc.Server(evidence.rpcUrl, { timeout: readTimeoutMs }) : null, current);
   const server = testnetServer();
   const val = (value, type) => sdk.nativeToScVal(value, { type });
   const addr = (value) => val(value, 'address');
@@ -1888,11 +1925,14 @@ window.addEventListener('online', loadLegacyIfOpen);
     stage.querySelector('small').textContent = message;
   }
   async function copyWithFallback(text, containerId, fieldId, status) {
+    const current = latestFor(status);
     try {
       await navigator.clipboard.writeText(text);
+      if (!current()) return;
       status.textContent = 'Copied to clipboard.';
       $(containerId).hidden = true;
     } catch {
+      if (!current()) return;
       $(containerId).hidden = false;
       const field = $(fieldId);
       field.value = text;
@@ -1939,6 +1979,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     $('copyJudgeReport').disabled = true;
     $('judgeCopyFallback').hidden = true;
     $('judgeDetail').hidden = true;
+    latestRequests.delete($('judgeCopyStatus'));
     $('judgeCopyStatus').textContent = '';
     $('judgeRun').hidden = false;
     $('judgeScore').textContent = $('judgeLive').textContent = 'Running verification…';
@@ -2087,6 +2128,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     $('quote').removeAttribute('aria-invalid');
     $('tamperNetwork').removeAttribute('aria-invalid');
     $('customSimResult').classList.remove('blocked');
+    latestRequests.delete($('customCopyStatus'));
     $('customCopyStatus').textContent = '';
     syncSimulationButton();
     updatePrice();
@@ -2457,6 +2499,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     $('copyPilotJsonBtn').disabled = true;
     $('pilotJsonText').value = '';
     $('pilotCopyFallback').hidden = true;
+    latestRequests.delete($('pilotCopyStatus'));
     $('pilotCopyStatus').textContent = '';
     $('openPilotIssueBtn').href = DEFAULT_PILOT_ISSUE_URL;
     if (message) $('pilotStatusOut').textContent = message;
@@ -2595,7 +2638,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     btn.disabled = true;
     $('pqOwnerProbeResult').textContent = 'Querying live Soroban Testnet RPC for CAP-0087 ML-DSA-65 Owner & Vault state…';
     try {
-      const cockpit = await cockpitModule;
+      const cockpit = await boundedRead(cockpitModule);
       if (!cockpit?.probeBrowserPqOwnerGovernance) throw new Error('Post-Quantum probe helper unavailable.');
       const res = await cockpit.probeBrowserPqOwnerGovernance(sdk);
       if (!res.ok) {
@@ -2607,7 +2650,9 @@ window.addEventListener('online', loadLegacyIfOpen);
         + ' · key_epoch=' + res.keyEpoch + ' · PQ WASM 09e668ab…e0ac53 · Vault WASM 11843f09…712aba (unmodified)'
         + ' · Paused=true · Vault Balance=' + res.vaultBalanceXLM + ' XLM (full 14-tx Testnet history & 5 drills: npm run verify:pq).';
     } catch (err) {
-      $('pqOwnerProbeResult').textContent = 'Post-Quantum RPC probe unavailable · ' + (err.message || String(err));
+      const detail = err.message || String(err);
+      $('pqOwnerProbeResult').textContent = /timed out|timeout/i.test(detail)
+        ? 'PQ check timed out. Try again.' : 'PQ check failed. ' + detail;
     } finally {
       btn.disabled = false;
     }
@@ -2622,7 +2667,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     btn.disabled = true;
     $('mainnetProbeResult').textContent = 'Querying Stellar Mainnet Soroban RPC…';
     try {
-      const cockpit = await cockpitModule;
+      const cockpit = await boundedRead(cockpitModule);
       if (!cockpit?.probeBrowserMainnetProtocol30) throw new Error('Mainnet probe helper unavailable.');
       const probe = await cockpit.probeBrowserMainnetProtocol30(sdk);
       if (!probe.ok || probe.protocolVersion !== 30) {
@@ -2644,7 +2689,9 @@ window.addEventListener('online', loadLegacyIfOpen);
         + ' · ' + probe.sacEntriesVerified + '/2 Mainnet SAC Footprints Live (XLM + Circle USDC) via ' + new URL(probe.rpcUrl).host
         + vaultNote;
     } catch (err) {
-      $('mainnetProbeResult').textContent = 'Mainnet RPC probe unavailable · ' + (err.message || String(err));
+      const detail = err.message || String(err);
+      $('mainnetProbeResult').textContent = /timed out|timeout/i.test(detail)
+        ? 'Mainnet check timed out. Try again.' : 'Mainnet check failed. ' + detail;
     } finally {
       btn.disabled = false;
     }
@@ -2728,23 +2775,35 @@ window.addEventListener('online', loadLegacyIfOpen);
   const key = role => sdk.Keypair.fromSecret(wallet.keys[role]);
   const publicKey = role => key(role).publicKey();
   function randomNonce() { return crypto.getRandomValues(new Uint32Array(1))[0]; }
-  function saveWallet() { sessionStorage.setItem(sessionKey, JSON.stringify(wallet)); }
+  let walletSaveFailed = false;
+  function saveWallet() {
+    try {
+      sessionStorage.setItem(sessionKey, JSON.stringify(wallet));
+      walletSaveFailed = false;
+    } catch {
+      walletSaveFailed = true;
+      throw new Error('Progress not saved. Keep this tab open, enable session storage or free space, then retry saving.');
+    }
+  }
   function walletProgress() {
     return [wallet?.funded, wallet?.done.mandate, wallet?.cancelVerified, wallet?.done.refund];
   }
   function updateWalletButtons() {
     const complete = walletProgress();
     const next = complete.findIndex(step => !step);
-    const missingSigner = usesTypedXdr && !wallet?.done?.settle && !canSignEntry;
+    // Resuming a pending settlement only checks its saved hash.
+    const missingSigner = usesTypedXdr && wallet?.pending?.id !== 'settle' && !wallet?.done?.settle && !canSignEntry;
+    const paused = !navigator.onLine || busy || walletSaveFailed;
+    $('walletRetrySave').hidden = !walletSaveFailed;
     walletButtons.forEach((id, index) => {
-      $(id).disabled = !navigator.onLine || busy || index !== next || (index === 2 && missingSigner);
+      $(id).disabled = paused || index !== next || (index === 2 && missingSigner);
       const state = complete[index] ? 'pass' : activeWalletStep === index ? 'running'
         : failedWalletStep === index ? 'fail' : 'ready';
       const labels = { pass: 'Confirmed', running: 'Running…', fail: 'Retry available', ready: index === next ? 'Ready' : 'Waiting' };
       const pending = wallet?.pending && index === next && !busy;
       setStage(walletStepper[index], pending ? 'ready' : state, pending ? 'Resume to check' : labels[state]);
     });
-    $('walletAutoBtn').disabled = !navigator.onLine || busy || next === -1 || missingSigner;
+    $('walletAutoBtn').disabled = paused || next === -1 || missingSigner;
     $('walletResetBtn').disabled = busy || !wallet;
   }
   window.addEventListener('offline', updateWalletButtons);
@@ -2776,17 +2835,27 @@ window.addEventListener('online', loadLegacyIfOpen);
   let canSignEntry = false;
   comparisonModule.then(module => {
     canSignEntry = Boolean(module?.signBrowserVaultX402Entry);
-    if (usesTypedXdr && !canSignEntry && !wallet?.done?.settle) walletStatus.textContent += ' ' + localHelp;
+    if (usesTypedXdr && !canSignEntry && !wallet?.done?.settle && wallet?.pending?.id !== 'settle') walletStatus.textContent += ' ' + localHelp;
     updateWalletButtons();
   });
   renderWallet();
-  if (wallet?.pending) walletStatus.textContent = 'Resume the current step to check the submitted transaction.';
+  if (wallet?.pending) walletStatus.textContent = 'Resume this step to check the saved transaction hash.';
   else if (wallet?.done.refund) walletStatus.textContent = 'Merchant refund confirmed.';
   else if (wallet?.cancelVerified) walletStatus.textContent = 'Payment settled. Cancelled spend blocked by InvoiceCancelled (#26).';
   else if (wallet?.done.mandate) walletStatus.textContent = 'Browser vault and buyer mandate confirmed.';
   else if (wallet?.funded) walletStatus.textContent = 'Friendbot accounts funded.';
+  $('walletRetrySave').onclick = () => {
+    if (busy || !wallet || !walletSaveFailed) return;
+    try {
+      saveWallet();
+      walletStatus.textContent = 'Progress saved in this tab. Check the confirmed steps before continuing.';
+    } catch (error) {
+      walletStatus.textContent = error.message;
+    }
+    renderWallet();
+  };
   async function walletAction(action) {
-    if (busy || !navigator.onLine) return;
+    if (busy || walletSaveFailed || !navigator.onLine) return;
     busy = true;
     failedWalletStep = undefined;
     renderWallet();
@@ -2796,7 +2865,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     } catch (error) {
       failedWalletStep = activeWalletStep;
       const msg = error.message || String(error);
-      const hint = wallet && !/retry|resume/i.test(msg)
+      const hint = wallet && !walletSaveFailed && !/retry|resume/i.test(msg)
         ? ' Progress is saved in this tab — click the highlighted step or Run Full Live Sandbox Automatically to resume.'
         : '';
       walletStatus.textContent = msg + hint;
@@ -2833,7 +2902,7 @@ window.addEventListener('online', loadLegacyIfOpen);
   }
 
   // Race one RPC or delay at a time. A stopped lookup must never continue into a send.
-  async function trackConfirmation(panel, hash, operation) {
+  async function trackConfirmation(panel, hash, operation, mayHaveSent = () => true) {
     panel.replaceChildren($('confirmationControls').content.cloneNode(true));
     const stop = panel.querySelector('button');
     const timer = panel.querySelector('[role=timer]');
@@ -2841,21 +2910,23 @@ window.addEventListener('online', loadLegacyIfOpen);
     const limit = 60000;
     let cancel;
     const interrupted = new Promise((_, reject) => { cancel = reject; });
-    const message = ' A submitted transaction may still settle. Resume this step to check the same hash.';
-    const timeout = new Error('Confirmation still unknown after 60 seconds.' + message);
+    const message = () => mayHaveSent()
+      ? ' The transaction may still settle. Resume this step to check the same hash.'
+      : ' This transaction was not sent. Retry this step.';
+    const timeout = () => new Error('No confirmation after 60 seconds.' + message());
     const tick = () => {
       const elapsed = Math.min(60, Math.floor((performance.now() - start) / 1000));
       timer.textContent = 'Checking confirmation · ' + elapsed + ' / 60 s';
     };
     panel.querySelector('a').href = txBase + hash;
-    stop.onclick = () => cancel(new Error('Stopped waiting.' + message));
+    stop.onclick = () => cancel(new Error('Stopped waiting.' + message()));
     panel.hidden = false;
     tick();
     const clock = setInterval(tick, 1000);
-    const deadline = setTimeout(() => cancel(timeout), limit);
+    const deadline = setTimeout(() => cancel(timeout()), limit);
     try {
       return await operation(run => {
-        if (performance.now() - start >= limit) throw timeout;
+        if (performance.now() - start >= limit) throw timeout();
         return Promise.race([run(), interrupted]);
       });
     } finally {
@@ -2866,37 +2937,56 @@ window.addEventListener('online', loadLegacyIfOpen);
     }
   }
 
-  // Check the exact hash on resume. Only a confirmed failure permits a fresh
-  // transaction for the same step. Unknown settlement keeps its explorer link.
+  // Only a new, in-memory transaction can be sent. Saved hashes (including
+  // older sessions without a send marker) are always lookup-only.
   async function walletTx(id, label, role, makeTx, onSuccess = () => {}) {
     if (wallet.done[id]) return;
     walletStatus.textContent = label + '…';
-    if (!wallet.pending) {
+    let pending = wallet.pending;
+    let assembled;
+    if (!pending) {
       const { tx, sim } = await makeTx();
-      const assembled = sdk.rpc.assembleTransaction(tx, checkSimulation(sim)).build();
+      assembled = sdk.rpc.assembleTransaction(tx, checkSimulation(sim)).build();
       assembled.sign(key(role));
-      wallet.pending = { id, hash: hex(assembled.hash()), xdr: assembled.toXDR(), maxTime: Number(assembled.timeBounds.maxTime) };
-      saveWallet();
-      renderWallet();
+      pending = { id, hash: hex(assembled.hash()), maxTime: Number(assembled.timeBounds.maxTime) };
     }
-    const pending = wallet.pending;
     if (pending.id !== id) throw new Error('Confirm the previous transaction before continuing.');
+    const expired = result => result.status === 'NOT_FOUND' && pending.maxTime > 0
+      && Number.isSafeInteger(Number(result.latestLedgerCloseTime))
+      && Number(result.latestLedgerCloseTime) > pending.maxTime;
     const result = await trackConfirmation($('walletWait'), pending.hash, async wait => {
       let result = await wait(() => server.getTransaction(pending.hash));
-      if (result.status === 'NOT_FOUND' && Date.now() / 1000 < pending.maxTime) {
-        const sent = await wait(() => server.sendTransaction(sdk.TransactionBuilder.fromXDR(pending.xdr, network)));
+      if (assembled && result.status === 'NOT_FOUND') {
+        if (expired(result) || Date.now() / 1000 >= pending.maxTime) {
+          throw new Error('Transaction expired before sending. Retry this step.');
+        }
+        const sent = await wait(() => {
+          // Save before calling the RPC, even if the response never arrives.
+          pending.lastCloseBeforeSend = result.latestLedgerCloseTime;
+          wallet.pending = pending;
+          try { saveWallet(); } catch (error) { wallet.pending = null; throw error; }
+          return server.sendTransaction(assembled);
+        });
         if (sent.status === 'ERROR') {
-          // An earlier broadcast might have landed between lookup and send.
           result = await wait(() => server.getTransaction(pending.hash));
-          if (result.status === 'NOT_FOUND') throw new Error(label + ' · submission unconfirmed. Check the hash or retry this step.');
+          if (result.status === 'NOT_FOUND' && !expired(result)) throw new Error(label + ' · submission unconfirmed. Check the hash or retry this step.');
         }
       }
-      for (let i = 0; i < 24 && result.status === 'NOT_FOUND'; i++) {
+      for (let i = 0; i < 24 && result.status === 'NOT_FOUND' && !expired(result); i++) {
         await wait(() => sleep(2000));
         result = await wait(() => server.getTransaction(pending.hash));
       }
       return result;
-    });
+    }, () => Boolean(wallet.pending));
+    if (expired(result)) {
+      // A pruned RPC history cannot rule out settlement. Older sessions used a 120 s time bound.
+      if (Number(result.oldestLedgerCloseTime) > Number(pending.lastCloseBeforeSend ?? pending.maxTime - 120)) {
+        throw new Error('RPC history no longer covers this transaction. Check its hash before continuing.');
+      }
+      wallet.pending = null;
+      saveWallet();
+      throw new Error(label + ' · transaction expired. Retry this step.');
+    }
     if (result.status === 'FAILED') {
       wallet.links[label + ' (failed)'] = pending.hash;
       wallet.pending = null;
@@ -3088,6 +3178,7 @@ window.addEventListener('online', loadLegacyIfOpen);
     if (!window.confirm('Reset sandbox? This deletes the disposable keys and progress in this tab. It cannot undo Testnet transactions.' + warning)) return;
     try {
       sessionStorage.removeItem(sessionKey);
+      walletSaveFailed = false;
       wallet = null;
       failedWalletStep = undefined;
       walletStatus.textContent = 'Sandbox reset. Create a new sandbox to begin.';

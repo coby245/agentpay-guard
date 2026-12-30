@@ -1,6 +1,5 @@
 // Extend the Soroban state TTL of all deployed AgentPay Guard Testnet vaults AND their
-// persistent Mandate / Invoice / Refunded records so idle evidence vaults remain live
-// well past the January–February 2027 hackathon judging window.
+// persistent Mandate / Invoice / Refunded records and any live token balances.
 //
 // Why a script in addition to contract TTL bumps: Soroban TTL extension is
 // permissionless — ANY funded Testnet account (including a disposable Friendbot key
@@ -8,7 +7,8 @@
 // without needing the Vault owner's secret key or redeploying anything.
 //
 // Compatible with `@stellar/stellar-sdk@17.5.0` (`ContractDataDurability.persistent` enum value).
-// Run: `npm run extend-ttl [-- <contractId> ...]`
+// Preview: `npm run extend-ttl -- --dry-run [<contractId> ...]`
+// Submit: `npm run extend-ttl [-- <contractId> ...]`
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,7 +17,7 @@ import * as StellarSdk from '@stellar/stellar-sdk';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TESTNET_RPC = process.env.SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
-// ~72 days at ~5s/ledger -> extends beyond end of February 2027 (within maxEntryTtl = 3,110,400)
+// ~72 days at ~5s/ledger (within maxEntryTtl = 3,110,400)
 const EXTEND_TO_LEDGERS = Number(process.env.APG_EXTEND_TO_LEDGERS || 1_250_000);
 
 const xdrField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
@@ -27,13 +27,15 @@ const persistentDurability = () => (
     : StellarSdk.xdr.ContractDataDurability.persistent
 );
 
-function buildTupleDataKey(contractId, variantSymbol, hexId32) {
+function buildTupleDataKey(contractId, variantSymbol, id) {
   return StellarSdk.xdr.LedgerKey.contractData(
     new StellarSdk.xdr.LedgerKeyContractData({
       contract: StellarSdk.Address.fromString(contractId).toScAddress(),
       key: StellarSdk.xdr.ScVal.scvVec([
         StellarSdk.xdr.ScVal.scvSymbol(variantSymbol),
-        StellarSdk.xdr.ScVal.scvBytes(Buffer.from(hexId32, 'hex')),
+        variantSymbol === 'Balance'
+          ? StellarSdk.Address.fromString(id).toScVal()
+          : StellarSdk.xdr.ScVal.scvBytes(Buffer.from(id, 'hex')),
       ]),
       durability: persistentDurability(),
     }),
@@ -60,8 +62,11 @@ function readJsonIfExists(relPath) {
 
 export function discoverEvidenceTargets() {
   const byId = new Map();
-  const addTarget = (label, contractId, wasmHash, extraKeys = []) => {
+  const addTarget = (label, contractId, wasmHash, extraKeys = [], tokenSac) => {
     if (!contractId || !wasmHash) return;
+    if (tokenSac) {
+      extraKeys.push({ label: 'Balance(vault)', key: buildTupleDataKey(tokenSac, 'Balance', contractId), optional: true });
+    }
     const existing = byId.get(contractId);
     if (existing) {
       existing.extraKeys.push(...extraKeys);
@@ -80,7 +85,7 @@ export function discoverEvidenceTargets() {
       if (usesPersistentMandates && /^[0-9a-f]{64}$/i.test(d.demoMandate?.mandateId ?? '')) {
         extras.push({ label: 'Mandate(demo)', key: buildTupleDataKey(d.contractId, 'Mandate', d.demoMandate.mandateId) });
       }
-      addTarget(depFile, d.contractId, d.wasmHash, extras);
+      addTarget(depFile, d.contractId, d.wasmHash, extras, d.tokenSac || d.nativeSac);
     }
   }
 
@@ -101,7 +106,7 @@ export function discoverEvidenceTargets() {
           extras.push({ label: `Refunded(${name})`, key: buildTupleDataKey(cid, 'Refunded', inv.invoiceId) });
         }
       }
-      addTarget('evidence-v64-xlm', cid, wasmHash, extras);
+      addTarget('evidence-v64-xlm', cid, wasmHash, extras, flagship.vault.token);
     }
     if (flagship.httpX402UsdcVault?.contractId) {
       const cid = flagship.httpX402UsdcVault.contractId;
@@ -112,7 +117,7 @@ export function discoverEvidenceTargets() {
       if (flagship.httpX402UsdcVault.invoiceId) {
         extras.push({ label: 'Invoice(usdc)', key: buildTupleDataKey(cid, 'Invoice', flagship.httpX402UsdcVault.invoiceId) });
       }
-      addTarget('evidence-v64-usdc', cid, wasmHash, extras);
+      addTarget('evidence-v64-usdc', cid, wasmHash, extras, flagship.httpX402UsdcVault.tokenSac);
     }
   }
 
@@ -126,7 +131,7 @@ export function discoverEvidenceTargets() {
     if (mpp.invoiceId) {
       extras.push({ label: 'Invoice(mpp)', key: buildTupleDataKey(cid, 'Invoice', mpp.invoiceId) });
     }
-    addTarget('evidence-v66-mpp', cid, mpp.wasmSha256, extras);
+    addTarget('evidence-v66-mpp', cid, mpp.wasmSha256, extras, mpp.tokenSac);
   }
 
   const pq = readJsonIfExists('docs/evidence-v66-pq.json');
@@ -142,7 +147,7 @@ export function discoverEvidenceTargets() {
     if (pq.mandateAndSpend?.invoiceId) {
       extras.push({ label: 'Invoice(pq)', key: buildTupleDataKey(cid, 'Invoice', pq.mandateAndSpend.invoiceId) });
     }
-    addTarget('evidence-v66-pq-vault', cid, pq.wasm.allowanceGuard.sha256, extras);
+    addTarget('evidence-v66-pq-vault', cid, pq.wasm.allowanceGuard.sha256, extras, pq.contracts.tokenSac);
   }
 
   return [...byId.values()];
@@ -224,15 +229,20 @@ async function extendTarget(rpc, signer, target) {
     ...target.extraKeys,
   ]);
   const before = await inspectTtls(rpc, allNamed);
-  const missingBefore = before.filter((item) => !item.present).map((item) => item.label);
+  const missingBefore = before.filter((item, i) => !item.present && !allNamed[i].optional).map((item) => item.label);
   if (missingBefore.length > 0) {
     throw new Error(
       `extend-ttl aborted for ${target.label} (${target.contractId}): missing expected ledger entries [${missingBefore.join(', ')}]`,
     );
   }
-  const liveNamed = allNamed;
+  const liveNamed = allNamed.filter((_, i) => before[i].present);
   console.log(`\n${target.label}: ${target.contractId}`);
   console.log(`  before (${liveNamed.length}/${allNamed.length} live): ${JSON.stringify(before)}`);
+  if (!signer) {
+    const wouldExtend = liveNamed.map((item) => item.label);
+    console.log(`  Would extend to ${EXTEND_TO_LEDGERS} ledgers: ${wouldExtend.join(', ')}`);
+    return { contractId: target.contractId, before, wouldExtend };
+  }
 
   const account = await rpc.getAccount(signer.publicKey());
   const sorobanData = new StellarSdk.SorobanDataBuilder().setReadOnly(liveNamed.map((k) => k.key)).build();
@@ -279,20 +289,21 @@ async function extendTarget(rpc, signer, target) {
   return { contractId: target.contractId, txHash, after };
 }
 
-export async function runExtendTtl(cliIds = []) {
-  const rpc = new StellarSdk.rpc.Server(TESTNET_RPC);
+export async function runExtendTtl(args = [], rpc = new StellarSdk.rpc.Server(TESTNET_RPC)) {
+  const dryRun = args.includes('--dry-run');
+  const cliIds = args.filter((arg) => arg !== '--dry-run');
   const targets = cliIds.length
     ? await Promise.all(cliIds.map((id) => resolveCliTarget(rpc, id)))
     : discoverEvidenceTargets();
   if (!targets.length) {
     throw new Error('No deployment or evidence targets found to extend.');
   }
-  const signer = await resolveRentPayer(rpc);
+  const signer = dryRun ? null : await resolveRentPayer(rpc);
   const out = [];
   for (const target of targets) {
     out.push(await extendTarget(rpc, signer, target));
   }
-  console.log('\nTTL extension complete across all evidence vaults & persistent records.');
+  console.log(dryRun ? '\nDry run complete. No transactions sent.' : '\nTTL extension complete.');
   return out;
 }
 

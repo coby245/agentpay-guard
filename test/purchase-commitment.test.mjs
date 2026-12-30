@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { guardedFetch } from '../sdk/guarded-fetch.mjs';
 import {
   computePurchaseCommitment, serializePurchaseCommitment,
   verifyPurchaseCommitment, premiumSignalCommitment, canonicalizeQuery,
@@ -67,6 +68,34 @@ test('v2 test vector: new mandates bind canonical query (empty here)', () => {
     computePurchaseCommitment(base),
     '1b6ff01ea7398ee35b7f9b6173b7e3c4a44308d857d30f254e202df3dad392df',
   );
+});
+
+test('premium signal orders bind a Unicode path to the HTTP pathname', async () => {
+  const path = '/free/cà phê';
+  const query = 'q=sữa+đá&x=1&x=2';
+  const url = new URL(`${base.origin}${path}?${query}`);
+  const commitment = premiumSignalCommitment({ ...base, path, query });
+  const requests = [];
+  const opts = {
+    commitment, maxAmount: 2, purpose: base.sku,
+    pay: () => assert.fail('free request'),
+    fetchImpl: (target) => { requests.push(target); return Response.json({ ok: true }); },
+  };
+  assert.equal((await guardedFetch(`${base.origin}${path}?${query}`, opts)).decision, 'allow');
+  assert.equal(commitment.path, url.pathname);
+  assert.equal(computePurchaseCommitment(commitment),
+    computePurchaseCommitment({ ...base, path: url.pathname, query }));
+  assert.equal((await guardedFetch(`${base.origin}/free/ca phe?${query}`, opts)).code, 'MandateMismatch');
+  assert.deepEqual(requests, [url.href]);
+});
+
+test('premium signal paths keep the original ASCII and embedded query rules', () => {
+  for (const path of ['/free/c%C3%A0%20ph%C3%AA', '/free/one two', 'api/data']) {
+    assert.equal(computePurchaseCommitment(premiumSignalCommitment({ ...base, path })),
+      computePurchaseCommitment({ ...base, path }));
+  }
+  const order = premiumSignalCommitment({ ...base, path: '/café?tier=pro', query: 'tier=basic' });
+  assert.throws(() => computePurchaseCommitment(order), /disagree/);
 });
 
 test('v2 query canonicalization: reorder, encoding, duplicates, empty', () => {

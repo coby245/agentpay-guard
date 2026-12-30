@@ -733,6 +733,23 @@ export function buildBrowserPilotReport({
   };
 }
 
+export const READ_TIMEOUT_MS = 12_000;
+
+// Bound the full read, including JSON decoding, even if a transport ignores cancellation.
+export async function readWithTimeout(read) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Network read timed out. Try again.')), READ_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([read(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+    controller.abort(); // Release any unread body when only the HTTP status was needed.
+  }
+}
+
 export const MAINNET_PROBE_CONFIG = Object.freeze({
   rpcUrls: Object.freeze(['https://mainnet.sorobanrpc.com', 'https://rpc.lightsail.network']),
   horizonUrl: 'https://horizon.stellar.org',
@@ -776,14 +793,14 @@ export async function probeBrowserMainnetProtocol30(
   let mismatchFallback = null;
   for (const url of rpcUrls) {
     try {
-      const server = new sdk.rpc.Server(url);
-      const latest = await server.getLatestLedger();
+      const server = new sdk.rpc.Server(url, { timeout: READ_TIMEOUT_MS });
+      const latest = await readWithTimeout(() => server.getLatestLedger());
       if (!Number.isSafeInteger(latest?.sequence) || latest.sequence <= 0) {
         throw new Error('Invalid Mainnet ledger sequence');
       }
       const xlmKey = new sdk.Contract(MAINNET_PROBE_CONFIG.nativeXlmSac).getFootprint();
       const usdcKey = new sdk.Contract(MAINNET_PROBE_CONFIG.circleUsdcSac).getFootprint();
-      const entries = await server.getLedgerEntries(xlmKey, usdcKey);
+      const entries = await readWithTimeout(() => server.getLedgerEntries(xlmKey, usdcKey));
       const list = Array.isArray(entries?.entries) ? entries.entries : [];
       if (list.length !== 2) throw new Error(`Expected 2 Mainnet SAC ledger entries, received ${list.length}`);
       const verifiedSacs = new Set();
@@ -814,7 +831,7 @@ export async function probeBrowserMainnetProtocol30(
       let vaultLiveUntilLedgerSeq = null;
       if (sdk.Address?.fromScAddress) {
         const vaultKey = new sdk.Contract(MAINNET_PROBE_CONFIG.vaultContractId).getFootprint();
-        const vaultEntries = await server.getLedgerEntries(vaultKey);
+        const vaultEntries = await readWithTimeout(() => server.getLedgerEntries(vaultKey));
         const vEntry = vaultEntries?.entries?.[0];
         if (!vEntry) {
           throw new Error(`Mainnet Vault ${MAINNET_PROBE_CONFIG.vaultContractId} missing on ledger`);
@@ -849,9 +866,11 @@ export async function probeBrowserMainnetProtocol30(
       if (verifyHorizonTxs && sdk.Address?.fromScAddress && typeof fetchImpl === 'function') {
         const txResults = await Promise.all(
           MAINNET_PROBE_CONFIG.txs.map(async ([label, hash]) => {
-            const res = await fetchImpl(`${MAINNET_PROBE_CONFIG.horizonUrl}/transactions/${hash}`);
-            if (!res.ok) throw new Error(`Mainnet Horizon HTTP ${res.status} for ${label} (${hash})`);
-            const tx = await res.json();
+            const tx = await readWithTimeout(async (signal) => {
+              const res = await fetchImpl(`${MAINNET_PROBE_CONFIG.horizonUrl}/transactions/${hash}`, { signal });
+              if (!res.ok) throw new Error(`Mainnet Horizon HTTP ${res.status} for ${label} (${hash})`);
+              return res.json();
+            });
             if (tx.successful !== true) throw new Error(`Mainnet tx ${label} was not successful on Horizon`);
             const ledgerSeq = tx.ledger ?? tx.ledger_attr ?? 0;
             if (!Number.isInteger(ledgerSeq) || ledgerSeq <= 0) {
@@ -931,11 +950,11 @@ export async function probeBrowserPqOwnerGovernance(sdk, rpcUrl = PQ_OWNER_PROOF
   const xField = (obj, k) => (typeof obj?.[k] === 'function' ? obj[k]() : obj?.[k]);
   const xSwitch = (obj) => (typeof obj?.switch === 'function' ? obj.switch().name : obj?.type);
   const bytesToHex = (arr) => Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
-  const server = new sdk.rpc.Server(rpcUrl);
+  const server = new sdk.rpc.Server(rpcUrl, { timeout: READ_TIMEOUT_MS });
 
   const pqKey = new sdk.Contract(PQ_OWNER_PROOF_CONFIG.pqOwnerContractId).getFootprint();
   const vaultKey = new sdk.Contract(PQ_OWNER_PROOF_CONFIG.vaultContractId).getFootprint();
-  const entries = await server.getLedgerEntries(pqKey, vaultKey);
+  const entries = await readWithTimeout(() => server.getLedgerEntries(pqKey, vaultKey));
   if ((entries?.entries?.length ?? 0) !== 2) {
     throw new Error(`Expected 2 Testnet ContractInstance entries, received ${entries?.entries?.length ?? 0}`);
   }
@@ -963,7 +982,7 @@ export async function probeBrowserPqOwnerGovernance(sdk, rpcUrl = PQ_OWNER_PROOF
       fee: '100',
       networkPassphrase: sdk.Networks.TESTNET,
     }).addOperation(new sdk.Contract(contractId).call(method)).setTimeout(30).build();
-    const sim = await server.simulateTransaction(tx);
+    const sim = await readWithTimeout(() => server.simulateTransaction(tx));
     if (sdk.rpc.Api.isSimulationError(sim) || !sim.result?.retval) {
       throw new Error(`View ${method} failed: ${sim.error || 'missing retval'}`);
     }

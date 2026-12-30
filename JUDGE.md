@@ -41,6 +41,19 @@ npm run judge
 
 `judge` runs 31 checks (19 against Testnet, 12 local fault models), then checks the flagship Testnet run, the post-quantum owner and the Mainnet run. If Testnet is slow, a check can report INCONCLUSIVE. Run it again.
 
+## What happens when two orders arrive at once?
+
+| Test | Result | What to check |
+| --- | --- | --- |
+| Same order, two buyer windows | One payment of 1.5 XLM | In [shop pilot order 2](docs/shop-pilot.md), the two processes shared one folder. A local file lock stopped the second process before signing. This test covers one device. |
+| Two distinct MPP invoices, one fee payer | Two payments of 1.5 XLM each | The shop queued the transactions in one process. Compare [ledger 6515634](https://stellar.expert/explorer/testnet/tx/06a80953a1bddc304ed11af77b5fe3027606c6e06bea1b304de8f1f2348d68e6) with [ledger 6515635](https://stellar.expert/explorer/testnet/tx/f36e0deb4a6101d5a1e0e85157ffc78cbc417270fed2f5544a9dea721febc04e). The source account is the same and its sequence increases by one. |
+
+Both tests used Stellar Testnet. The MPP pair was a separate development run on December 30. The ledger shows the transfers. The local test recorded the concurrent requests and both HTTP 200 responses.
+
+If a paid report fails to arrive, follow [shop pilot order 3](docs/shop-pilot.md) from payment to refund. The seller enabled refund mode before simulating a delivery failure. The seller signed the refund and the original vault received 1.5 XLM ten seconds after payment.
+
+Run `npm run shop:verify` to check all nine x402 pilot transactions. After setup, run `node --test test/mpp-fee-payer.test.mjs test/x402-facilitator-queue.test.mjs` to check local queue behavior with simulated RPC responses. A deployment with several processes sharing a fee payer needs coordination across processes.
+
 ## What it costs
 
 Registering and paying the invoice cost **about 0.074 XLM** in network fees. That was **74% of the 0.1 XLM test order**. This version is a poor fit for very small orders.

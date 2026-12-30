@@ -71,7 +71,7 @@ for (const lib of new Set([sdk, requireX402('@stellar/stellar-sdk')])) {
   }));
 }
 
-function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent, offers, shop, quoteStatus, onSigned } = {}) {
+function attempt({ protocol = 'x402', invoice, args, target = url, change, reply, bodyQuote = false, feePayer = true, signer = agent, offers, shop, quoteStatus, quoteError, onSigned } = {}) {
   const events = [];
   const values = { order: protocol + '.json', invoice: invoiceId.toUpperCase(), source: 'agent', ...args };
   const io = {
@@ -118,6 +118,7 @@ function attempt({ protocol = 'x402', invoice, args, target = url, change, reply
         return reply ? reply() : Response.json({ item: 'signal' }, { status: 201, headers: mpp ? mHeader : xHeader });
       }
       events.push('quote');
+      if (quoteError) throw quoteError;
       if (quoteStatus) return new Response(null, { status: quoteStatus });
       const doc = mpp ? createMppStellarChargeChallenge({ amountStroops: amount, currency: asset, recipient: merchant, feePayer })
         : { x402Version: 2, resource: { url }, accepts: offers ?? [{ ...offer, asset: vault }, { ...offer, ...change }] };
@@ -216,6 +217,16 @@ test('a malformed URL and a shop outage are not reported as a mismatch', async (
   }
 });
 
+test('pay reports a stopped shop before signing a payment', async () => {
+  const cause = Object.assign(new Error('private diagnostic'), { code: 'ECONNREFUSED' });
+  const error = new TypeError('fetch failed', { cause });
+  for (const options of [{ quoteError: error }, { args: { invoice: undefined }, shop: () => { throw error; } }]) {
+    const { result, events } = attempt(options);
+    await assert.rejects(result, { exitCode: 1, code: 'ECONNREFUSED', hint: /address.*port.*shop is running/i });
+    assert.deepEqual(events, options.shop ? ['quote', 'request'] : ['quote']);
+  }
+});
+
 test('long numbers in plain text are shown as sent, and an unclear payment names its invoice', async () => {
   const number = '12345678901234567890';
   for (const protocol of ['x402', 'mpp']) {
@@ -289,7 +300,8 @@ test('a signed response distinguishes uncertainty from failed delivery with a re
   }
   for (const protocol of ['mpp', 'x402']) {
     const { result } = attempt({ protocol, reply: () => Response.json({ paymentUncertain: true, txHash }, { status: 504 }) });
-    await assert.rejects(result, { exitCode: 4, message: new RegExp(txHash), hint: /ledger.*Do not pay again/ });
+    await assert.rejects(result, { exitCode: 4, message: new RegExp(txHash), hint: /ledger.*Do not pay again/,
+      details: { status: 504, txHash, invoiceId } });
   }
 });
 

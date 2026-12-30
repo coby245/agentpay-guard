@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as sdk from '@stellar/stellar-sdk';
+import { READ_TIMEOUT_MS, readWithTimeout } from '../live/judge-cockpit.mjs';
 import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
 import {
   ML_DSA_65_PUBLIC_KEY_BYTES,
@@ -118,6 +119,10 @@ function extractDiagnosticSummary(sim) {
     sawCryptoError,
     summary: fullText.slice(0, 320),
   };
+}
+
+function readAgentAccount(horizonUrl, agentPk) {
+  return readWithTimeout((signal) => fetch(`${horizonUrl}/accounts/${agentPk}`, { signal }));
 }
 
 async function fundFriendbot(publicKey) {
@@ -280,7 +285,7 @@ export async function runLivePqOwnerTestnetProof() {
   }
   const pqWasmSha256 = sha256Hex(pqWasm);
 
-  const server = new sdk.rpc.Server(TESTNET_RPC);
+  const server = new sdk.rpc.Server(TESTNET_RPC, { timeout: READ_TIMEOUT_MS });
   const feeSponsor = sdk.Keypair.random();
   const funder = sdk.Keypair.random();
   const merchant = sdk.Keypair.random();
@@ -302,7 +307,7 @@ export async function runLivePqOwnerTestnetProof() {
   ]);
 
   for (const agentPk of [zeroBalanceAgent.publicKey(), rotatedZeroBalanceAgent.publicKey()]) {
-    const check404 = await fetch(`${TESTNET_HORIZON}/accounts/${agentPk}`);
+    const check404 = await readAgentAccount(TESTNET_HORIZON, agentPk);
     if (check404.status !== 404) {
       throw new Error(`Expected agent ${agentPk} to return Horizon 404 before run`);
     }
@@ -663,7 +668,7 @@ export async function runLivePqOwnerTestnetProof() {
 
   // Confirm BOTH zero-balance agent keys remain 404 on Horizon after full lifecycle!
   for (const agentPk of [zeroBalanceAgent.publicKey(), rotatedZeroBalanceAgent.publicKey()]) {
-    const after404 = await fetch(`${TESTNET_HORIZON}/accounts/${agentPk}`);
+    const after404 = await readAgentAccount(TESTNET_HORIZON, agentPk);
     if (after404.status !== 404) {
       throw new Error(`Expected agent ${agentPk} to remain Horizon 404 after run`);
     }
@@ -1237,7 +1242,7 @@ export async function verifyPqEvidenceLiveOnChain(
     expectedPqWasmSha,
     expectedPqWasmBytes,
   });
-  const server = new sdk.rpc.Server(rpcUrl);
+  const server = new sdk.rpc.Server(rpcUrl, { timeout: READ_TIMEOUT_MS });
   const pqOwnerId = doc.contracts.pqOwnerContractId;
   const vaultId = doc.contracts.vaultContractId;
   const tokenSacId = doc.contracts.tokenSac;
@@ -1248,7 +1253,7 @@ export async function verifyPqEvidenceLiveOnChain(
     new sdk.Contract(vaultId).getFootprint(),
     new sdk.Contract(tokenSacId).getFootprint(),
   ];
-  const entriesRes = await server.getLedgerEntries(pqInstanceKey, vaultInstanceKey, sacInstanceKey);
+  const entriesRes = await readWithTimeout(() => server.getLedgerEntries(pqInstanceKey, vaultInstanceKey, sacInstanceKey));
   if ((entriesRes.entries?.length ?? 0) !== 3) {
     throw new Error('Failed to fetch live ContractInstance entries for PQ Owner, Vault, and token SAC on Soroban RPC');
   }
@@ -1295,7 +1300,7 @@ export async function verifyPqEvidenceLiveOnChain(
       fee: '100',
       networkPassphrase: sdk.Networks.TESTNET,
     }).addOperation(new sdk.Contract(contractId).call(method)).setTimeout(30).build();
-    const sim = await server.simulateTransaction(tx);
+    const sim = await readWithTimeout(() => server.simulateTransaction(tx));
     if (sdk.rpc.Api.isSimulationError(sim) || !sim.result?.retval) {
       throw new Error(`Live view ${contractId}.${method}() failed: ${sim.error ?? 'no retval'}`);
     }
@@ -1334,17 +1339,19 @@ export async function verifyPqEvidenceLiveOnChain(
 
   // 3. Verify ALL 14 historical transactions live on Horizon/RPC, monotonic ledger causality, and XDR action bindings!
   const fetchLiveTx = async (role, txHash) => {
-    const hRes = await fetch(`${horizonUrl}/transactions/${txHash}`, { signal: AbortSignal.timeout(15_000) });
-    if (hRes.status === 200) {
-      const body = await hRes.json();
+    const { status, body } = await readWithTimeout(async (signal) => {
+      const res = await fetch(`${horizonUrl}/transactions/${txHash}`, { signal });
+      return { status: res.status, body: res.status === 200 ? await res.json() : null };
+    });
+    if (status === 200) {
       if (body.successful !== true || body.hash !== txHash) {
         throw new Error(`Live Horizon transaction ${role} (${txHash}) unsuccessful or hash mismatch`);
       }
       return { role, txHash, ledger: Number(body.ledger), envelopeXdr: body.envelope_xdr };
     }
-    const rTx = await server.getTransaction(txHash);
+    const rTx = await readWithTimeout(() => server.getTransaction(txHash));
     if (rTx.status !== 'SUCCESS') {
-      throw new Error(`Live Soroban RPC transaction ${role} (${txHash}) status=${rTx.status} (Horizon HTTP ${hRes.status})`);
+      throw new Error(`Live Soroban RPC transaction ${role} (${txHash}) status=${rTx.status} (Horizon HTTP ${status})`);
     }
     const envXdr = typeof rTx.envelopeXdr?.toXDR === 'function' ? rTx.envelopeXdr.toXDR('base64') : String(rTx.envelopeXdr ?? '');
     return { role, txHash, ledger: Number(rTx.ledger), envelopeXdr: envXdr };
@@ -1415,7 +1422,7 @@ export async function verifyPqEvidenceLiveOnChain(
 
   // 4. Confirm both initial & rotated zero-balance agent keys currently return HTTP 404 on Horizon
   for (const agentPk of [doc.actors.initialZeroBalanceAgent, doc.actors.rotatedZeroBalanceAgent]) {
-    const res = await fetch(`${horizonUrl}/accounts/${agentPk}`, { signal: AbortSignal.timeout(10_000) });
+    const res = await readAgentAccount(horizonUrl, agentPk);
     if (res.status !== 404) {
       throw new Error(`Expected zero-balance agent ${agentPk} to remain 404 on Horizon (got ${res.status})`);
     }
@@ -1438,7 +1445,7 @@ export async function verifyPqEvidenceLiveOnChain(
       entriesRes.latestLedger <= rec.validUntilLedgerSeq
     ) {
       const drillTx = sdk.TransactionBuilder.fromXDR(rec.simulationEnvelopeXdr, doc.network);
-      const sim = await server.simulateTransaction(drillTx);
+      const sim = await readWithTimeout(() => server.simulateTransaction(drillTx));
       const diag = extractDiagnosticSummary(sim);
       if (!predicate(diag)) {
         throw new Error(`Live RPC re-simulation of PQ Red-Team drill ${dk} failed expectation: ${diag.summary}`);

@@ -230,6 +230,16 @@ export function verifyPurchaseCommitment(descriptor, expectedHashHex, options = 
   return { ok: reasons.length === 0, commitmentHash, version, reasons };
 }
 
+// Match the URL parser for Unicode paths. Keep ASCII and embedded query
+// strings unchanged. Stored descriptors are still hashed exactly as provided.
+export function purchasePathname(origin, path) {
+  const pathname = typeof path === 'string' ? path.split('?', 1)[0] : '';
+  if (!/[^\x00-\x7f]/.test(pathname)) return path;
+  const url = new URL(origin);
+  url.pathname = assertWellFormedString(pathname, 'path');
+  return url.pathname + path.slice(pathname.length);
+}
+
 /**
  * The demo purchase: premium market signal from the demo merchant.
  * New mandates are issued at commitment v2 (canonical query bound, ''
@@ -246,7 +256,7 @@ export function premiumSignalCommitment({
 } = {}) {
   return {
     version: COMMITMENT_VERSION,
-    network, asset, merchant, method, origin, path, query, sku,
+    network, asset, merchant, method, origin, path: purchasePathname(origin, path), query, sku,
     bodyHash: '', amountBoundStroops: String(amountBoundStroops),
     expiryLedger: String(expiryLedger),
   };

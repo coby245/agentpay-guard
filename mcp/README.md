@@ -57,6 +57,8 @@ not independently verify a supplied transaction hash.
 recovery using existing evidence. If either flag is false, consult `reasons`,
 `localReceipt` and `onChain` before taking any payment action. A missing receipt,
 an in-flight checkout or two false chain flags leave payment status unresolved.
+When `verify_receipt` finds no local receipt and both flags are false,
+[read the invoice's `used` flag on Testnet](../docs/stellar-cli.md#check-an-invoice).
 
 ## Set up a mandate per merchant
 
@@ -119,6 +121,47 @@ All options return `{ receipt, headers?, finalQuote? }`. `guarded_fetch` handles
 trigger another payment option. After a payment timeout (`paymentUncertain: true`), check the wallet or
 ledger via `verify_receipt` (passing `{ contractId, invoiceId }` for on-chain check or `{ txHash, localReceiptUrl }`) before retrying. With no option configured, a payable HTTP 402 returns
 configuration guidance. See also the [Stellar Agent Skill (`SKILL.md`)](../skills/agentpay-guard/SKILL.md) and [Dual-Protocol x402 + MPP guide](../x402/README.md).
+
+### Use an MPP order from the CLI
+
+For a custom SKU, use the buyer's `order.descriptor` directly. The sample catalog only knows its own SKUs.
+Save the [SDK example](../skills/agentpay-guard/SKILL.md#pay-one-testnet-invoice-with-the-sdk) as
+`examples/buy.mjs`. Follow its invoice registration step, then stop before running `buy.mjs`.
+For MCP, save this as `examples/buy-mcp.mjs` and run
+`node examples/buy-mcp.mjs examples/order.json $invoice.invoiceId` from the root.
+The imported module reads the order and checks the invoice before signing.
+
+```js
+import { createCallTool } from '../mcp/server.mjs';
+import { deserializeMppChallenge } from '../sdk/mpp-wire.mjs';
+import { authorize, maxAmount, order, showResult, url } from './buy.mjs';
+
+const args = {
+  url, maxAmount, contractId: order.vault, commitment: order.descriptor, mandateId: order.mandateId,
+};
+const call = createCallTool({
+  async payAdapter(payment) {
+    // The checkout receives only the request fields in payment.quote.
+    const res = await fetch(url, { redirect: 'error', signal: payment.signal });
+    await res.body?.cancel();
+    if (res.status !== 402) throw new Error('Expected an MPP challenge.');
+    const mppChallenge = deserializeMppChallenge(res.headers.get('WWW-Authenticate'));
+    return authorize({ ...payment, mppChallenge });
+  },
+});
+const check = await call('check_purchase', args);
+if (!check.eligible) throw new Error(check.reasons.join(' '));
+const result = await call('guarded_fetch', { ...args, purpose: order.descriptor.sku, timeoutMs: 90000 });
+showResult(result);
+```
+
+This shop offers one challenge. The extra unsigned GET supplies its ID, realm and expiry.
+`authorize` checks the new quote against the first price and the invoice. It returns the
+`Authorization` header and `receipt.invoiceId`. Let `guarded_fetch` send the signed GET once.
+An HTTP checkout also needs the full challenge. It must do its own checks because the POST has no
+`verifyFinalQuote` function.
+
+### Configure stdio
 
 Example stdio MCP client configuration for a checkout process you provide. Replace the sample address with its endpoint.
 

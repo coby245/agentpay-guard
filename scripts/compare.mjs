@@ -23,7 +23,12 @@ if (status === 'SPLIT_LEDGER') {
   console.error('The comparison still spans different ledgers after three attempts.');
   process.exitCode = 2;
 } else if (status !== 'MATCH') {
-  console.error('Inspect each verdict and detail above. For an expired fixture see README.md.');
+  if (rows.some(row => row.detail === 'The reference mandate has expired.')) {
+    console.error(`The demo mandate expired at ledger ${mandateExpiry}. This check does not use your wallet.`);
+    console.error('Check the saved demo with npm run judge -- --offline');
+  } else {
+    console.error('Inspect each verdict and detail above.');
+  }
   process.exitCode = 1;
 }
 

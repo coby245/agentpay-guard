@@ -1,8 +1,9 @@
 import { DEFAULT_FETCH_TIMEOUT_MS, DEFAULT_MAX_BODY_BYTES, readBody } from '../../sdk/guarded-fetch.mjs';
 import { deserializeMppChallenge, deserializeMppChallenges, deserializeMppRequest, serializeMppChallenge } from '../../sdk/mpp-wire.mjs';
-import { CliError, usage } from './errors.mjs';
+import { CliError, shopConnectionError, usage } from './errors.mjs';
 
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
+const UNSPONSORED = 'A vault can only pay when the shop sponsors the network fee.';
 const secret = /S[A-Z2-7]{55}/;
 
 function integer(value) {
@@ -25,8 +26,13 @@ export function formatUnits(amount, decimals = 7) {
   return (value.startsWith('-') ? '-' : '') + digits.slice(0, -decimals) + (fraction ? '.' + fraction : '');
 }
 
+export function vaultSchemeReason(protocol, scheme) {
+  const expected = protocol === 'x402' ? 'exact' : 'stellar/charge';
+  return scheme === expected ? null : `Expected the ${expected} scheme.`;
+}
+
 // headers: this offer alone as an HTTP 402 challenge, or null when a vault cannot pay it.
-function parseOffer({ scheme, network, asset, payTo, amount, description, expires, headers }) {
+function parseOffer(protocol, { scheme, network, asset, payTo, amount, description, expires, headers, vaultReason }) {
   const fields = [scheme, network, asset, payTo];
   if (!fields.every(v => typeof v === 'string' && v.trim() && !/[\p{Cc}\p{Cf}]/u.test(v))) {
     throw new CliError('The 402 offer needs a scheme, network, asset and recipient.');
@@ -43,9 +49,11 @@ function parseOffer({ scheme, network, asset, payTo, amount, description, expire
   if ([...fields, description, expires].some(v => secret.test(v))) {
     throw new CliError('The 402 offer contains a possible secret key.');
   }
-  const offer = { scheme, network, asset, payTo, amount, description, expires, vaultPayable: headers !== null };
+  const reason = vaultSchemeReason(protocol, scheme) ?? vaultReason;
+  const offer = { scheme, network, asset, payTo, amount, description, expires, vaultPayable: !reason };
+  if (reason) offer.vaultReason = reason;
   // Hidden so quotes print only the terms.
-  return Object.defineProperty(offer, 'headers', { value: headers });
+  return Object.defineProperty(offer, 'headers', { value: reason ? null : headers });
 }
 
 // One offer we cannot read, such as a decimal price on another network, must not hide the others.
@@ -53,7 +61,7 @@ function readOffers(protocol, items, read) {
   const offers = [];
   let failure;
   for (const item of items) {
-    try { offers.push(read(item)); } catch (error) { failure ??= error; }
+    try { offers.push(parseOffer(protocol, read(item))); } catch (error) { failure ??= error; }
   }
   if (!offers.length) throw failure;
   const skipped = items.length - offers.length;
@@ -70,32 +78,36 @@ function x402(doc) {
   const accepts = doc?.accepts ?? [doc];
   if (!Array.isArray(accepts) || !accepts.length) throw new CliError('No x402 offers found.');
   return readOffers('x402', accepts, o => {
-    const invalidTimeout = doc.x402Version === 2 && !hasValidX402Timeout(o);
-    const offer = parseOffer({
+    let vaultReason;
+    if (doc.x402Version !== 2 || !doc.accepts) vaultReason = 'A vault needs an x402 v2 offer in the accepts list.';
+    else if (!hasValidX402Timeout(o)) vaultReason = X402_TIMEOUT_ERROR;
+    else if (typeof o.amount !== 'string') vaultReason = 'The x402 amount must be an integer string.';
+    else if (o.extra?.areFeesSponsored !== true) vaultReason = UNSPONSORED;
+    return {
       scheme: o.scheme, network: o.network, asset: o.asset, payTo: o.payTo,
       amount: o.amount ?? o.maxAmountRequired,
       description: o.description ?? doc.resource?.description ?? doc.description,
       expires: o.expires ?? o.expiresAt ?? doc.expires ?? doc.expiresAt,
-      headers: doc.x402Version === 2 && doc.accepts && typeof o.amount === 'string'
-        && o.extra?.areFeesSponsored === true && !invalidTimeout
-        ? { 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ ...doc, accepts: [o] })).toString('base64') } : null,
-    });
-    if (invalidTimeout) Object.defineProperty(offer, 'vaultReason', { value: X402_TIMEOUT_ERROR });
-    return offer;
+      vaultReason,
+      headers: vaultReason ? null : { 'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ ...doc, accepts: [o] })).toString('base64') },
+    };
   });
 }
 
 function mppHeaders(challenge) {
   const { feePayer, credentialTypes } = challenge.request.methodDetails ?? {};
   // A vault sends a signed transaction for the shop to submit, never the hash of one it submitted.
-  if (feePayer !== true || (credentialTypes !== undefined && !(Array.isArray(credentialTypes) && credentialTypes.includes('transaction')))) return null;
+  if (feePayer !== true) return { vaultReason: UNSPONSORED };
+  if (credentialTypes !== undefined && !(Array.isArray(credentialTypes) && credentialTypes.includes('transaction'))) {
+    return { vaultReason: 'The shop does not accept a signed transaction.' };
+  }
   try {
     const header = serializeMppChallenge(challenge);
     deserializeMppChallenge(header); // The payment client must be able to read it back.
     const headers = { 'WWW-Authenticate': header };
     new Headers(headers);
-    return headers;
-  } catch { return null; }
+    return { headers };
+  } catch { return { vaultReason: 'The vault cannot read this MPP challenge.' }; }
 }
 
 function mpp(challenges) {
@@ -109,14 +121,14 @@ function mpp(challenges) {
     const request = typeof challenge.request === 'string' ? deserializeMppRequest(challenge.request) : challenge.request;
     if (typeof method !== 'string' || typeof intent !== 'string') throw new CliError('Invalid MPP challenge.');
     const network = request.methodDetails?.network ?? request.network;
-    return parseOffer({
+    return {
       scheme: `${method}/${intent}`,
       network: method === 'stellar' && ['testnet', TESTNET_PASSPHRASE].includes(network) ? 'stellar:testnet' : network,
       asset: request.currency, payTo: request.recipient, amount: request.amount,
       description: challenge.description ?? request.description,
       expires: challenge.expires ?? request.expires,
-      headers: mppHeaders({ ...challenge, request }),
-    });
+      ...mppHeaders({ ...challenge, request }),
+    };
   });
 }
 
@@ -172,7 +184,7 @@ export async function readQuote(url, { fetchImpl = fetch, timeoutMs = DEFAULT_FE
     return { url: target.href, status, ...parseQuote(res.headers, result.body, protocol) };
   } catch (error) {
     if (error instanceof CliError) throw error;
-    throw new CliError('Could not fetch the payment quote.');
+    throw shopConnectionError(error) ?? new CliError('Could not fetch the payment quote.');
   } finally {
     clearTimeout(timer);
   }

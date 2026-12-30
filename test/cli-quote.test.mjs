@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { createMppStellarChargeChallenge, serializeMppChallenge, serializeMppRequest } from '../sdk/mpp-wire.mjs';
 import { CliError } from '../cli/lib/errors.mjs';
+import { selectOffer } from '../cli/lib/order.mjs';
 import { formatUnits, readQuote } from '../cli/lib/quote.mjs';
 import { run } from '../cli/commands/quote.mjs';
 
@@ -49,7 +50,10 @@ test('quote makes one unauthenticated GET and displays every x402 offer in order
   }
   assert.deepEqual(data, {
     url, status: 402, protocol: 'x402',
-    offers: [{ ...offer, description, expires: null, vaultPayable: false }, { ...second, expires: null, vaultPayable: false }],
+    offers: [
+      { ...offer, description, expires: null, vaultPayable: false, vaultReason: 'A vault can only pay when the shop sponsors the network fee.' },
+      { ...second, expires: null, vaultPayable: false, vaultReason: 'Quote maxTimeoutSeconds must be a positive finite number.' },
+    ],
   });
   assert.match(text.join('\n'), /0\.01 USDC.*100000/);
   assert.match(text.join('\n'), /900719925474\.0993123/);
@@ -82,7 +86,8 @@ test('legacy x402 header, JSON offers and direct requirements keep atomic units'
   });
   for (const path of ['/header', '/body', '/direct']) {
     const { offers } = await readQuote(url + path);
-    assert.deepEqual(offers, [{ ...offer, amount: '15000000', description: null, expires: null, vaultPayable: false }]);
+    assert.deepEqual(offers, [{ ...offer, amount: '15000000', description: null, expires: null,
+      vaultPayable: false, vaultReason: 'A vault needs an x402 v2 offer in the accepts list.' }]);
   }
 });
 
@@ -190,6 +195,43 @@ test('network errors do not echo adapter diagnostics or URL parameters', async (
   const fetchImpl = async url => { throw new Error('diagnostics ' + url); };
   await assert.rejects(readQuote('http://127.0.0.1/?private=value', { fetchImpl }), err =>
     err instanceof CliError && !/diagnostics|private/.test(err.message) && !err.cause);
+});
+
+test('quote keeps the connection refusal and explains how to reach the shop', async () => {
+  const refused = Object.assign(new Error('private diagnostics'), { code: 'ECONNREFUSED' });
+  for (const error of [refused, new TypeError('fetch failed', { cause: refused })]) {
+    const io = { fetchImpl: async () => { throw error; } };
+    await assert.rejects(run({ positionals: ['http://127.0.0.1/?private=value'], io }), {
+      exitCode: 1, code: 'ECONNREFUSED', hint: /address.*port.*shop is running/i,
+    });
+  }
+});
+
+test('quote shows unsupported schemes but never offers their headers for payment', async () => {
+  const payTo = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+  const x402 = scheme => ({ x402Version: 2, accepts: [{ ...offer, payTo, scheme, maxTimeoutSeconds: 60,
+    extra: { areFeesSponsored: true } }] });
+  const mpp = intent => ({ ...createMppStellarChargeChallenge({
+    currency: offer.asset, recipient: payTo, amountStroops: offer.amount,
+  }), intent });
+  for (const [body, scheme] of [[x402('upto'), 'exact'], [mpp('subscription'), 'stellar/charge'],
+    [x402('exact'), null], [mpp('charge'), null]]) {
+    const io = { fetchImpl: async () => Response.json(body, { status: 402 }) };
+    const { data, text } = await run({ positionals: ['https://shop.example/'], io });
+    const [shown] = data.offers;
+    assert.equal(shown.vaultPayable, scheme === null);
+    const choice = selectOffer(data, { asset: offer.asset, merchant: payTo });
+    if (scheme === null) {
+      assert.equal(choice.offer, shown);
+      assert.ok(shown.headers);
+    } else {
+      const reason = `Expected the ${scheme} scheme.`;
+      assert.equal(JSON.parse(JSON.stringify(shown)).vaultReason, reason);
+      assert.ok(text.some(line => line.includes(reason)));
+      assert.equal(shown.headers, null);
+      assert.deepEqual(choice, { offer: null, reasons: [reason] });
+    }
+  }
 });
 
 test('bad arguments and embedded credentials fail before fetching, with no input in errors', async () => {

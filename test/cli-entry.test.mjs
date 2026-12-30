@@ -180,6 +180,23 @@ test('unexpected failures hide diagnostics and keep an uncertain payment at exit
   assert.equal(pending.calls.length, 1);
 });
 
+test('pay --json prints only available public references when settlement is uncertain', async () => {
+  const invoiceId = 'ab'.repeat(32), txHash = 'cd'.repeat(32);
+  const privateData = { headers: { Authorization: 'Payment signed' }, secret: 'S' + 'B'.repeat(55) };
+  for (const publicData of [{ invoiceId }, { invoiceId, txHash, status: 504 }]) {
+    const details = { ...privateData, ...publicData };
+    const result = await invoke(['pay', '--json'], () => { throw uncertain('Pending', { details }); });
+    assert.equal(result.status, 4);
+    assert.deepEqual(json(result), { ok: false, code: null, message: 'Pending', hint: null, exitCode: 4, ...publicData });
+  }
+  const invalid = { invoiceId: privateData.secret, txHash: 'Payment signed', status: privateData.headers };
+  const bad = await invoke(['pay', '--json'], () => { throw uncertain('Pending', { details: invalid }); });
+  assert.deepEqual(json(bad), { ok: false, code: null, message: 'Pending', hint: null, exitCode: 4 });
+  const raw = await invoke(['pay', '--json'], () => { throw { ...privateData, paymentUncertain: true, invoiceId }; });
+  assert.equal(json(raw).invoiceId, invoiceId);
+  assert.doesNotMatch(raw.stdout, /signed|secret|headers/);
+});
+
 test('seed-shaped text is blocked in arguments and redacted from both streams', async () => {
   const fake = 'S' + 'Z'.repeat(55);
   const bad = await invoke(['pay', '--source=' + fake, '--json']);

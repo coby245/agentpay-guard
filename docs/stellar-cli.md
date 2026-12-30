@@ -116,6 +116,63 @@ stellar agentpay pay http://127.0.0.1:4022/mpp/signal --order order2.json --sour
 
 The command exits with code 3 and `MandateMismatch`. The quote looks identical, but the vault refuses the shop's invoice and nothing is paid.
 
+## Sell your own API
+
+Use two PowerShell windows at the repository root with the same fresh Stellar CLI configuration.
+You need Node.js 24.8+, Stellar CLI on PATH, Friendbot and Testnet access.
+Run `npm run setup:all` once. It installs the Stellar SDK at the root and the MPP server dependencies, including Express, under `x402`.
+
+**Shop window.** Start [the one-file example](../examples/api-shop.mjs). Wait for `Shop open`.
+
+```powershell
+stellar keys generate shop --network testnet --fund
+node examples/api-shop.mjs shop
+```
+
+**Buyer window.** Check that the 402 quote is for 0.37 XLM and pays the address printed by `public-key`.
+
+```powershell
+stellar keys generate buyer --network testnet --fund
+stellar keys generate agent
+stellar keys public-key shop
+$cli = 'cli/stellar-agentpay.mjs'
+$api = 'http://127.0.0.1:4023/api/forecast'
+node $cli quote $api
+```
+
+Create the vault once. Review the preview before approving. Stop on any error.
+
+```powershell
+$setup = node $cli vault create --source buyer --agent agent --merchant shop --deposit 1 --json | ConvertFrom-Json
+if (!$setup.ok) { throw $setup.message }
+$vault = $setup.vault
+node $cli approve $api --vault $vault --source buyer --sku forecast-v1 --max-price 0.37 --dry-run
+```
+
+```powershell
+node $cli approve $api --vault $vault --source buyer --sku forecast-v1 --max-price 0.37 --out examples/order.json
+if ($LASTEXITCODE -eq 0) { node $cli check $api --order examples/order.json }
+```
+
+Continue only after `Quote matches the order`. For the [SDK](../skills/agentpay-guard/SKILL.md#pay-one-testnet-invoice-with-the-sdk)
+or [MCP](../mcp/README.md#use-an-mpp-order-from-the-cli) example, stop here. For CLI payment, run the next block.
+
+```powershell
+if ($LASTEXITCODE -eq 0) {
+  $paid = node $cli pay $api --order examples/order.json --source agent --json | ConvertFrom-Json
+  $paid
+}
+```
+
+Expect `status` 200, a forecast, `invoiceId` and `txHash`. [Check the invoice](#check-an-invoice), then stop the shop with Ctrl+C.
+The buyer pays setup and approval fees. The shop pays to register each invoice and receives the price from the vault.
+The shop creates a temporary Friendbot-funded wallet for MPP payment fees. The agent needs no XLM.
+
+Edit `path`, `sku`, `price` and `resourcePayload` in the example. It converts the price to stroops for MPP.
+Keep the [invoice POST](#issue-invoices-from-your-own-shop) on the same origin.
+For `ECONNREFUSED`, check the port and wait for the shop. For `MandateMismatch`, compare the URL, SKU and price with the approval.
+If a signed payment times out, check the invoice before doing anything else.
+
 ## Issue invoices from your own shop
 
 [`sdk/merchant-invoices.mjs`](../sdk/merchant-invoices.mjs) does the shop's side. Give it the shop's key and its catalog, and serve it at `/.well-known/agentpay-guard/invoice`. [`examples/mpp-shop.mjs`](../examples/mpp-shop.mjs) is a complete shop. Both setups below sell `daily-signal` at `/mpp/signal` for 1.5 XLM.
@@ -157,6 +214,30 @@ stellar agentpay pay http://127.0.0.1:4022/mpp/signal --order order.json --invoi
 ```
 
 Supply the SKU and URL of the item actually sold. Omitting either uses the value from the order. An invoice cannot outlive the mandate. To run the example shop this way, start it with the shop's public address instead of its identity.
+
+### Check an invoice
+
+This PowerShell example continues [the API sale](#sell-your-own-api). Use the original order and the
+64-hex invoice ID. If `pay --json` has no `invoiceId`, look in `hint` or ask the shop for the ID.
+For SDK or MCP, replace the fourth line with `$invoiceId = $invoice.invoiceId`.
+
+```powershell
+$order = Get-Content -Raw examples/order.json | ConvertFrom-Json
+$vault = $order.vault
+$shop = $order.descriptor.merchant
+$invoiceId = $paid.invoiceId
+stellar contract invoke --id $vault --network testnet --send=no --source $shop -- get_invoice --invoice_id $invoiceId
+```
+
+This read uses the shop's public address. It sends no transaction.
+Check `mandate_id`, `purpose_hash`, `merchant` and `amount` (stroops) against the order and price.
+
+- `used: true` means the invoice was paid, even if later refunded. Do not pay again.
+- `used: false` means no payment was recorded at that ledger. A signed transfer may still be pending.
+- A missing invoice or a failed read leaves the outcome unknown. Check the ID, vault and transaction before retrying.
+
+Without a local receipt, MCP `verify_receipt` reads only refund and cancellation flags for an invoice ID.
+Both can be false on a paid invoice. Use `get_invoice` to check `used`.
 
 ## Automation and recovery
 

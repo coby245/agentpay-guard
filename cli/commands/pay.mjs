@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { parseBody, readBody } from '../../sdk/guarded-fetch.mjs';
 import { classifySorobanContractError } from '../../sdk/problem-details.mjs';
-import { CliError, redactSecrets, refused, uncertain, usage as usageError } from '../lib/errors.mjs';
+import { CliError, redactSecrets, refused, shopConnectionError, uncertain, usage as usageError } from '../lib/errors.mjs';
 import { currentLedger } from '../lib/ledger.mjs';
 import { checkOrder, hasSeed, NETWORK, readOrder, requestParts, urlDifferences } from '../lib/order.mjs';
 import { asksNoPayment, readQuote } from '../lib/quote.mjs';
@@ -54,8 +54,10 @@ async function requestInvoice({ vault, mandateId, descriptor: d }, url, { fetchI
       body: JSON.stringify({ vault, mandateId, url, amountBoundStroops: d.amountBoundStroops, expiryLedger: d.expiryLedger }),
     });
     ({ body } = await readBody(res, 15_000, 16_384));
-  } catch {
-    throw new CliError('The shop did not answer the invoice request. Nothing was paid.', { hint: 'It is safe to try again.' });
+  } catch (error) {
+    throw shopConnectionError(error) ?? new CliError('The shop did not answer the invoice request. Nothing was paid.', {
+      hint: 'It is safe to try again.',
+    });
   }
   if (res.status === 200 && body?.ok === true && hex32(body.invoiceId)) return body.invoiceId.toLowerCase();
   if ([404, 405].includes(res.status)) {

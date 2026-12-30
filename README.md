@@ -36,7 +36,7 @@ The agent never holds the buyer's funds. The buyer can cancel an unpaid invoice,
 
 **In the browser:** open the [live demo](https://coby245.github.io/agentpay-guard/) and click **Test the wrong order on Testnet**. You need no wallet and no install.
 
-**Selling an API?** Your shop must [register invoices with the vault](docs/stellar-cli.md#issue-invoices-from-your-own-shop). An HTTP 402 response alone is not enough.
+[Sell your own API](docs/stellar-cli.md#sell-your-own-api) with a one-file Testnet shop that issues vault invoices and accepts MPP.
 
 **In a terminal** with Node.js 24.8 or newer:
 

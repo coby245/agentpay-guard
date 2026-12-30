@@ -85,6 +85,17 @@ async function dispatch(args, { loadCommand, createStellar, note }) {
   return mod.run({ values: local, positionals: positionals.slice(1), io });
 }
 
+function paymentReferences(details) {
+  const fields = {};
+  for (const key of ['invoiceId', 'txHash']) {
+    const value = details?.[key];
+    if (typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)) fields[key] = value;
+  }
+  const status = details?.status;
+  if (Number.isInteger(status) && status >= 100 && status < 600) fields.status = status;
+  return fields;
+}
+
 export async function main(args, {
   stdout = process.stdout,
   stderr = process.stderr,
@@ -104,11 +115,13 @@ export async function main(args, {
   } catch (error) {
     const failure = error instanceof CliError ? error
       : error?.paymentUncertain === true
-        ? uncertain('Payment outcome unknown.', { hint: 'Check the ledger. Do not pay again.' })
+        ? uncertain('Payment outcome unknown.', { hint: 'Check the ledger. Do not pay again.', details: error })
         : new CliError('Unexpected error while running AgentPay Guard.');
     const { code, message, hint, exitCode } = failure;
-    if (json) print(JSON.stringify({ ok: false, code, message, hint, exitCode }));
-    else {
+    if (json) {
+      const references = exitCode === 4 ? paymentReferences(failure.details) : {};
+      print(JSON.stringify({ ok: false, code, message, hint, exitCode, ...references }));
+    } else {
       note(code ? '[' + code + '] ' + message : message);
       if (hint) note(hint);
     }

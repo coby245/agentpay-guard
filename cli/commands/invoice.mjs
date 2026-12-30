@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { basename } from 'node:path';
 import { computePurchaseCommitment } from '../../sdk/purchase-commitment.mjs';
 import { isGuardVault } from '../../sdk/merchant-invoices.mjs';
 import { parseExactStroops } from '../../src/contract.mjs';
@@ -84,14 +83,13 @@ export async function run({ values, positionals, io }) {
     throw uncertain('Missing or invalid invoice ID.', { hint: 'Check the vault before registering another invoice.' });
   }
   const invoiceId = id.toLowerCase();
-  const name = basename(file);
-  const orderArg = shellArg(name.startsWith('-') ? './' + name : name);
+  const orderArg = shellArg(file.startsWith('-') ? './' + file : file);
   const payCommand = `stellar agentpay pay ${shellArg(purchaseUrl(item))} --order ${orderArg} --invoice ${invoiceId} --source agent`;
   return {
     data: { invoiceId, vault, mandateId, purposeHash, amountStroops, expiryLedger, payCommand },
     text: [
       `Invoice ID  ${invoiceId}`, `Expires at Testnet ledger ${expiryLedger}.`,
-      'For the buyer, run this in the order folder. Replace "agent" with the agent identity.', payCommand,
+      'Run this from the current folder. Replace "agent" with the agent identity.', payCommand,
     ],
   };
 }

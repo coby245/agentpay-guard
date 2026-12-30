@@ -319,7 +319,8 @@ export function toProblemDetails(input, options = {}) {
 
   const uncertain = input.paymentUncertain === true || input.code === 'PaymentOutcomeUncertain'
     || options.code === 'PaymentOutcomeUncertain';
-  const hasReceipt = Boolean(input.receipt);
+  const hasReceipt = Boolean(input.receipt || input.mppReceipt || input.settle?.success === true);
+  const invoiceId = input.invoiceId ?? input.receipt?.invoiceId;
   const code = uncertain ? 'PaymentOutcomeUncertain' : options.code ?? inferCodeFromGuardedFetch(input);
   const meta = PROBLEM_CATALOG[code] ?? PROBLEM_CATALOG.PaymentRejected;
   const preserveUpstreamStatus = code === 'DeliveryVerificationFailed' || code === 'PaymentRejected';
@@ -351,6 +352,7 @@ export function toProblemDetails(input, options = {}) {
       : (SOROBAN_CODE_BY_NAME[code] ?? null),
     signedStroops,
     paymentUncertain: uncertain,
+    ...(uncertain && typeof invoiceId === 'string' && invoiceId.trim() ? { invoiceId } : {}),
     ...(typeof input.commitmentHash === 'string' && input.commitmentHash ? { approvedCommitment: input.commitmentHash } : {}),
     ...(input.purpose != null && String(input.purpose) ? { purpose: String(input.purpose) } : {}),
     ...(instance ? { instance } : {}),

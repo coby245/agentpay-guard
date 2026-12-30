@@ -25,6 +25,7 @@ const issuer = loadIssuer();
 export const USDC_ISSUER = issuer.publicKey();
 export const USDC = new StellarSdk.Asset('APGUSD', USDC_ISSUER);
 export const USDC_SAC = USDC.contractId(StellarSdk.Networks.TESTNET);
+const assetCode = USDC.getCode();
 
 async function usdcBalance(pub) {
   const acc = await horizon.loadAccount(pub);
@@ -40,19 +41,19 @@ async function ensureTrustline(keypair) {
   }).addOperation(StellarSdk.Operation.changeTrust({ asset: USDC })).setTimeout(60).build();
   tx.sign(keypair);
   const r = await horizon.submitTransaction(tx);
-  console.log(`APGUSD trustline ${keypair.publicKey().slice(0, 8)}…: ${r.hash}`);
+  console.log(`${assetCode} trustline ${keypair.publicKey().slice(0, 8)}…: ${r.hash}`);
   return r.hash;
 }
 
 async function friendbotUsdc(pub) {
   const url = `https://friendbot.stellar.org/?addr=${pub}&asset=${encodeURIComponent(`USDC:${USDC_ISSUER}`)}`;
   const res = await fetch(url);
-  console.log(`Friendbot USDC for ${pub.slice(0, 8)}…: HTTP ${res.status}`);
+  console.log(`Friendbot ${assetCode} for ${pub.slice(0, 8)}…: HTTP ${res.status}`);
   return res.ok;
 }
 
 const { owner, agent, merchant } = await loadWallets({ includeOwner: true }); // owner script: reads .env.owner
-console.log(`USDC SAC (testnet): ${USDC_SAC}`);
+console.log(`${assetCode} SAC (testnet): ${USDC_SAC}`);
 await (await import('../src/stellar.mjs')).ensureFunded(issuer.publicKey());
 const trustlineTxs = {};
 trustlineTxs.owner = await ensureTrustline(owner);
@@ -68,10 +69,10 @@ if (balance < 20) {
   })).setTimeout(60).build();
   tx.sign(issuer);
   const r = await horizon.submitTransaction(tx);
-  console.log(`Issued 1000 APGUSD to owner: ${r.hash}`);
+  console.log(`Issued 1000 ${assetCode} to owner: ${r.hash}`);
   balance = await usdcBalance(owner.publicKey());
 }
-console.log(`Owner APGUSD balance: ${balance}`);
+console.log(`Owner ${assetCode} balance: ${balance}`);
 const depositUSDC = Math.min(20, balance);
 
 const wasmPath = 'contracts/target/wasm32v1-none/release/allowance_guard.wasm';
@@ -99,7 +100,7 @@ async function submit(signer, operation, label) {
 }
 
 try {
-  const sac = await submit(owner, StellarSdk.Operation.createStellarAssetContract({ asset: USDC }), 'create APGUSD SAC');
+  const sac = await submit(owner, StellarSdk.Operation.createStellarAssetContract({ asset: USDC }), `create ${assetCode} SAC`);
   console.log(`SAC created: ${sac.txHash}`);
 } catch (e) { console.log(`SAC create skipped (may already exist): ${e.message}`); }
 const upload = await submit(owner, StellarSdk.Operation.uploadContractWasm({ wasm }), 'upload wasm');
@@ -107,9 +108,9 @@ const create = await submit(owner, StellarSdk.Operation.createCustomContract({
   address: StellarSdk.Address.fromString(owner.publicKey()),
   wasmHash, salt: crypto.randomBytes(32),
   constructorArgs: [addr(owner.publicKey()), addr(agent.publicKey()), addr(USDC_SAC), i128(10), i128(25), StellarSdk.nativeToScVal(false)],
-}), 'create APGUSD vault (constructor)');
+}), `create ${assetCode} vault (constructor)`);
 const contractId = StellarSdk.scValToNative(create.returnValue);
-console.log(`APGUSD vault contract: ${contractId}`);
+console.log(`${assetCode} vault contract: ${contractId}`);
 const allow = await invokeContract({
   contractId, method: 'add_merchant_with_cap', signer: owner,
   args: [addr(merchant.publicKey()), i128(5)],
@@ -118,12 +119,12 @@ const deposit = await invokeContract({
   contractId, method: 'deposit', signer: owner,
   args: [addr(owner.publicKey()), i128(depositUSDC)],
 });
-console.log(`deposit ${depositUSDC} USDC: ${deposit.txHash}`);
+console.log(`deposit ${depositUSDC} ${assetCode}: ${deposit.txHash}`);
 
 const spend = await contractSpend({
   contractId, agentKeypair: agent, merchant: merchant.publicKey(), amountXLM: 2,
 });
-console.log(`agent spend 2 APGUSD via vault: ${JSON.stringify(spend)}`);
+console.log(`agent spend 2 ${assetCode} via vault: ${JSON.stringify(spend)}`);
 
 const deployment = {
   network: 'testnet', asset: 'APGUSD (self-issued testnet demo stablecoin, not Circle USDC)', issuer: USDC_ISSUER, tokenSac: USDC_SAC,
