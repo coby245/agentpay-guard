@@ -469,6 +469,10 @@ export async function resolveRefundWithEvidence(id, refundTxHash, merchantPublic
         confirmedAt: new Date().toISOString(),
         ...(cleanNote ? { note: cleanNote } : {}),
       });
+      // Keep attemptedTxHash and the audit history, not obsolete instructions for an open case.
+      delete current.refund.lastError;
+      delete current.refund.errorCode;
+      delete current.refund.support;
       store.saveInvoices(fresh);
       store.recordSettledHash(cleanHash, id);
       return current;

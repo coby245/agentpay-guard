@@ -105,7 +105,7 @@ async function checkInvoice({ stellar, fetchImpl }, agent, order, invoiceId, fre
   if (invoice.merchant !== merchant) {
     throw refused('The invoice merchant differs from the order.', { code: 'InvoiceMismatch' });
   }
-  return String(invoice.amount);
+  return { amount: String(invoice.amount), expiryLedger: invoice.expiry_ledger };
 }
 
 function outcome(result, order, invoiceId) {
@@ -142,8 +142,9 @@ function outcome(result, order, invoiceId) {
       code: 'PaymentOutcomeUncertain', hint, details,
     });
   }
-  if (!Number.isInteger(status) || status < 200 || status >= 300) {
-    throw new CliError(`${message} with a payment receipt. Delivery failed.${reference}`, {
+  const empty = body == null || (typeof body === 'string' && !body.trim());
+  if (!Number.isInteger(status) || status < 200 || status >= 300 || status === 202 || status === 204 || empty) {
+    throw new CliError(`${message} with a payment receipt. Delivery could not be confirmed.${reference}`, {
       code: 'DeliveryVerificationFailed', hint, details,
     });
   }
@@ -171,7 +172,7 @@ export async function run({ values, positionals, io }) {
   let quote = await checkedQuote(order, positionals[0], io);
   const { url } = quote;
   const invoiceId = invoice?.toLowerCase() ?? await requestInvoice(order, url, io);
-  const amount = await checkInvoice(io, source, order, invoiceId, !invoice);
+  const { amount, expiryLedger } = await checkInvoice(io, source, order, invoiceId, !invoice);
   if (!invoice) quote = await checkedQuote(order, url, io); // Registering an invoice takes long enough for a quote to go stale.
   // The shop may offer several prices. Pay the one on the invoice, if it is still valid.
   const invoicedOffer = () => {
@@ -190,7 +191,11 @@ export async function run({ values, positionals, io }) {
     if (error instanceof CliError) throw error;
     throw new CliError('Could not read the agent key from Stellar CLI.');
   }
-  const offer = invoicedOffer(); // Reading the key can take long enough for the first match to expire.
+  // Reading the key may outlast either the invoice or the selected quote.
+  if (await currentLedger(io.fetchImpl) >= expiryLedger) {
+    throw refused('Invoice expired. Ask the shop for a new one.', { code: 'InvoiceExpired' });
+  }
+  const offer = invoicedOffer();
   let sent = false;
   let result, responseStatus;
   try {

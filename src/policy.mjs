@@ -1,6 +1,8 @@
 // Policy engine: decides whether an AI agent may sign a Stellar payment.
 // Pure and synchronous so it can be unit-tested without any network access.
 
+import { expandPlainDecimal } from './xlm.mjs';
+
 export const Decision = Object.freeze({
   APPROVED: 'APPROVED',
   BLOCKED: 'BLOCKED',
@@ -41,7 +43,13 @@ export function evaluate(policy, state, request) {
     return { decision: Decision.BLOCKED, reasons };
   }
   const spent = Number(state.spentTodayXLM || 0);
-  if (spent + amount > policy.dailyCapXLM) {
+  const used = expandPlainDecimal(spent);
+  const cost = expandPlainDecimal(request.amountXLM);
+  const cap = expandPlainDecimal(policy.dailyCapXLM);
+  if (used === null || cost === null || cost <= 0n || cap === null) {
+    return { decision: Decision.BLOCKED, reasons: ['Amounts must use whole stroops.'] };
+  }
+  if (used + cost > cap) {
     reasons.push(
       `daily cap would be exceeded (${spent} + ${amount} > ${policy.dailyCapXLM} XLM)`,
     );

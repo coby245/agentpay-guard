@@ -252,7 +252,8 @@ export function detectInjection(text) {
 
 function safeAudit(audit, event) {
   try {
-    audit?.(event);
+    const recorded = audit?.(event);
+    if (recorded?.then) Promise.resolve(recorded).catch(() => {});
   } catch {
     /* auditing must never break the agent loop */
   }
@@ -455,15 +456,18 @@ export async function runAgentTask({
       invoice: quote.invoice,
     });
   } catch (err) {
-    spend = { ok: false, txHash: null, error: err.message };
+    spend = { ok: false, txHash: err?.txHash, localInvoiceId: err?.localInvoiceId, error: err?.message };
   }
 
+  const txHash = typeof spend?.txHash === 'string' && spend.txHash.trim() ? spend.txHash.trim() : null;
+  const invoiceId = spend?.localInvoiceId ?? quote.invoice?.id ?? null;
   if (!spend?.ok) {
-    if (spend?.txHash) {
+    if (txHash) {
       const report = vi ? 'Chưa xác nhận được thanh toán. Kiểm tra giao dịch trước khi mua lại.'
         : 'Payment unconfirmed. Check the transaction before placing another order.';
       trace.push({ phase: 'pay', message: report });
-      return { ok: false, trace, decision: plan.decision, txHash: spend.txHash, data: null, task, report };
+      trace.push({ phase: 'report', message: report });
+      return { ok: false, trace, decision: plan.decision, txHash, invoiceId, data: null, task, report };
     }
     const message = vi
       ? `Contract từ chối thanh toán ${plan.amountXLM} XLM: ${spend?.error ?? 'unknown error'} — contract blocked, không có tiền nào rời ví.`
@@ -474,9 +478,7 @@ export async function runAgentTask({
     return { ok: false, blocked: true, trace, decision: plan.decision, txHash: null, data: null, task, report: message };
   }
 
-  const txHash = typeof spend.txHash === 'string' && spend.txHash.trim() ? spend.txHash.trim() : null;
-  const invoiceId = spend.localInvoiceId ?? quote.invoice?.id ?? null;
-  if (redeem && !txHash) {
+  if (!txHash) {
     const missingMsg = vi
       ? 'Thanh toán báo thành công nhưng thiếu biên nhận giao dịch (txHash). Dừng nhận hàng và kiểm tra trạng thái ví/vault trước khi thử lại.'
       : 'Payment callback succeeded without a transaction receipt (txHash). Delivery stopped; verify wallet/vault state before retrying.';
@@ -505,7 +507,10 @@ export async function runAgentTask({
   if (redeem) {
     try {
       const redeemed = await redeem(txHash);
-      if (redeemed == null || redeemed.ok === false || redeemed.error || redeemed.status >= 400 || redeemed.status === 202) {
+      const payload = redeemed && Object.hasOwn(redeemed, 'data') ? redeemed.data : redeemed;
+      const empty = payload == null || (typeof payload === 'string' && !payload.trim());
+      if (empty || redeemed.ok === false || redeemed.error || redeemed.status >= 400
+        || redeemed.status === 202 || redeemed.status === 204) {
         const refund = redeemed?.refund ?? redeemed?.body?.refund;
         let message = vi
           ? 'Đã thanh toán. Chưa xác nhận giao hàng. Kiểm tra biên nhận trước khi mua lại.'
@@ -526,7 +531,7 @@ export async function runAgentTask({
         safeAudit(audit, { type: 'agent-task-redeem-failed', provenance: 'OFF-CHAIN', task, quote, txHash });
         return { ok: false, trace, decision: plan.decision, invoiceId, txHash, refund, data: null, task, report: message };
       }
-      data = redeemed?.data ?? redeemed ?? null;
+      data = payload;
       trace.push({ phase: 'verify', message: vi ? 'Merchant đã xác minh thanh toán và thả dữ liệu.' : 'Merchant verified the payment and released the data.' });
     } catch (err) {
       const message = vi

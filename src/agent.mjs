@@ -96,15 +96,20 @@ export async function attemptPayment({
       amountXLM,
       memo,
       beforeSubmit: (txHash, meta) => {
-        submittedHash = txHash;
+        // A failed local bind aborts payXLM before it can broadcast.
         beforeSubmit?.(txHash, meta);
+        submittedHash = txHash;
       },
     });
   } catch (err) {
     const definitiveReject = !submittedHash || Boolean(err?.response?.data?.extras?.result_codes);
     if (definitiveReject) {
-      if (submittedHash) onDefinitiveReject?.(submittedHash, err);
-      store.releaseSpend(amountXLM, reserve.reservedDate); // payment never settled: give the cap back
+      try {
+        if (submittedHash) onDefinitiveReject?.(submittedHash, err);
+      } finally {
+        // Even a failed invoice cleanup cannot spend this reservation.
+        store.releaseSpend(amountXLM, reserve.reservedDate);
+      }
       store.addAudit({ ...base, decision: 'PAYMENT_FAILED', reasons: [String(err?.message || err)], txHash: null });
       return { status: 502, body: { ...base, message: `Payment submission failed: ${err?.message || err}` } };
     }

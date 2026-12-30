@@ -307,6 +307,8 @@ function paymentSignals(value) {
   return { parts, states, pending };
 }
 
+const failureState = s => /^(failed|rejected|error|not_found|payment_failed)$/.test(s);
+
 function successfulSettlement(value, network) {
   return value?.success === true && nonblank(value.transaction)
     && (network == null || value.network == null || value.network === network);
@@ -333,7 +335,7 @@ function checkoutResult(paid) {
 
   const failed = parts.some(v => (Object.hasOwn(v, 'success') && v.success !== true)
     || Object.hasOwn(v, 'transaction')) // A valid x402 settlement already returned above.
-    || states.some(s => /^(failed|rejected|error|not_found|payment_failed)$/.test(s));
+    || states.some(failureState);
   // A signed retry can be the first request that actually transfers funds.
   // Keep its identifiers for reconciliation without treating them as proof.
   if (!pending && !failed && status >= 200 && status < 300 && status !== 202 && paid?.headers) {
@@ -791,6 +793,8 @@ export async function guardedFetch(url, {
     const paymentUncertain = err?.code === 'PaymentOutcomeUncertain' || err?.paymentUncertain === true
       || Boolean(attached && (err?.receipt || err?.settle)) || lostPaymentResponse(err);
     const partialReceipt = paymentUncertain ? attached ?? paymentEvidence(err?.details) : null;
+    // A string receipt cannot carry the separate checkout invoice ID.
+    const lookupInvoice = partialReceipt?.invoiceId ?? paid?.invoiceId ?? err?.invoiceId ?? err?.details?.invoiceId;
     const errMsg = String(err?.message || err);
     const sorobanMatch = classifySorobanContractError(errMsg);
     const errCode = paymentUncertain
@@ -827,6 +831,7 @@ export async function guardedFetch(url, {
       commitmentHash,
       receipt: partialReceipt,
       ...(paymentUncertain ? { paymentUncertain: true, signedStroops: UNCERTAIN_SIGNED_STROOPS } : {}),
+      ...(paymentUncertain && nonblank(lookupInvoice) ? { invoiceId: lookupInvoice } : {}),
       data: null,
       status: paymentUncertain ? 504 : 402,
       reason: paymentUncertain
@@ -865,7 +870,7 @@ export async function guardedFetch(url, {
     return checkoutMismatch('paid-amount-mismatch', 'Payment callback reported an amount different from the approved quote.');
   }
 
-  let retry, mppReceipt, settle;
+  let retry, mppReceipt, settle, unconfirmedHeader;
   const deliveryFailure = (auditReason, message, data = null, status = retry?.status ?? null) => {
     log({ type: 'guarded-fetch', url, purpose, protocol: quote.protocol, decision: 'reject', amount: quote.amount, receipt, reason: auditReason });
     const common = {
@@ -911,6 +916,14 @@ export async function guardedFetch(url, {
     try {
       const parsed = JSON.parse(Buffer.from(rawSettle, 'base64').toString('utf8'));
       if (successfulSettlement(parsed, quote.network)) settle = parsed;
+      else if (awaitingSettlement && quote.protocol === 'x402' && parsed?.success === false
+        && (!parsed.network || parsed.network === quote.network)) {
+        unconfirmedHeader = parsed;
+        // Preserve the reconciliation ID even if reading the body fails.
+        if (nonblank(parsed.transaction)) {
+          receipt = { ...(typeof receipt === 'object' ? receipt : {}), txHash: parsed.transaction };
+        }
+      }
     } catch { /* An unreadable settlement does not prove payment. */ }
   }
   const { body: data, timedOut, parseError, tooLarge } = await readBody(retry, effectiveBodyTimeout, maxBodyBytes);
@@ -921,17 +934,21 @@ export async function guardedFetch(url, {
   }
 
   if (awaitingSettlement && !mppReceipt && !settle) {
-    const { parts, pending } = paymentSignals(data);
+    const { parts, pending, states } = paymentSignals(data);
     const invoiceId = [receipt?.invoiceId, paid?.invoiceId, data?.invoiceId, data?.receipt?.invoiceId].find(nonblank);
-    const txHash = [data?.settledTxHash, data?.mppSettlement?.txHash, data?.txHash, data?.receipt?.txHash].find(nonblank);
+    const txHash = [data?.settledTxHash, data?.mppSettlement?.txHash, data?.txHash, data?.receipt?.txHash,
+      ...parts.filter(v => !v.network || v.network === quote.network).map(v => v.transaction)].find(nonblank);
     if (txHash || (invoiceId && !receipt?.invoiceId)) {
       receipt = { ...(typeof receipt === 'object' ? receipt : {}), ...(invoiceId ? { invoiceId } : {}), ...(txHash ? { txHash } : {}) };
     }
     // A pending hash can help with lookup but does not prove settlement.
     if (pending) return deliveryFailure('settlement-pending', 'Payment confirmation is pending.');
     settle = parts.find(part => successfulSettlement(part, quote.network));
-    if (!settle && parts.some(part => part.success === false)) {
+    if (!settle && (unconfirmedHeader || states.some(failureState) || parts.some(part => part.success === false))) {
       return deliveryFailure('settlement-failed', 'The merchant reported a failure.');
+    }
+    if (!settle && retry.status === 202 && !parts.some(part => state(part.paymentState) === 'confirmed')) {
+      return deliveryFailure('settlement-pending', 'Payment confirmation is pending.');
     }
     if (txHash) awaitingSettlement = false;
   }
