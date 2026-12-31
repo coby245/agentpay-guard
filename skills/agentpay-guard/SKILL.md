@@ -36,9 +36,9 @@ From a local checkout of `agentpay-guard` (run `npm run setup:all` once), config
 *(Note: After running `npm link` inside the checkout, `agentpay-guard mcp` can also be invoked directly as a binary.)*
 
 Always follow the 5-step MCP sequence:
-1. `catalog_list` — inspect allowlisted endpoints, SKUs, and expected SAC token addresses.
+1. `catalog_list` — read the product templates and the steps for approving one. Take the real origin, merchant and asset from the buyer's trusted order.
 2. `mandate_status` — verify remaining mandate allowance and active `purpose_hash` on Soroban RPC.
-3. `check_purchase` — verify candidate `(url, query, sku, quotedAmount)` against the mandate before contacting the merchant.
+3. `check_purchase` — pass `{ url, maxAmount, mandateId, commitment, contractId, quotedAmount }` before contacting the merchant. The query and SKU belong inside `commitment`.
 4. `guarded_fetch` — execute the Dual-Protocol (`x402 v2` / `MPP`) HTTP `402 → 200` checkout; on rejection, inspect `result.problemDetails` (RFC 9457 `application/problem+json`).
 5. `verify_receipt` — after an unclear result, pass `{ contractId, invoiceId }` or `{ txHash, localReceiptUrl }`. If there is no receipt and both chain flags are false, [check the invoice](../../docs/stellar-cli.md#check-an-invoice).
 

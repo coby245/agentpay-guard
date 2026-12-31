@@ -69,7 +69,9 @@ async function requestInvoice({ vault, mandateId, descriptor: d }, url, { fetchI
   if (res.status === 409 && code) {
     const reason = code === 'MandateMismatch' ? 'The shop\'s invoice does not match your approval. It may be for a different item.'
       : shopRefusals[code] ?? `The vault rejected the shop's invoice (${code}).`;
-    throw refused(reason + ' Nothing was paid.', { code });
+    throw refused(reason + ' No new payment was sent.', {
+      code, ...(code === 'MandateExceeded' ? { hint: 'An earlier run may have paid. Check that invoice before you approve more.' } : {}),
+    });
   }
   throw new CliError('The shop could not issue an invoice. Nothing was paid.', { hint: 'It is safe to try again.' });
 }
@@ -207,6 +209,7 @@ export async function run({ values, positionals, io }) {
         // Reuse the checked challenge, then send the signed request once.
         if (!init.headers) return new Response(null, { status: 402, headers: offer.headers });
         if (sent || target !== url) throw new Error('Unexpected payment request.');
+        io.note?.(`Paying invoice ${invoiceId}...`); // Keeps the ID on screen if this run is stopped.
         sent = true;
         const response = await io.fetchImpl(target, { ...init, redirect: 'manual', signal: AbortSignal.timeout(60_000) });
         responseStatus = response.status;

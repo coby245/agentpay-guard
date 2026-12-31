@@ -2888,7 +2888,7 @@ window.addEventListener('online', loadLegacyIfOpen);
       // Only the ledger shows that the account exists. Friendbot can also fail because a retry found it already funded.
       for (let left = 5; ; left--) {
         try { await getAccount(publicKey(role)); break; } catch {
-          if (left <= 1 || !response.ok) throw new Error(`Friendbot ${role} · HTTP ${response.status}, but the account is not on Testnet yet. Retry this step.`);
+          if (left <= 1 || !response.ok) throw new Error(`Friendbot ${role} · HTTP ${response.status}, but the account could not be confirmed on Testnet. Retry this step.`);
           await sleep(1500);
         }
       }

@@ -220,3 +220,18 @@ test('refusing to send a mismatched signed request does not claim a payment', as
     assert.equal(toProblemDetails(result).paymentUncertain, false);
   }
 });
+
+for (const status of [402, 408, 409]) test(`HTTP ${status} after a signed checkout keeps the payment uncertain`, async () => {
+  for (const protocol of ['x402', 'mpp']) {
+    let gets = 0;
+    const result = await guardedFetch('https://shop.example/paid', {
+      maxAmount: 2, purpose: 'signal',
+      fetchImpl: async () => { gets++; return new Response(null, { status: 402, headers: quotes[protocol] }); },
+      pay: () => ({ status, invoiceId, receipt: null, settle: null, headers: signatures[protocol] }),
+    });
+    assert.equal(gets, 1);
+    assert.equal(result.code, 'PaymentOutcomeUncertain');
+    assert.equal(result.invoiceId, invoiceId);
+    assert.equal(toProblemDetails(result).paymentUncertain, true);
+  }
+});

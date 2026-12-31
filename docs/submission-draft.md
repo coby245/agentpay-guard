@@ -35,7 +35,7 @@ AgentPay Guard is a Stellar vault for developers building agents that buy API ac
 
 The buyer sets a budget and expiry and approves a purchase description. It covers the merchant, asset, product, HTTP request and price limit. The vault stores its hash on-chain. The invoice sets the exact amount. By default, our x402 and MPP clients check the request and quoted price before signing. At registration, the vault checks the merchant and purchase hash against the buyer's approval. It checks the remaining budget at registration and again at payment. If the vault requires invoices, the agent needs an unused invoice that matches an active mandate.
 
-The vault holds the funds. In separate x402 and MPP (Machine Payments Protocol) tests on Testnet, an unfunded agent key signed and a sponsor paid the fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid once. When two buyer processes paid the same invoice in one Testnet ledger, the vault [paid one](https://stellar.expert/explorer/testnet/tx/961c398e263c8ae0b4015b1ff7baa6f398acec52ab78ea5a25aeac5f67db1314) and [refused the other](https://stellar.expert/explorer/testnet/tx/4a8a847f79290a673f16634102fa487e1b14face4656c40266928a33b362f9c0) with `InvoiceAlreadyUsed (#10)`.
+The vault holds the funds. In separate x402 and MPP (Machine Payments Protocol) tests on Testnet, an unfunded agent key signed and a sponsor paid the fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid once. When two buyer processes tried to pay the same invoice in one Testnet ledger, the vault [paid one](https://stellar.expert/explorer/testnet/tx/961c398e263c8ae0b4015b1ff7baa6f398acec52ab78ea5a25aeac5f67db1314) and [refused the other](https://stellar.expert/explorer/testnet/tx/4a8a847f79290a673f16634102fa487e1b14face4656c40266928a33b362f9c0) with `InvoiceAlreadyUsed (#10)`.
 
 Two outside sellers ran [x402 shops on Testnet](https://github.com/coby245/agentpay-guard/blob/main/docs/shop-pilot.md), and an outside buyer placed one of the four orders.
 
@@ -56,7 +56,7 @@ Open the demo. You can run it without a wallet or installation. [Live demo](http
 1. Click **Test the wrong order on Testnet**. The demo changes the SKU and keeps the URL the same. Look for `MandateMismatch (#16)` and the ledger number. No transaction is signed or sent.
 2. Click **Run 31-Check Live Audit**. It runs 19 live Testnet checks and 12 local fault simulations.
 3. Click **Edit an order yourself**. Select **Approved 1.5 XLM** to clear `tier=pro`. Set the price to 25 XLM and click **Simulate blocked order (unsigned)**. Look for `MandateExceeded (#18)`.
-4. Scroll to **Fix an Order**. See how the vault answers when an agent picks the wrong item, the buyer switches to another item, or an order is cancelled before payment, after payment or by mistake.
+4. Scroll to **Fix an Order**. See how the vault answers when an agent picks the wrong item, the buyer switches to another item, an order is cancelled before payment or by mistake, or someone tries to cancel a paid order.
 
 Each step in **Fix an Order** is a separate unsigned check against the Testnet vault. The demo for switching items starts with a cancelled order. The buyer withdraws the old approval and approves the new item. A paid order needs a refund from the merchant.
 
@@ -69,7 +69,7 @@ npm run setup:all
 npm run judge
 ```
 
-The judge command runs the 31 checks (19 on Testnet, 12 local models), then verifies the recorded Testnet, post-quantum owner and Mainnet evidence. It needs internet access and runs without keys. The repository includes a JavaScript SDK and an MCP server. The server uses the Model Context Protocol to connect AI agents to five tools.
+The judge command runs the 31 checks (19 on Testnet, 12 local fault simulations), then verifies the recorded Testnet, post-quantum owner and Mainnet evidence. It needs internet access and runs without keys. The repository includes a JavaScript SDK and an MCP server. The server uses the Model Context Protocol to connect AI agents to five tools.
 
 There is also a Stellar CLI plugin for Testnet. `stellar agentpay` reads x402 and MPP prices, approves one product and pays for it from the vault. `stellar agentpay demo` runs the whole purchase with temporary accounts and prints a new transaction link ([an earlier plugin payment](https://stellar.expert/explorer/testnet/tx/f1bfeb0451b3c7a7ad8713a4cd25efccb91b24b003784ae60fe06e07bdc124b1)). Paying needs a shop that registers invoices with the vault. The repository includes an example shop that issues them automatically from its own catalog. [Plugin guide](https://github.com/coby245/agentpay-guard/blob/main/docs/stellar-cli.md)
 

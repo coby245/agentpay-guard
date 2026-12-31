@@ -1,4 +1,8 @@
-# Rules check — Stellar Hacks: Full Orbit + Race Updates
+# Rules check — Stellar Hacks: Full Orbit
+
+> Notes from December 16, 2026, kept as a record. The deadline has since been extended.
+> On December 31, 2026, the [official page](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail) showed `2027/01/02 00:00`,
+> and the [rules](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/rules) gave a submission period of December 14, 2026 to January 1, 2027.
 
 ## OFFICIAL rules (DoraHacks Details + RULES, re-read directly 2026-12-16)
 
@@ -7,7 +11,7 @@ rubric backwards (5×20%, video required). The text below is the corrected
 reading, cross-checked against the official pages; GPT Pro review caught it.
 
 - **Vietnam is NOT excluded** — eligible to participate.
-- **Deadline: 29 Dec 2026 20:00 UTC = 30 Dec 2026, 03:00 Vietnam time.**
+- **Deadline shown on December 16 (later extended): 29 Dec 2026 20:00 UTC = 30 Dec 2026, 03:00 Vietnam time.**
 - **Judging (100 pts): Working product 30 · Innovation 25 · Market fit 25 ·
   Code quality 20.** "What actually runs counts for more than what's claimed,
   and only work done during the hackathon is scored."
@@ -27,7 +31,7 @@ reading, cross-checked against the official pages; GPT Pro review caught it.
 |---|---|---|
 | Theme | Open theme — anything that runs on Stellar (payments, DeFi, AI agents, ZK, dev tooling). Agent payments (x402/MPP) explicitly named as a direction. | MoonHub mirror, Hack123, Rise In |
 | Submissions open | 14 Dec 2026, 16:00 UTC | Lumen Loop, MoonHub |
-| **Deadline** | **29 Dec 2026, 20:00 UTC** (= 30 Dec 03:00 Vietnam time) | Lumen Loop, MoonHub, Hack123 |
+| **Deadline on December 16 (later extended)** | **29 Dec 2026, 20:00 UTC** (= 30 Dec 03:00 Vietnam time) | Lumen Loop, MoonHub, Hack123 |
 | Prize pool | $10,000 paid in XLM to top 10: $3,000 / $2,000 / $1,250 / $1,000 / $750 / $400×5. XLM at market rate on payment day; one prize per project; if fewer than 10 eligible projects, remaining prizes not awarded. | DevGrants Daily, MoonHub |
 | Repo requirement | Public open-source repo (GitHub/GitLab/Bitbucket) with full source + clear README (what it does, who for, how to run). Honest WIP preferred over polished mystery. | MoonHub/HackathonRadar mirror of official text |
 | Deployment requirement | Something running on Stellar **testnet or mainnet**; include contract IDs or transaction hashes for verification. Clear run instructions — judges clone and run it; env vars listed without secrets. | MoonHub mirror, Lumen Loop |
@@ -51,7 +55,7 @@ Mirror/aggregator sources used:
 
 ## Compliance notes for this project
 
-- All code and Soroban contracts written during the Stellar Hacks: Full Orbit hackathon window (started 16 Dec 2026, after submissions opened 14 Dec 2026).
+- All code and Soroban contracts written during the Stellar Hacks: Full Orbit hackathon submission period (started December 16, 2026; the period runs from December 14, 2026 to January 1, 2027).
 - MIT open-source license (`LICENSE`).
 - External human developer pilot participants: 1, self-reported and not independently verified (`docs/pilot.md`).
 

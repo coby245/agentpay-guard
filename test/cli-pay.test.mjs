@@ -359,7 +359,9 @@ test('a shop that refuses or cannot issue an invoice stops the payment before th
   for (const [shop, expected] of [
     [no('MandateMismatch'), { exitCode: 3, code: 'MandateMismatch', message: /different item/ }],
     [no('UnknownProduct'), { exitCode: 3, code: 'UnknownProduct' }],
-    [no('MandateExceeded'), { exitCode: 3, code: 'MandateExceeded' }],
+    [no('MandateExceeded'), {
+      exitCode: 3, code: 'MandateExceeded', message: /No new payment was sent/, hint: /earlier run may have paid/,
+    }],
     [no('\u001b[31mfree text'), { exitCode: 1, message: /^The shop could not issue an invoice/ }],
     [no('constructor'), { exitCode: 1 }],
     [() => new Response('Cannot POST', { status: 404 }), { exitCode: 1, hint: /--invoice/ }],

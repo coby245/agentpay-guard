@@ -339,7 +339,8 @@ function checkoutResult(paid, signedRetry) {
   if (!Number.isInteger(status)) {
     throw Object.assign(new Error('Invalid checkout status'), { paymentUncertain: true, receipt });
   }
-  const clientRefusal = status >= 400 && status < 500 && !paid?.receipt && !paid?.settle
+  // Signed headers mean the request may already have reached the shop.
+  const clientRefusal = !signedRetry && status >= 400 && status < 500 && !paid?.receipt && !paid?.settle
     && !paid?.txHash && !paid?.transaction && !paid?.reference && !paid?.refund
     && (paid?.signedStroops == null || paid.signedStroops === '0' || paid.signedStroops === 0);
   if (!pending && (unsigned || clientRefusal)) {
