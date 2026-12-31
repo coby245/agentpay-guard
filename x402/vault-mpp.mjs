@@ -532,8 +532,10 @@ export async function payMppFromVault({
   }
 
   const body = parseBody(text);
-  const paymentUncertain = !receipt && body?.paymentUncertain === true;
-  const uncertainHash = paymentUncertain && /^[0-9a-f]{64}$/.test(body.txHash) ? body.txHash : null;
+  // A proxy can replace the shop's receipt with its own 4xx after the payment settles. 402 is the shop's own refusal.
+  const unexplained = paid.status >= 400 && paid.status < 500 && paid.status !== 402 && body?.paymentUncertain !== false;
+  const paymentUncertain = !receipt && (body?.paymentUncertain === true || unexplained);
+  const uncertainHash = paymentUncertain && /^[0-9a-f]{64}$/.test(body?.txHash) ? body.txHash : null;
 
   return {
     status: paid.status,
@@ -541,7 +543,7 @@ export async function payMppFromVault({
     challengeId: challenge.id,
     receipt,
     txHash: receipt?.reference ?? uncertainHash,
-    ...(paymentUncertain ? { paymentUncertain } : {}),
+    ...(paymentUncertain ? { paymentUncertain, ...(invoiceId ? { invoiceId } : {}) } : {}),
     body,
   };
 }

@@ -144,6 +144,17 @@ for (const [name, pay] of [['MPP', payMppFromVault], ['x402', payHttp402FromVaul
     assert.equal(result.enforcementLayer, 'settlement_confirmation');
     assert.equal(result.status, 504);
   });
+
+  test(`guardedFetch reports HTTP 408 after a signed ${name} payment as uncertain`, async () => {
+    const result = await guardedFetch(url, {
+      purpose: 'signal', maxAmount: '0.01', commitment: order,
+      fetchImpl: async () => Response.json({ priceXLM: '0.01' }, { status: 402 }),
+      pay: () => attempt(name, pay, { onSigned: () => new Response('Request timeout', { status: 408 }) }).promise,
+    });
+    assert.equal(result.code, 'PaymentOutcomeUncertain');
+    assert.equal(result.paymentUncertain, true);
+    if (name === 'MPP') assert.equal(result.invoiceId, vault.invoiceId);
+  });
 }
 
 const required = decodePaymentRequiredHeader(quoteHeaders.x402['PAYMENT-REQUIRED']);
