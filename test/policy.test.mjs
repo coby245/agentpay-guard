@@ -31,6 +31,18 @@ test('daily cap blocks cumulative overspend', () => {
   assert.match(v.reasons[0], /daily cap/);
 });
 
+test('allow rounding noise in prior spend while enforcing whole stroop prices and the exact cap', () => {
+  const capped = { ...policy, dailyCapXLM: 0.8 };
+  const decide = (spentTodayXLM, amountXLM) =>
+    evaluate(capped, { spentTodayXLM }, { destination: MERCHANT, amountXLM }).decision;
+  assert.equal(decide(0.1 + 0.2, 0.5), Decision.APPROVED);
+  assert.equal(decide(0.1 + 0.2, 0.5000001), Decision.BLOCKED);
+  assert.equal(decide(0.3000001, 0.5), Decision.BLOCKED);
+  assert.equal(decide(0.30000001, 0.5), Decision.BLOCKED);
+  assert.equal(decide(0, 0.1 + 0.2), Decision.BLOCKED);
+  assert.equal(decide(0, '0.30000001'), Decision.BLOCKED);
+});
+
 test('large payment needs human approval, then passes when approved', () => {
   const pending = evaluate(policy, fresh, { destination: MERCHANT, amountXLM: 8 });
   assert.equal(pending.decision, Decision.NEEDS_APPROVAL);

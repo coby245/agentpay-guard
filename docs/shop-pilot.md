@@ -40,5 +40,7 @@ This is the seller's own account. We have not verified the setup time or their p
 ## What this does not show
 
 No one paid to use AgentPay Guard. The project owner confirmed that both sellers and the buyer in order 4 are not on the team. We have not verified this independently. The chain cannot prove who controls a wallet or what the buyer received.
-Refunds depend on the seller. The concurrent purchase test was inconclusive.
-Two buyer windows tried to order, but the shop logged one invoice request.
+Refunds depend on the seller.
+
+For order 2, two buyer windows shared a folder. The shop reported one invoice request. The Testnet ledger shows one payment of 1.5 XLM. This did not test simultaneous requests at the shop.
+The [separate MPP test](../JUDGE.md#what-happens-when-two-orders-arrive-at-once) used two different invoices on December 30.

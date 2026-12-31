@@ -456,18 +456,21 @@ export async function runAgentTask({
       invoice: quote.invoice,
     });
   } catch (err) {
-    spend = { ok: false, txHash: err?.txHash, localInvoiceId: err?.localInvoiceId, error: err?.message };
+    spend = {
+      ok: false, txHash: err?.txHash, localInvoiceId: err?.localInvoiceId, invoiceId: err?.invoiceId,
+      paymentUncertain: err?.paymentUncertain, code: err?.code, error: err?.message,
+    };
   }
 
   const txHash = typeof spend?.txHash === 'string' && spend.txHash.trim() ? spend.txHash.trim() : null;
-  const invoiceId = spend?.localInvoiceId ?? quote.invoice?.id ?? null;
+  const invoiceId = spend?.localInvoiceId ?? spend?.invoiceId ?? quote.invoice?.id ?? null;
   if (!spend?.ok) {
-    if (txHash) {
-      const report = vi ? 'Chưa xác nhận được thanh toán. Kiểm tra giao dịch trước khi mua lại.'
-        : 'Payment unconfirmed. Check the transaction before placing another order.';
+    if (txHash || spend?.paymentUncertain === true || spend?.code === 'PaymentOutcomeUncertain') {
+      const report = vi ? 'Chưa xác nhận được thanh toán. Kiểm tra hóa đơn hoặc giao dịch trước khi mua lại.'
+        : 'Payment unconfirmed. Check the invoice or transaction before placing another order.';
       trace.push({ phase: 'pay', message: report });
       trace.push({ phase: 'report', message: report });
-      return { ok: false, trace, decision: plan.decision, txHash, invoiceId, data: null, task, report };
+      return { ok: false, paymentUncertain: true, trace, decision: plan.decision, txHash, invoiceId, data: null, task, report };
     }
     const message = vi
       ? `Contract từ chối thanh toán ${plan.amountXLM} XLM: ${spend?.error ?? 'unknown error'} — contract blocked, không có tiền nào rời ví.`

@@ -23,7 +23,7 @@ const requirement = {
   payTo: vault.merchant, maxTimeoutSeconds: 60, extra: { areFeesSponsored: true },
 };
 
-async function pair(t, { onConfirm, lostReply, beforeAccount, confirmMs = 100, terms = requirement } = {}) {
+async function pair(t, { onConfirm, submission, beforeAccount, confirmMs = 100, terms = requirement } = {}) {
   const entry = sdk.xdr.SorobanAuthorizationEntry.fromXdr(recorded.operations[0].auth[0].toXdr());
   const ledger = entry.credentials.addressV2.signatureExpirationLedger - 10;
   entry.credentials.addressV2.signature = sdk.xdr.ScVal.scvVoid();
@@ -47,7 +47,7 @@ async function pair(t, { onConfirm, lostReply, beforeAccount, confirmMs = 100, t
   t.mock.method(rpc, 'sendTransaction', async tx => {
     const duplicate = sequences.includes(tx.sequence);
     sequences.push(tx.sequence);
-    if (lostReply) throw new Error('RPC reply lost');
+    if (submission) return submission(tx);
     if (duplicate) return { status: 'ERROR' };
     return { status: 'PENDING', hash: Buffer.from(tx.hash()).toString('hex') };
   });
@@ -125,17 +125,75 @@ test('an x402 offer that expires behind another settlement is not submitted', as
   assert.equal(results.find(r => !r.success)?.errorReason, 'payment_expired');
 });
 
-test('after a lost x402 submission reply, the next invoice is refused before submission', async t => {
-  t.mock.method(console, 'error', () => {}); // The Stellar scheme logs the simulated transport error.
-  const { settle, sequences } = await pair(t, { lostReply: true });
-  assert.equal((await settle[0]()).success, false);
-  const next = await settle[1]();
-  assert.deepEqual(sequences, ['42']);
-  assert.equal(next.success, false);
-  assert.equal(next.transaction, '');
-  assert.equal(next.errorReason, 'fee_payer_busy');
-  assert.match(next.errorMessage, /try again later/i);
+for (const outcome of ['SUCCESS', 'FAILED', 'DUPLICATE']) {
+  test('x402 checks the signed hash and releases the sequence after confirmation (' + outcome + ')', async t => {
+    t.mock.method(console, 'error', () => {});
+    let hash;
+    const { settle, sequences, feePayer } = await pair(t, {
+      submission(tx) {
+        hash = Buffer.from(tx.hash()).toString('hex');
+        if (outcome === 'DUPLICATE') return { status: 'DUPLICATE' };
+        throw new Error('RPC reply lost');
+      },
+    });
+    const lookups = [];
+    t.mock.method(sdk.rpc.Server.prototype, 'getTransaction', async value => {
+      lookups.push(value);
+      if (outcome === 'DUPLICATE' && lookups.length === 1) return { status: 'NOT_FOUND' };
+      return { status: outcome === 'FAILED' ? 'FAILED' : 'SUCCESS' };
+    });
+    const result = await settle[0]();
+    assert.deepEqual(lookups, outcome === 'DUPLICATE' ? [hash, hash] : [hash]);
+    assert.deepEqual(sequences, ['42']);
+    assert.equal(result.transaction, hash);
+    assert.equal(result.success, outcome !== 'FAILED');
+    assert.ok(!result.paymentUncertain);
+    if (!result.success) assert.equal(result.errorReason, 'settle_exact_stellar_transaction_failed');
+    (await acquireFeePayer(TESTNET_CAIP2, feePayer))();
+  });
+}
+
+test('a rejected x402 submission frees the sequence without a lookup', async t => {
+  const { settle, feePayer } = await pair(t, { submission: () => ({ status: 'TRY_AGAIN_LATER' }) });
+  const lookup = t.mock.method(sdk.rpc.Server.prototype, 'getTransaction', async () => ({ status: 'SUCCESS' }));
+  const result = await settle[0]();
+  assert.equal(result.success, false);
+  assert.equal(result.extra.rpcStatus, 'TRY_AGAIN_LATER');
+  assert.equal(lookup.mock.callCount(), 0);
+  (await acquireFeePayer(TESTNET_CAIP2, feePayer))();
 });
+
+for (const failure of ['timeout', 'error']) {
+  test('a lookup ' + failure + ' keeps the x402 hash and blocks the next invoice', async t => {
+    t.mock.method(console, 'error', () => {});
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    let hash;
+    const { settle, sequences } = await pair(t, {
+      terms: { ...requirement, maxTimeoutSeconds: 1 },
+      submission(tx) {
+        hash = Buffer.from(tx.hash()).toString('hex');
+        throw new Error('RPC reply lost');
+      },
+    });
+    const lookup = t.mock.method(sdk.rpc.Server.prototype, 'getTransaction', () => {
+      if (failure === 'error') throw new Error('lookup unavailable');
+      return new Promise(() => {});
+    });
+    const result = await settle[0]();
+    assert.equal(result.success, false);
+    assert.equal(result.transaction, hash);
+    assert.equal(result.paymentUncertain, true);
+    assert.equal(result.errorReason, 'settlement_confirmation_timeout');
+    assert.equal(lookup.mock.calls[0].arguments[0], hash);
+    const next = await settle[1]();
+    assert.deepEqual(sequences, ['42']);
+    assert.equal(next.success, false);
+    assert.equal(next.transaction, '');
+    assert.equal(next.errorReason, 'fee_payer_busy');
+    assert.match(next.errorMessage, /try again later/i);
+  });
+}
 
 test('a late x402 account read cannot sign after the settlement deadline or stall the next order', async t => {
   let reads = 0;

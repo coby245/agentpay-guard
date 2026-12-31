@@ -39,7 +39,7 @@ import { parseBody } from '../sdk/guarded-fetch.mjs';
 import { classifySorobanContractError } from '../sdk/problem-details.mjs';
 import { PROBLEM_CONTENT_TYPE } from '../sdk/problem-details.mjs';
 import { createVaultSmartSigner } from './vault-signer.mjs';
-import { acquireFeePayer, FeePayerBusy, withinTimeBounds } from './fee-payer.mjs';
+import { acquireFeePayer, confirmFeePayerTransaction, FeePayerBusy, withInvoiceFeePayer, withinTimeBounds } from './fee-payer.mjs';
 
 const sdk = createRequire(import.meta.url)('@stellar/stellar-sdk');
 const {
@@ -684,6 +684,9 @@ export async function startLocalMppChargeServer({
       if (existing.state === 'ambiguous' && existing.txHash) {
         try {
           const check = await rpcServer.getTransaction(existing.txHash);
+          if (check.status === 'SUCCESS' || check.status === 'FAILED') {
+            confirmFeePayerTransaction(caip2, feePayerKP.publicKey(), existing.txHash);
+          }
           if (check.status === 'SUCCESS') {
             const receipt = {
               method: 'stellar',
@@ -708,8 +711,11 @@ export async function startLocalMppChargeServer({
             return res.status(200).json(body);
           }
           if (check.status === 'FAILED') {
+            existing.state = 'failed';
             challengeLedger.delete(challenge.id);
             usedHashes.delete(existing.txHash);
+            return sendProblem(res, 402, realm, 'mpp-verification-failed', 'Payment failed',
+              `Transaction ${existing.txHash} failed.`, { reasonCode: 'verification_failed' });
           } else {
             return sendProblem(
               res,
@@ -841,10 +847,10 @@ export async function startLocalMppChargeServer({
       const sent = await rpcServer.sendTransaction(preparedTx).catch((e) => {
         throw new RpcTransportError('sendTransaction', e);
       });
-      if (sent.status === 'ERROR') {
+      if (sent.status === 'ERROR' || sent.status === 'TRY_AGAIN_LATER') {
         slot.state = 'in_flight';
         usedHashes.delete(txHash);
-        throw new Error(`sendTransaction returned ERROR`);
+        throw new Error(`sendTransaction returned ${sent.status}`);
       }
       if (sent.status !== 'PENDING' && sent.status !== 'DUPLICATE') {
         throw new Error(`sendTransaction returned ${sent.status}`);
@@ -947,7 +953,7 @@ export async function startLocalMppChargeServer({
         },
       );
     } finally {
-      release?.(slot.state === 'ambiguous' ? maxTime : 0);
+      release?.(slot.state === 'ambiguous' ? maxTime : 0, slot.txHash);
     }
   });
 
@@ -958,12 +964,9 @@ export async function startLocalMppChargeServer({
       // Preserve the invoice desk's admission limit while waiting on other users of the account.
       if (waiting >= 8) return res.status(409).json({ ok: false, code: 'Busy' });
       waiting++;
-      let release, confirmed = false;
       try {
         // The merchant signs invoices, even when another account sponsors the transfers.
-        release = await acquireFeePayer(caip2, recipient);
-        const result = await invoices.issue(req.body);
-        confirmed = true;
+        const result = await withInvoiceFeePayer(caip2, recipient, () => invoices.issue(req.body));
         res.status(result.ok ? 200 : 409).json(result);
       } catch (err) {
         if (err instanceof FeePayerBusy) {
@@ -973,8 +976,6 @@ export async function startLocalMppChargeServer({
         res.status(503).json({ ok: false, code: 'InvoiceNotConfirmed' });
       } finally {
         waiting--;
-        // registerInvoice uses a 120 s timeout and does not expose the envelope on a lost response.
-        release?.(confirmed ? 0 : Math.ceil(Date.now() / 1000) + 120);
       }
     }, (err, req, res, next) => { res.status(400).json({ ok: false, code: 'InvalidRequest' }); });
   }

@@ -141,6 +141,26 @@ function controls(wallet, sessionStorage = {}) {
   return { ...actions, ui };
 }
 
+test('resuming invoice A checks the saved payment before cancelling B', async () => {
+  const start = html.indexOf('async function reviewSandbox(');
+  const end = html.indexOf('walletButtons.forEach(', start);
+  const wallet = { keys: {}, done: {}, pending: { id: 'settle', hash: 'saved-tx' } };
+  let prompt;
+  const review = runInNewContext(html.slice(start, end) + '\nreviewSandbox', {
+    wallet, walletStatus: {}, sdk: { Keypair: { fromSecret: () => ({ publicKey: () => 'owner' }) } },
+    confirmTestnet: (_, action, amount) => { prompt = action + ' ' + amount; return false; },
+  });
+  await review([2]);
+  assert.match(prompt, /saved-tx.*Check the existing 1\.5 XLM payment.*cancel B.*No second payment/i);
+  assert.doesNotMatch(prompt, /Pay invoice A|Pay 1\.5 XLM/i);
+  wallet.pending = null;
+  await review([2]);
+  assert.match(prompt, /Pay invoice A.*Pay 1\.5 XLM/);
+  wallet.done.settle = true;
+  await review([2]);
+  assert.match(prompt, /invoice A is already paid.*Payment already confirmed/);
+});
+
 test('a pending settlement can be checked without the signer, but a fresh payment cannot', () => {
   const state = { funded: true, done: { mandate: true }, pending: { id: 'settle' } };
   const c = controls(state);

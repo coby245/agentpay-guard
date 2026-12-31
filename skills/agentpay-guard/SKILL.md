@@ -46,17 +46,16 @@ Always follow the 5-step MCP sequence:
 
 Use the buyer's trusted `order.json` and an unpaid invoice from the shop.
 For the [forecast shop](../../docs/stellar-cli.md#sell-your-own-api), stop after `check`, before `pay`.
-Register the invoice in the same PowerShell window. Keep the shop running.
+Keep the shop running. In the buyer window, register the invoice once.
 
-```powershell
-$invoice = node $cli invoice --order examples/order.json --source shop --url $api --sku forecast-v1 --amount 0.37 --json | ConvertFrom-Json
-if (!$invoice.ok) { throw $invoice.message }
-$invoice.invoiceId
+```sh
+node cli/stellar-agentpay.mjs invoice --order examples/order.json --source shop --url http://127.0.0.1:4023/api/forecast --sku forecast-v1 --amount 0.37 --json
 ```
 
-Save the code below as `examples/buy.mjs`. From the repository root run
-`node examples/buy.mjs examples/order.json $invoice.invoiceId`. For another MPP shop, pass its
-order file and the 64-hex invoice ID from [invoice registration](../../docs/stellar-cli.md#register-an-invoice-by-hand).
+Stop unless `ok` is true. Save the code below as `examples/buy.mjs`.
+Replace `INVOICE_ID` with the 64-hex `invoiceId` and run
+`node examples/buy.mjs examples/order.json INVOICE_ID` from the repository root.
+For another MPP shop, use its order file and the ID from [invoice registration](../../docs/stellar-cli.md#register-an-invoice-by-hand).
 
 ```js
 import { currentLedger } from '../cli/lib/ledger.mjs';

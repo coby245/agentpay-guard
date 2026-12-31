@@ -61,6 +61,15 @@ test('the README links to the matching shop, order and payment commands', () => 
   assert.match(section, /\$LASTEXITCODE -eq 0[\s\S]*check [^\n]*--order[\s\S]*\$LASTEXITCODE -eq 0[\s\S]*pay [^\n]*--source agent [^\n]*--json/);
 });
 
+test('the Bash buyer checks the forecast order before paying and can read the invoice', () => {
+  const section = guide.split('## Sell your own API')[1].split('\n## ')[0];
+  const bash = [...section.matchAll(/```bash\r?\n([\s\S]+?)\r?\n```/g)].map(m => m[1]).join('\n');
+  assert.match(bash, /quote [\s\S]*vault create .*--merchant shop[\s\S]*approve .*--sku forecast-v1 .*--max-price 0\.37/);
+  assert.match(bash, /--dry-run[\s\S]*--out [\s\S]*check .*--order[\s\S]*pay .*--source agent .*--json/);
+  const lookup = guide.split('### Check an invoice')[1].split('```bash')[1]?.split('```')[0] ?? '';
+  assert.match(lookup, /--send=no .*get_invoice --invoice_id INVOICE_ID/);
+});
+
 test('recovery uses an unsigned Testnet invoice read and explains the limits of verify_receipt', () => {
   assert.match(guide, /stellar contract invoke --id \S+ --network testnet --send=no --source \S+ -- get_invoice --invoice_id \S+/);
   assert.match(guide, /used[\s\S]*verify_receipt/);
@@ -80,6 +89,12 @@ function runExample(path, mode = '') {
 }
 
 for (const [name, path] of [['SDK', 'skills/agentpay-guard/SKILL.md'], ['MCP', 'mcp/README.md']]) {
+  test(name + ' buyer command accepts a pasted invoice ID in any shell', () => {
+    const command = read(path).match(/`(node examples\/buy(?:-mcp)?\.mjs examples\/order\.json [^`]+)`/)?.[1];
+    const script = name === 'SDK' ? 'buy.mjs' : 'buy-mcp.mjs';
+    assert.equal(command?.replace('INVOICE_ID', invoiceId), `node examples/${script} examples/order.json ${invoiceId}`);
+  });
+
   test(name + ' example sends one signed GET with the checked invoice and a fresh challenge', () => {
     const result = runExample(path);
     assert.equal(result.status, 0, result.stderr || result.stdout);

@@ -43,7 +43,12 @@ export function evaluate(policy, state, request) {
     return { decision: Decision.BLOCKED, reasons };
   }
   const spent = Number(state.spentTodayXLM || 0);
-  const used = expandPlainDecimal(spent);
+  let used = expandPlainDecimal(spent);
+  // A numeric running total can drift by a floating-point rounding error.
+  if (used === null && typeof state.spentTodayXLM === 'number') {
+    const rounded = Number(spent.toFixed(7));
+    if (Math.abs(spent - rounded) <= Number.EPSILON * spent) used = expandPlainDecimal(rounded);
+  }
   const cost = expandPlainDecimal(request.amountXLM);
   const cap = expandPlainDecimal(policy.dailyCapXLM);
   if (used === null || cost === null || cost <= 0n || cap === null) {

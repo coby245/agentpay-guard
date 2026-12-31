@@ -13,7 +13,7 @@
 //   agentpay-guard mainnet:init            Generate disposable .env.mainnet (mode 0600) in current directory
 
 import { spawn } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import {
   ATTACK_PRESETS,
   COCKPIT_VERSION,
@@ -97,7 +97,7 @@ async function runCli(argv = process.argv.slice(2)) {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   runCli().then((code) => {
     process.exitCode = code;
   }).catch((err) => {

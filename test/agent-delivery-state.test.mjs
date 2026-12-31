@@ -47,6 +47,31 @@ test('a reported submission timeout with a transaction ID is not a definitive re
   assert.match(result.report, /unconfirmed/i);
 });
 
+for (const mode of ['throw', 'return']) {
+  test('unconfirmed payment without a hash keeps the invoice on ' + mode, async () => {
+    for (const details of [
+      { paymentUncertain: true, invoiceId: 'order-2' },
+      { code: 'PaymentOutcomeUncertain', localInvoiceId: 'saved-2' },
+      { paymentUncertain: true },
+    ]) {
+      const result = await runAgentTask({
+        ...inputs,
+        contractSpend: () => {
+          if (mode === 'throw') throw Object.assign(new Error('Lost reply'), details);
+          return { ok: false, ...details };
+        },
+      });
+      assert.equal(result.ok, false);
+      assert.notEqual(result.blocked, true);
+      assert.equal(result.paymentUncertain, true);
+      assert.equal(result.invoiceId, details.localInvoiceId ?? details.invoiceId ?? invoice.id);
+      assert.equal(result.txHash, null);
+      assert.match(result.report, /check .*before/i);
+      assert.doesNotMatch(JSON.stringify(result.trace), /no funds moved|blocked/i);
+    }
+  });
+}
+
 test('a missing receipt must not be reported as an executed purchase without a redemption callback', async () => {
   const result = await runAgentTask({ ...inputs, contractSpend: async () => ({ ok: true }) });
   assert.equal(result.ok, false);

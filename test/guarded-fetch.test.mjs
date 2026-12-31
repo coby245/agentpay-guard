@@ -397,6 +397,62 @@ function assertUncertain(result) {
   }
 }
 
+test('invalid delivery headers preserve checkout evidence without another GET', async () => {
+  const invoiceId = 'order-A';
+  const receipt = { invoiceId, txHash: 'cd'.repeat(32) };
+  for (const headers of [{ 'X-Product': 'dự báo' }, { 'bad header': 'private' }]) {
+    for (const paid of [{ receipt }, { receipt, paymentState: 'confirmed' }, { receipt, amount: 2 }]) {
+      const result = await checkout(() => ({ ...paid, headers }));
+      assert.equal(result.code, 'DeliveryVerificationFailed');
+      assert.deepEqual(result.receipt, receipt);
+      assert.equal(toProblemDetails(result).signedStroops, 'settled_see_receipt');
+      assert.doesNotMatch(result.reason, /private|ByteString/);
+    }
+    const unknown = await checkout(() => ({ receipt: { invoiceId }, headers }));
+    assertUncertain(unknown);
+    assert.equal(unknown.invoiceId, invoiceId);
+  }
+});
+
+test('an invoice ID alone cannot confirm a checkout', async () => {
+  const invoiceId = 'order-A';
+  for (const paid of [{ invoiceId }, { receipt: { invoiceId } }, { settle: { invoiceId } }]) {
+    const result = await checkout(() => paid);
+    assertUncertain(result);
+    assert.equal(result.invoiceId, invoiceId);
+    assert.equal(result.receipt.invoiceId, invoiceId);
+  }
+});
+
+test('malformed checkout metadata and a broken new quote cannot erase payment evidence', async () => {
+  const receipt = { invoiceId: 'order-A', txHash: 'cd'.repeat(32) };
+  const malformed = { toString: 'bad' };
+  const result = await checkout(() => ({ receipt, httpStatus: malformed }));
+  assert.deepEqual(result.receipt, receipt);
+  assert.notEqual(toProblemDetails(result).signedStroops, '0');
+  const unknown = await checkout(() => ({ invoiceId: receipt.invoiceId, httpStatus: 409, signedStroops: malformed }));
+  assertUncertain(unknown);
+  assert.equal(unknown.invoiceId, receipt.invoiceId);
+  for (const reply of [res(402, { x402Version: malformed }), { status: 200, headers: { get: 'bad' } }]) {
+    const retry = await guardedFetch('https://m.example/data', {
+      maxAmount: 3, purpose: 'signal', pay: () => ({ receipt }),
+      fetchImpl: (_, init) => init.headers ? reply : res(402, { priceXLM: 1 }),
+    });
+    assert.equal(retry.code, 'DeliveryVerificationFailed');
+    assert.deepEqual(retry.receipt, receipt);
+  }
+});
+
+test('a purchased order status is data when checkout has already paid and the GET is unsigned', async () => {
+  const data = { status: 'pending', order: 'SO-1' };
+  const result = await guardedFetch('https://m.example/data', {
+    maxAmount: 3, purpose: 'order status', pay: () => ({ receipt: 'tx' }),
+    fetchImpl: (_, init) => init.headers ? res(200, data) : res(402, { priceXLM: 1 }),
+  });
+  assert.equal(result.decision, 'allow');
+  assert.deepEqual(result.data, data);
+});
+
 test('unverified, incomplete or malformed receipts require reconciliation', async () => {
   const txHash = 'cd'.repeat(32);
   for (const receipt of [

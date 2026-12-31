@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import { setTimeout as sleep } from 'node:timers/promises';
 import express from 'express';
 import { x402Client, x402HTTPClient } from '@x402/fetch';
 import { x402Facilitator } from '@x402/core/facilitator';
@@ -150,33 +151,44 @@ export async function startLocalX402Facilitator({
         timer = setTimeout(resolve, Math.min(2_147_483_647, (requirements.maxTimeoutSeconds ?? 60) * 1000));
       });
       const result = await Promise.race([local.settle(payload, requirements), timeout]);
-      if (!result) {
-        if (!pending) return refuse('settlement_timeout', 'The payment was not sent. Try again later.');
-        return {
-          ...refuse('settlement_confirmation_timeout', 'Payment status is unknown. Check the transaction before retrying.'),
-          transaction: pending.hash, paymentUncertain: true,
-        };
-      }
       if (expiredBeforeSigning) return expired();
-      if (result.success || result.extra?.rpcStatus === 'ERROR') pending = null;
-      if (result.errorReason === 'settle_exact_stellar_transaction_failed' && result.transaction) {
-        // The scheme uses the same reason for a confirmed failure and a polling timeout.
-        const lookup = getRpcClient(caip2, rpcConfig).getTransaction(result.transaction).catch(() => null);
-        const status = await Promise.race([lookup, timeout]);
-        if (status?.status === 'FAILED' || status?.status === 'SUCCESS') pending = null;
-        if (status?.status === 'SUCCESS') {
-          return { success: true, network: caip2, payer: result.payer, transaction: result.transaction };
-        }
+      if (!pending) return result ?? refuse('settlement_timeout', 'The payment was not sent. Try again later.');
+      const transaction = pending.hash;
+      if ((result?.success && result.transaction === transaction) ||
+          ['ERROR', 'TRY_AGAIN_LATER'].includes(result?.extra?.rpcStatus)) {
+        pending = null;
+        return result;
       }
-      return result;
+      // A lost reply may omit the hash. Check the signed envelope within the original deadline.
+      if (result) {
+        const client = getRpcClient(caip2, rpcConfig);
+        do {
+          const status = await Promise.race([client.getTransaction(transaction), timeout]);
+          if (status?.status === 'SUCCESS' || status?.status === 'FAILED') {
+            pending = null;
+            const success = status.status === 'SUCCESS';
+            return {
+              success, network: caip2, payer: result.payer, transaction,
+              ...(!success && { errorReason: 'settle_exact_stellar_transaction_failed' }),
+            };
+          }
+          if (status?.status !== 'NOT_FOUND') break;
+        } while (await Promise.race([timeout, sleep(1000, true, { ref: false })]));
+      }
     } catch (err) {
-      if (err instanceof FeePayerBusy) return refuse('fee_payer_busy', err.message);
-      throw err;
+      if (!pending) {
+        if (err instanceof FeePayerBusy) return refuse('fee_payer_busy', err.message);
+        throw err;
+      }
     } finally {
       closed = true;
       clearTimeout(timer);
       release?.(pending?.maxTime);
     }
+    return {
+      ...refuse('settlement_confirmation_timeout', 'Payment status is unknown. Check the transaction before retrying.'),
+      transaction: pending.hash, paymentUncertain: true,
+    };
   }
 
   const app = express();

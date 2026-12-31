@@ -89,6 +89,21 @@ test('x402 rejects ambiguous or impossible offer expiry times', async () => {
   }
 });
 
+for (const [label, initial, expired] of [
+  ['MPP expiresAt', challenge(), { ...challenge(), expiresAt: iso(past) }],
+  ['x402 invoice', x402(offer()), { ...offer(), invoice: { expiresAt: iso(past) } }],
+  ['x402 invoice with header', x402(offer()), { headers: response(x402(offer(future))).headers, invoice: { expiresAt: iso(past) } }],
+  ['x402 envelope', x402(offer()), { ...x402(offer(future)), expiresAt: iso(past) }],
+  ['x402 envelope expires', x402(offer()), { ...x402(offer(future)), expires: iso(past) }],
+]) {
+  test(label + ' expiry applies to refreshed quotes before payment', async () => {
+    const { result, calls } = await checkout(initial, { refreshQuote: () => expired });
+    assert.equal(calls.length, 0);
+    assert.match(result.reason, /expired/i);
+    assert.throws(() => assertFinalQuote(expired), /expired/i);
+  });
+}
+
 test('the selected quote can expire during refresh or just before signing its request', async t => {
   let now = past;
   t.mock.method(Date, 'now', () => now);

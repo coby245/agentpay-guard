@@ -118,29 +118,69 @@ The command exits with code 3 and `MandateMismatch`. The quote looks identical, 
 
 ## Sell your own API
 
-Use two PowerShell windows at the repository root with the same fresh Stellar CLI configuration.
+Open two terminals at the repository root with the same fresh Stellar CLI configuration.
 You need Node.js 24.8+, Stellar CLI on PATH, Friendbot and Testnet access.
 Run `npm run setup:all` once. It installs the Stellar SDK at the root and the MPP server dependencies, including Express, under `x402`.
 
 **Shop window.** Start [the one-file example](../examples/api-shop.mjs). Wait for `Shop open`.
 
-```powershell
+```sh
 stellar keys generate shop --network testnet --fund
 node examples/api-shop.mjs shop
 ```
 
-**Buyer window.** Check that the 402 quote is for 0.37 XLM and pays the address printed by `public-key`.
+**Buyer window.** Create the buyer and agent, then look up the shop address.
 
-```powershell
+```sh
 stellar keys generate buyer --network testnet --fund
 stellar keys generate agent
 stellar keys public-key shop
+```
+
+Choose one shell. Stop on any error. Check that the quote is for 0.37 XLM and pays the address printed by `public-key`.
+Create the vault once and review the preview before approving. Wait for `Quote matches the order`.
+For the [SDK](../skills/agentpay-guard/SKILL.md#pay-one-testnet-invoice-with-the-sdk) or
+[MCP](../mcp/README.md#use-an-mpp-order-from-the-cli) example, stop after `check` and skip `pay`.
+
+<details>
+<summary>Bash</summary>
+
+```bash
+set -e -o pipefail
+agentpay() { node cli/stellar-agentpay.mjs "$@"; }
+api=http://127.0.0.1:4023/api/forecast
+order=examples/order.json
+agentpay quote "$api"
+```
+
+```bash
+vault=$(agentpay vault create --source buyer --agent agent --merchant shop --deposit 1 --json |
+  node -pe 'const r=JSON.parse(require("fs").readFileSync(0)); if(!r.ok) throw Error(r.message); r.vault')
+approve_forecast() { agentpay approve "$api" --vault "$vault" --source buyer --sku forecast-v1 --max-price 0.37 "$@"; }
+approve_forecast --dry-run
+```
+
+```bash
+approve_forecast --out "$order"
+agentpay check "$api" --order "$order"
+```
+
+Run this block for CLI payment after a successful check.
+
+```bash
+agentpay pay "$api" --order "$order" --source agent --json
+```
+
+</details>
+
+<details>
+<summary>PowerShell</summary>
+
+```powershell
 $cli = 'cli/stellar-agentpay.mjs'
 $api = 'http://127.0.0.1:4023/api/forecast'
 node $cli quote $api
 ```
-
-Create the vault once. Review the preview before approving. Stop on any error.
 
 ```powershell
 $setup = node $cli vault create --source buyer --agent agent --merchant shop --deposit 1 --json | ConvertFrom-Json
@@ -154,8 +194,7 @@ node $cli approve $api --vault $vault --source buyer --sku forecast-v1 --max-pri
 if ($LASTEXITCODE -eq 0) { node $cli check $api --order examples/order.json }
 ```
 
-Continue only after `Quote matches the order`. For the [SDK](../skills/agentpay-guard/SKILL.md#pay-one-testnet-invoice-with-the-sdk)
-or [MCP](../mcp/README.md#use-an-mpp-order-from-the-cli) example, stop here. For CLI payment, run the next block.
+Run this block for CLI payment after a successful check.
 
 ```powershell
 if ($LASTEXITCODE -eq 0) {
@@ -163,6 +202,8 @@ if ($LASTEXITCODE -eq 0) {
   $paid
 }
 ```
+
+</details>
 
 Expect `status` 200, a forecast, `invoiceId` and `txHash`. [Check the invoice](#check-an-invoice), then stop the shop with Ctrl+C.
 The buyer pays setup and approval fees. The shop pays to register each invoice and receives the price from the vault.
@@ -217,16 +258,24 @@ Supply the SKU and URL of the item actually sold. Omitting either uses the value
 
 ### Check an invoice
 
-This PowerShell example continues [the API sale](#sell-your-own-api). Use the original order and the
+For [the API sale](#sell-your-own-api), use the original order and replace `INVOICE_ID` with the
 64-hex invoice ID. If `pay --json` has no `invoiceId`, look in `hint` or ask the shop for the ID.
-For SDK or MCP, replace the fourth line with `$invoiceId = $invoice.invoiceId`.
+
+**Bash**
+
+```bash
+vault=$(node -p 'require("./examples/order.json").vault')
+shop=$(node -p 'require("./examples/order.json").descriptor.merchant')
+stellar contract invoke --id "$vault" --network testnet --send=no --source "$shop" -- get_invoice --invoice_id INVOICE_ID
+```
+
+**PowerShell**
 
 ```powershell
 $order = Get-Content -Raw examples/order.json | ConvertFrom-Json
 $vault = $order.vault
 $shop = $order.descriptor.merchant
-$invoiceId = $paid.invoiceId
-stellar contract invoke --id $vault --network testnet --send=no --source $shop -- get_invoice --invoice_id $invoiceId
+stellar contract invoke --id $vault --network testnet --send=no --source $shop -- get_invoice --invoice_id INVOICE_ID
 ```
 
 This read uses the shop's public address. It sends no transaction.

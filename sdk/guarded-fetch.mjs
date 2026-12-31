@@ -101,6 +101,15 @@ function quoteExpiryMs(value, isoOnly = false) {
   try { return assertValidRfc3339(value, 'Quote expiry'); } catch { return NaN; }
 }
 
+// An offer cannot extend the lifetime of its invoice or envelope.
+function offerExpiryMs(offer, envelope, mpp = false) {
+  const deadlines = [
+    quoteExpiryMs(offer?.expires), quoteExpiryMs(offer?.expiresAt), quoteExpiryMs(offer?.invoice?.expiresAt),
+    quoteExpiryMs(envelope?.expires, mpp), quoteExpiryMs(envelope?.expiresAt), quoteExpiryMs(envelope?.invoice?.expiresAt),
+  ].filter(ms => ms != null);
+  return deadlines.length ? Math.min(...deadlines) : null;
+}
+
 function expiryIssue(expiresMs) {
   if (Number.isNaN(expiresMs)) return 'The quote has a malformed expiry timestamp.';
   if (expiresMs != null && expiresMs <= Date.now()) return 'The quote has expired.';
@@ -139,16 +148,14 @@ function parseQuote(res, body, limits) {
     return chooseOffer(accepts.map(req => {
       const atomic = req?.amount ?? req?.maxAmountRequired;
       if (!validAtomicInt(atomic)) return null;
-      const expires = req.expires ?? req.expiresAt ?? doc.expires ?? doc.expiresAt;
-      return offer('x402', req, BigInt(atomic), quoteExpiryMs(expires));
+      return offer('x402', req, BigInt(atomic), offerExpiryMs(req, doc));
     }).filter(Boolean), limits);
   };
 
   // Retain the challenge, including its expiry, alongside the raw MPP request.
   const mpp = (req, challenge) => {
     if (!validAtomicInt(req?.amount) || !nonblank(req.currency) || !nonblank(req.recipient)) return null;
-    const expiresMs = challenge?.expires == null
-      ? quoteExpiryMs(req.expires ?? req.expiresAt) : quoteExpiryMs(challenge.expires, true);
+    const expiresMs = offerExpiryMs(req, challenge, true);
     const atomic = BigInt(req.amount);
     return {
       protocol: 'mpp', raw: req, atomic, amount: quoteAmount(atomic), expiresMs,
@@ -169,7 +176,7 @@ function parseQuote(res, body, limits) {
       return chooseOffer(offers, limits);
     } catch { return null; }
   }
-  if ((Number(body?.x402Version) >= 1 && Array.isArray(body.accepts))
+  if ((['number', 'string'].includes(typeof body?.x402Version) && Number(body.x402Version) >= 1 && Array.isArray(body.accepts))
       || (typeof body?.scheme === 'string' && typeof body.payTo === 'string' && typeof body.asset === 'string')) {
     return x402(body);
   }
@@ -181,7 +188,7 @@ function parseQuote(res, body, limits) {
   const rawAtomic = body?.amountStroops ?? body?.atomic ?? body?.maxAmountRequired;
   const atomic = parseAtomicPrice(decimal) ?? (validAtomicInt(rawAtomic) ? BigInt(rawAtomic) : null);
   return atomic === null ? null
-    : offer('json-402', body, atomic, quoteExpiryMs(body?.expiresAt ?? body?.invoice?.expiresAt));
+    : offer('json-402', body, atomic, offerExpiryMs(body));
 }
 
 function quoteBindingIssue(quote, { expectedMerchant, expectedAsset, expectedNetwork, commitment }) {
@@ -258,7 +265,8 @@ export function assertFinalQuote(finalQuote, {
       `Quote changed from ${formatAtomicPrice(BigInt(expectedAtomic))} to ${parsed.amount} before signing; refusing to sign.`,
     );
   }
-  const expiryError = expiryIssue(parsed.expiresMs);
+  const expiryError = expiryIssue(parsed.expiresMs)
+    ?? (finalQuote?.headers?.get && expiryIssue(offerExpiryMs(finalQuote, finalQuote.body)));
   if (expiryError) throw new Error(expiryError);
   if (commitmentHash && finalQuote?.commitment) {
     const actualHash = computePurchaseCommitment(finalQuote.commitment);
@@ -307,14 +315,15 @@ function paymentSignals(value) {
   return { parts, states, pending };
 }
 
-const failureState = s => /^(failed|rejected|error|not_found|payment_failed)$/.test(s);
+const failureState = s => /^(failed|rejected|declined|cancell?ed|expired|unpaid|error|not_found)$/.test(s)
+  || /^(payment_failed|settlement_failed|expired_unsubmitted|unpaid_expired|unexpected_settle_error)$/.test(s);
 
 function successfulSettlement(value, network) {
   return value?.success === true && nonblank(value.transaction)
     && (network == null || value.network == null || value.network === network);
 }
 
-function checkoutResult(paid) {
+function checkoutResult(paid, signedRetry) {
   const receipt = paymentEvidence(paid);
   const { parts, states, pending } = paymentSignals(paid);
   // Explicit settlement takes precedence over HTTP 202 and delivery failures.
@@ -327,8 +336,12 @@ function checkoutResult(paid) {
   const unsigned = states.includes('expired_unsubmitted')
     || parts.some(v => v.success === false && (v.signedStroops === '0' || v.paymentUncertain === false));
   const status = paid?.httpStatus ?? (Number.isInteger(paid?.status) ? paid.status : 200);
+  if (!Number.isInteger(status)) {
+    throw Object.assign(new Error('Invalid checkout status'), { paymentUncertain: true, receipt });
+  }
   const clientRefusal = status >= 400 && status < 500 && !paid?.receipt && !paid?.settle
-    && !paid?.txHash && !paid?.transaction && !paid?.reference && !paid?.refund && !(paid?.signedStroops > 0);
+    && !paid?.txHash && !paid?.transaction && !paid?.reference && !paid?.refund
+    && (paid?.signedStroops == null || paid.signedStroops === '0' || paid.signedStroops === 0);
   if (!pending && (unsigned || clientRefusal)) {
     throw new Error(clientRefusal ? `Checkout HTTP ${status}` : 'Payment rejected before signing');
   }
@@ -338,17 +351,12 @@ function checkoutResult(paid) {
     || states.some(failureState);
   // A signed retry can be the first request that actually transfers funds.
   // Keep its identifiers for reconciliation without treating them as proof.
-  if (!pending && !failed && status >= 200 && status < 300 && status !== 202 && paid?.headers) {
-    const headers = new Headers(paid.headers);
-    if (/^Payment\s+\S/i.test(headers.get('authorization') ?? '') || nonblank(headers.get('payment-signature'))) {
-      const hasHash = nonblank(receipt?.txHash) || nonblank(paid.txHash)
-        || (nonblank(receipt) && receipt !== paid.invoiceId && receipt !== paid.challengeId && /^[a-f0-9]{64}$/i.test(receipt));
-      return { receipt, awaitingSettlement: !hasHash };
-    }
+  if (!pending && !failed && status >= 200 && status < 300 && status !== 202 && signedRetry) {
+    const hasHash = nonblank(receipt?.txHash) || nonblank(paid.txHash)
+      || (nonblank(receipt) && receipt !== paid.invoiceId && receipt !== paid.challengeId && /^[a-f0-9]{64}$/i.test(receipt));
+    return { receipt, awaitingSettlement: !hasHash };
   }
-  // An invoice alone on HTTP 202 only identifies the outstanding order.
-  const identified = nonblank(receipt) || nonblank(receipt?.txHash)
-    || (status !== 202 && nonblank(receipt?.invoiceId));
+  const identified = nonblank(receipt) || nonblank(receipt?.txHash);
   if (!pending && !failed && status < 400 && identified && (paid?.receipt || paid?.settle)) return { receipt };
 
   const message = status >= 400 ? `Checkout HTTP ${status}`
@@ -768,7 +776,7 @@ export async function guardedFetch(url, {
       reason: expiryError,
     };
   }
-  let paid, receipt, awaitingSettlement;
+  let paid, receipt, awaitingSettlement, signedRetry, invalidHeaders;
   try {
     paid = await withDeadline(
       () => pay({
@@ -786,7 +794,14 @@ export async function guardedFetch(url, {
       effectivePayTimeout,
       'Payment callback',
     );
-    ({ receipt, awaitingSettlement } = checkoutResult(paid));
+    // A malformed delivery header says nothing about the payment that just returned.
+    if (paid?.headers != null) {
+      try {
+        const headers = new Headers(paid.headers);
+        signedRetry = /^Payment\s+\S/i.test(headers.get('authorization') ?? '') || nonblank(headers.get('payment-signature'));
+      } catch { invalidHeaders = true; }
+    }
+    ({ receipt, awaitingSettlement } = checkoutResult(paid, signedRetry));
   } catch (err) {
     const isTimeout = err?.code === 'ETIMEDOUT';
     const attached = paymentEvidence(err);
@@ -840,6 +855,8 @@ export async function guardedFetch(url, {
     };
   }
 
+  let retry, mppReceipt, settle, unconfirmedHeader;
+  if (invalidHeaders) return deliveryFailure('invalid-delivery-headers', 'Invalid delivery headers.');
   const checkoutMismatch = (auditReason, message, unsentReason = 'The payment details changed.') => {
     log({ type: 'guarded-fetch', url, purpose, decision: 'reject', amount: quote.amount, receipt, reason: auditReason });
     const common = {
@@ -870,8 +887,7 @@ export async function guardedFetch(url, {
     return checkoutMismatch('paid-amount-mismatch', 'Payment callback reported an amount different from the approved quote.');
   }
 
-  let retry, mppReceipt, settle, unconfirmedHeader;
-  const deliveryFailure = (auditReason, message, data = null, status = retry?.status ?? null) => {
+  function deliveryFailure(auditReason, message, data = null, status = retry?.status ?? null) {
     log({ type: 'guarded-fetch', url, purpose, protocol: quote.protocol, decision: 'reject', amount: quote.amount, receipt, reason: auditReason });
     const common = {
       decision: 'reject', protocol: quote.protocol, amount: quote.amount, purpose, commitmentHash, receipt,
@@ -891,28 +907,29 @@ export async function guardedFetch(url, {
       ...(mppReceipt ? { mppReceipt } : {}), ...(settle ? { settle } : {}),
       data, status, reason: `${message} Check the payment receipt before retrying.`,
     };
-  };
+  }
   // A signed GET can initiate payment after a slow callback, even without a finalQuote.
   // Confirmed checkouts still need delivery after their offer expires.
   if (awaitingSettlement) {
     const issue = expiryIssue(quote.expiresMs);
     if (issue) return checkoutMismatch('invalid-quote-expiry', issue, issue);
   }
+  // Recover settlement headers before reading a body that may stall or break.
+  let rawReceipt, rawSettle;
   try {
     retry = await fetchWithTimeout(fetchImpl, url, { headers: paid?.headers || {} }, timeoutMs, 'Delivery fetch');
-  } catch { /* No usable delivery response. */ }
-  if (!retry) return deliveryFailure('delivery-unknown', 'Delivery could not be confirmed.');
+    rawReceipt = retry?.headers?.get?.('payment-receipt');
+    rawSettle = retry?.headers?.get?.('payment-response');
+  } catch { retry = null; }
+  if (!Number.isInteger(retry?.status)) return deliveryFailure('delivery-unknown', 'Delivery could not be confirmed.');
 
-  // Recover settlement headers before reading a body that may stall or break.
-  const rawReceipt = retry.headers?.get?.('payment-receipt');
-  const rawSettle = retry.headers?.get?.('payment-response');
   if (rawReceipt != null) {
     try {
       const parsed = deserializeMppReceipt(rawReceipt);
       if (parsed.method === 'stellar' && nonblank(parsed.reference)) mppReceipt = parsed;
     } catch { /* An unreadable receipt does not prove settlement. */ }
   }
-  if (rawSettle != null && /^[A-Za-z0-9+/_-]+={0,2}$/.test(rawSettle)) {
+  if (nonblank(rawSettle) && /^[A-Za-z0-9+/_-]+={0,2}$/.test(rawSettle)) {
     try {
       const parsed = JSON.parse(Buffer.from(rawSettle, 'base64').toString('utf8'));
       if (successfulSettlement(parsed, quote.network)) settle = parsed;
@@ -926,31 +943,47 @@ export async function guardedFetch(url, {
       }
     } catch { /* An unreadable settlement does not prove payment. */ }
   }
-  const { body: data, timedOut, parseError, tooLarge } = await readBody(retry, effectiveBodyTimeout, maxBodyBytes);
+  const { body: data, timedOut, parseError, tooLarge } = await readBody(retry, effectiveBodyTimeout, maxBodyBytes)
+    .catch(() => ({ parseError: true }));
   if (tooLarge) return deliveryFailure('delivery-body-too-large', `Delivery body exceeds the ${maxBodyBytes}-byte limit.`);
   if (timedOut) return deliveryFailure('delivery-body-timeout', 'Timed out reading delivery response.');
   if (retry.status === 200 && parseError) {
     return deliveryFailure('invalid-delivery-json', 'Malformed or unreadable delivery JSON.');
   }
 
+  const { parts, pending, states } = paymentSignals(data);
+  const failed = states.some(failureState) || parts.some(v => v.ok === false || v.success === false
+    || failureState(state(v.delivery)) || nonblank(v.errorReason) || nonblank(v.error));
   if (awaitingSettlement && !mppReceipt && !settle) {
-    const { parts, pending, states } = paymentSignals(data);
-    const invoiceId = [receipt?.invoiceId, paid?.invoiceId, data?.invoiceId, data?.receipt?.invoiceId].find(nonblank);
-    const txHash = [data?.settledTxHash, data?.mppSettlement?.txHash, data?.txHash, data?.receipt?.txHash,
-      ...parts.filter(v => !v.network || v.network === quote.network).map(v => v.transaction)].find(nonblank);
+    const invoiceId = [receipt?.invoiceId, paid?.invoiceId, ...parts.map(v => v.invoiceId)].find(nonblank);
+    const reportedHash = [data?.settledTxHash, data?.mppSettlement?.txHash, data?.txHash, data?.receipt?.txHash].find(nonblank);
+    const txHash = reportedHash ?? parts.filter(v => !v.network || v.network === quote.network).map(v => v.transaction).find(nonblank);
     if (txHash || (invoiceId && !receipt?.invoiceId)) {
       receipt = { ...(typeof receipt === 'object' ? receipt : {}), ...(invoiceId ? { invoiceId } : {}), ...(txHash ? { txHash } : {}) };
     }
     // A pending hash can help with lookup but does not prove settlement.
     if (pending) return deliveryFailure('settlement-pending', 'Payment confirmation is pending.');
     settle = parts.find(part => successfulSettlement(part, quote.network));
-    if (!settle && (unconfirmedHeader || states.some(failureState) || parts.some(part => part.success === false))) {
+    if (!settle && (unconfirmedHeader || failed)) {
       return deliveryFailure('settlement-failed', 'The merchant reported a failure.');
     }
     if (!settle && retry.status === 202 && !parts.some(part => state(part.paymentState) === 'confirmed')) {
       return deliveryFailure('settlement-pending', 'Payment confirmation is pending.');
     }
-    if (txHash) awaitingSettlement = false;
+    // An x402 transaction field needs a successful settlement, even on HTTP 200.
+    if (reportedHash) awaitingSettlement = false;
+    const lookupOnly = (nonblank(data?.invoiceId) || nonblank(data?.transaction))
+      && Object.keys(data).every(key => key === 'invoiceId' || key === 'transaction');
+    if (!settle && retry.status === 200 && (lookupOnly || data == null || (typeof data === 'string' && !data.trim()))) {
+      return deliveryFailure('delivery-missing', 'The merchant returned no product.');
+    }
+  }
+  // After a confirmed payment, a plain status such as "cancelled" can be product data.
+  const undelivered = (settle || mppReceipt)
+    ? parts.some(v => v.ok === false || v.success === false || failureState(state(v.delivery)))
+    : failed || pending;
+  if (signedRetry && retry.status === 200 && undelivered) {
+    return deliveryFailure('delivery-incomplete', 'The merchant did not confirm delivery.', null, 502);
   }
   if (retry.status === 200 && rawReceipt != null && !mppReceipt && (quote.protocol === 'mpp' || awaitingSettlement)) {
     return deliveryFailure('invalid-mpp-receipt-header', 'Malformed MPP Payment-Receipt header in HTTP 200 delivery response.', null, 502);

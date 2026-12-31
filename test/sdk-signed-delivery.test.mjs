@@ -97,6 +97,43 @@ for (const protocol of ['mpp', 'x402']) {
     }
   });
 
+  test(`${protocol} keeps payment proof when the delivery stream is locked`, async () => {
+    const response = Response.json({}, { headers: proofs[protocol] });
+    const reader = response.body.getReader();
+    try {
+      deliveryFailed(await purchase(protocol, () => response));
+    } finally {
+      reader.releaseLock();
+    }
+  });
+
+  test(`${protocol} signed GET rejects incomplete HTTP 200 replies but accepts goods without a receipt header`, async () => {
+    for (const body of [
+      { ok: false }, { paymentState: 'expired_unsubmitted', invoiceId }, { status: 'failed' },
+      { paymentState: 'settlement_failed', txHash }, { receipt: { ok: false } }, { invoiceId },
+      { paymentState: 'declined' }, { paymentState: 'cancelled' }, { error: 'Payment refused' },
+    ]) uncertain(await purchase(protocol, () => Response.json(body)));
+    for (const goods of [{ invoiceId, forecast: 'rain' }, []]) {
+      const result = await purchase(protocol, () => Response.json(goods));
+      assert.equal(result.decision, 'allow');
+      assert.deepEqual(result.data, goods);
+    }
+  });
+
+  test(`${protocol} paid product data can contain an order-like status`, async () => {
+    for (const goods of [{ flight: 'VN1', status: 'cancelled' }, { status: 'pending', forecast: 'rain' }]) {
+      const result = await purchase(protocol, () => Response.json(goods, { headers: proofs[protocol] }));
+      assert.equal(result.decision, 'allow');
+      assert.deepEqual(result.data, goods);
+    }
+  });
+
+  test(`${protocol} proof confirms payment even when HTTP 200 reports a delivery failure`, async () => {
+    const result = await purchase(protocol, () => Response.json({ ok: false }, { headers: proofs[protocol] }));
+    deliveryFailed(result);
+    assert.equal(result.settle?.transaction ?? result.mppReceipt?.reference, txHash);
+  });
+
   test(`${protocol} confirmed checkout stays settled on a lost GET`, async () => {
     for (const payment of [{ txHash }, { settle }, { paymentState: 'confirmed' }, { receipt: mppReceipt }]) {
       deliveryFailed(await purchase(protocol, lost, payment));
@@ -141,6 +178,14 @@ test('an x402 settlement in an error body can confirm payment', async () => {
     const result = await purchase('x402', () => Response.json(body, { status: 503 }));
     deliveryFailed(result);
     assert.equal(result.settle.transaction, txHash);
+  }
+});
+
+test('a transaction in an HTTP 503 settlement error is a lookup ID', async () => {
+  for (const body of [{ transaction: txHash, errorReason: 'unexpected_settle_error' }, { transaction: txHash }]) {
+    const result = await purchase('x402', () => Response.json(body, { status: 503 }));
+    uncertain(result);
+    assert.equal(result.receipt.txHash, txHash);
   }
 });
 

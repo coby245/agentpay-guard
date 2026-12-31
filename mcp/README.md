@@ -127,8 +127,8 @@ configuration guidance. See also the [Stellar Agent Skill (`SKILL.md`)](../skill
 For a custom SKU, use the buyer's `order.descriptor` directly. The sample catalog only knows its own SKUs.
 Save the [SDK example](../skills/agentpay-guard/SKILL.md#pay-one-testnet-invoice-with-the-sdk) as
 `examples/buy.mjs`. Follow its invoice registration step, then stop before running `buy.mjs`.
-For MCP, save this as `examples/buy-mcp.mjs` and run
-`node examples/buy-mcp.mjs examples/order.json $invoice.invoiceId` from the root.
+For MCP, save this as `examples/buy-mcp.mjs`. Replace `INVOICE_ID` with the 64-hex `invoiceId` from registration and run
+`node examples/buy-mcp.mjs examples/order.json INVOICE_ID` from the root.
 The imported module reads the order and checks the invoice before signing.
 
 ```js

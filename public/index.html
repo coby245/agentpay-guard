@@ -3140,13 +3140,16 @@ window.addEventListener('online', loadLegacyIfOpen);
     const actions = [
       'Fund disposable accounts with Friendbot',
       'Deploy and configure the vault',
-      accounts.done.settle ? 'Check cancellation of B · invoice A is already paid' : 'Pay invoice A and cancel B',
+      accounts.done.settle ? 'Check cancellation of B · invoice A is already paid'
+        : accounts.pending?.id === 'settle' ? 'Check the existing 1.5 XLM payment for invoice A, then cancel B.'
+        : 'Pay invoice A and cancel B',
       'Refund invoice A to this vault',
     ];
     const amounts = [
       'Friendbot test funds only',
       accounts.done.deposit ? 'Deposit already confirmed' : 'Deposit 10 XLM',
-      accounts.done.settle ? 'Payment already confirmed' : 'Pay 1.5 XLM',
+      accounts.done.settle ? 'Payment already confirmed'
+        : accounts.pending?.id === 'settle' ? 'No second payment.' : 'Pay 1.5 XLM',
       'Return 1.5 XLM',
     ];
     const approved = await confirmTestnet(

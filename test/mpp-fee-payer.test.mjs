@@ -96,14 +96,17 @@ test('parallel MPP orders on two servers sharing a fee payer get distinct sequen
 test('a failed account read and a definitive rejection both release the MPP fee payer', async t => {
   const { state, shop, order } = offline(t);
   const url = await shop();
-  state.send = () => ({ status: state.sent.length === 1 ? 'ERROR' : 'PENDING' });
-  const first = await order(url), next = await order(url);
+  const send = await order(url), next = await order(url);
   state.offline = true;
-  assert.equal((await first()).status, 502);
+  assert.equal((await send()).status, 502);
   state.offline = false;
-  assert.equal((await first()).status, 402);
+  for (const status of ['ERROR', 'TRY_AGAIN_LATER']) {
+    state.send = () => ({ status });
+    assert.equal((await send()).status, 402);
+  }
+  state.send = null;
   assert.equal((await next()).status, 200);
-  assert.deepEqual(state.sent, ['41', '41']);
+  assert.deepEqual(state.sent, ['41', '41', '41']);
 });
 
 for (const step of ['send', 'confirm', 'timeout']) {
@@ -138,6 +141,45 @@ for (const step of ['send', 'confirm', 'timeout']) {
     assert.equal((await next()).status, 200);
   });
 }
+
+for (const result of ['SUCCESS', 'FAILED']) {
+  test('MPP releases the payment after a retry confirms ' + result + ' without resubmitting', async t => {
+    const { state, shop, order } = offline(t);
+    const buy = await order(await shop()), next = await order(await shop());
+    state.send = () => { throw new Error('RPC disconnected'); };
+    const lost = await buy();
+    assert.equal(lost.body.paymentUncertain, true);
+    state.send = null;
+    state.confirm = hash => {
+      assert.equal(hash, lost.body.txHash);
+      state.sequence++;
+      return { status: result };
+    };
+    const checked = await buy();
+    assert.equal(checked.status, result === 'SUCCESS' ? 200 : 402);
+    assert.deepEqual(state.sent, ['41']);
+    state.confirm = null;
+    assert.equal((await next()).status, 200);
+    assert.deepEqual(state.sent, ['41', '42']);
+  });
+}
+
+test('confirming an older MPP payment leaves a newer pending sequence locked', async t => {
+  const { state, shop, order } = offline(t);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const url = await shop();
+  const old = await order(url, Math.floor(now / 1000) + 5);
+  const recent = await order(url), next = await order(url);
+  state.send = () => { throw new Error('RPC disconnected'); };
+  const lost = await old();
+  now += 6_000;
+  assert.equal((await recent()).body.paymentUncertain, true);
+  state.confirm = hash => ({ status: hash === lost.body.txHash ? 'SUCCESS' : 'NOT_FOUND' });
+  assert.equal((await old()).status, 200);
+  assert.equal((await next()).body.reasonCode, 'fee_payer_busy');
+  assert.equal(state.sent.length, 2);
+});
 
 for (const expired of ['challenge', 'timeBounds']) {
   test('MPP checks ' + expired + ' again after waiting for the fee payer', async t => {

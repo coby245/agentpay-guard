@@ -4,7 +4,8 @@ import { Account, Keypair, nativeToScVal, SorobanDataBuilder, StrKey, xdr } from
 import { createInvoiceDesk, INVOICE_PATH, isGuardVault } from '../sdk/merchant-invoices.mjs';
 import { registerInvoice, rpc } from '../src/contract.mjs';
 import { computePurchaseCommitment } from '../sdk/purchase-commitment.mjs';
-import { startLocalMppChargeServer } from '../x402/vault-mpp.mjs';
+import { acquireFeePayer, FeePayerBusy } from '../x402/fee-payer.mjs';
+import { startLocalMppChargeServer, TESTNET_CAIP2 } from '../x402/vault-mpp.mjs';
 import { vaultCode } from './vault-code-fixture.mjs';
 
 const vault = StrKey.encodeContract(Buffer.alloc(32, 2)), asset = StrKey.encodeContract(Buffer.alloc(32, 3));
@@ -139,15 +140,90 @@ test('a failed registration does not block the queue, and the queue has a limit'
   assert.equal(results.filter(r => r.code === 'Busy').length, 2);
 });
 
-test('the example server exposes the invoice route only when the shop issues invoices', async t => {
-  const start = async invoices => {
-    const server = await startLocalMppChargeServer({
-      feePayerSecret: Keypair.random().secret(), recipient: merchant, currency: asset, amountStroops: '15000000', invoices,
+test('a direct invoice request with a lost reply also protects the next merchant sequence', async t => {
+  let now = Date.now(), attempts = 0;
+  t.mock.method(Date, 'now', () => now);
+  const { shop } = desk({ async registerInvoice() {
+    if (++attempts === 1) throw new Error('lost reply');
+    return { ok: true, invoiceId: 'ab'.repeat(32) };
+  } });
+  const failed = assert.rejects(shop.issue(request), /lost reply/);
+  const queued = assert.rejects(shop.issue(request), FeePayerBusy);
+  await Promise.all([failed, queued]);
+  await assert.rejects(acquireFeePayer(TESTNET_CAIP2, merchant), FeePayerBusy);
+  assert.equal(attempts, 1);
+  now += 122_000;
+  assert.equal((await shop.issue(request)).ok, true);
+});
+
+async function invoiceRoute(t, invoices, recipient = merchant) {
+  const server = await startLocalMppChargeServer({
+    feePayerSecret: Keypair.random().secret(), recipient, currency: asset, amountStroops: '15000000', invoices,
+  });
+  t.after(server.close);
+  return (body, headers = { 'content-type': 'application/json' }) =>
+    fetch(new URL(INVOICE_PATH, server.url), { method: 'POST', headers, body, signal: AbortSignal.timeout(3000) });
+}
+
+test('a shop wrapper can make parallel requests without registering an invoice twice', async t => {
+  const { shop, state } = desk();
+  const post = await invoiceRoute(t, { path: shop.path, async issue(body) {
+    const [invoice] = await Promise.all([shop.issue(body), shop.issue(body)]);
+    return invoice;
+  } });
+  assert.equal((await post(JSON.stringify(request))).status, 200);
+  assert.equal(state.calls.length, 1);
+});
+
+for (const step of ['latestLedger', 'isGuardVault', 'getAccount', 'simulateTransaction', 'ERROR', 'TRY_AGAIN_LATER', 'FAILED', 'send', 'confirm']) {
+  test('the invoice route protects the merchant sequence after an RPC failure at ' + step, async t => {
+    const seller = Keypair.random();
+    let fault = step, sends = 0, now = 1_900_000_000_250, maxTime;
+    t.mock.method(Date, 'now', () => now);
+    const check = name => { if (fault === name) throw new Error('RPC disconnected'); };
+    const invoices = createInvoiceDesk({ merchantKeypair: seller, catalog: [{ url, sku: 'daily-signal', price: '1.5', asset }] }, {
+      async latestLedger() { check('latestLedger'); return 1000; },
+      async isGuardVault() { check('isGuardVault'); return true; },
+      registerInvoice,
     });
-    t.after(() => server.close());
-    return (body, headers = { 'content-type': 'application/json' }) =>
-      fetch(new URL(INVOICE_PATH, server.url), { method: 'POST', headers, body });
-  };
+    t.mock.method(rpc, 'getAccount', async address => { check('getAccount'); return new Account(address, '1'); });
+    t.mock.method(rpc, 'simulateTransaction', async () => {
+      check('simulateTransaction');
+      return { _parsed: true, latestLedger: 1000, events: [], minResourceFee: '100', transactionData: new SorobanDataBuilder(),
+        result: { auth: [], retval: xdr.ScVal.scvVoid() } };
+    });
+    t.mock.method(rpc, 'sendTransaction', async tx => {
+      sends++;
+      maxTime = Number(tx.timeBounds.maxTime);
+      check('send');
+      return { status: ['ERROR', 'TRY_AGAIN_LATER'].includes(fault) ? fault : 'PENDING', hash: 'ef'.repeat(32) };
+    });
+    t.mock.method(rpc, 'getTransaction', async () => {
+      check('confirm');
+      check('TRY_AGAIN_LATER');
+      return { status: fault === 'FAILED' ? 'FAILED' : 'SUCCESS', returnValue: nativeToScVal(Buffer.alloc(32, 7)) };
+    });
+    // A shop may translate an exception into an error response.
+    const route = step === 'confirm' ? {
+      path: INVOICE_PATH, issue: body => invoices.issue(body).catch(() => ({ ok: false, code: 'InvoiceNotConfirmed' })),
+    } : invoices;
+    const post = await invoiceRoute(t, route, seller.publicKey());
+    assert.equal((await (await post(JSON.stringify(request))).json()).code, 'InvoiceNotConfirmed');
+    fault = null;
+    const next = JSON.stringify({ ...request, mandateId: 'cd'.repeat(32) });
+    if (step === 'send' || step === 'confirm') {
+      now = maxTime * 1000 + 999;
+      assert.equal((await (await post(next)).json()).code, 'Busy');
+      assert.equal(sends, 1);
+      now += 1;
+    }
+    assert.equal((await post(next)).status, 200);
+    assert.equal(sends, ['ERROR', 'TRY_AGAIN_LATER', 'FAILED', 'send', 'confirm'].includes(step) ? 2 : 1);
+  });
+}
+
+test('the example server exposes the invoice route only when the shop issues invoices', async t => {
+  const start = invoices => invoiceRoute(t, invoices);
   const replies = [{ ok: true, invoiceId: 'cd'.repeat(32) }, { ok: false, code: 'MandateMismatch' }];
   const post = await start({ path: INVOICE_PATH, issue: async () => replies.shift() ?? Promise.reject(new Error('secret detail')) });
   const good = await post(JSON.stringify(request));

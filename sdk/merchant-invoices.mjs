@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Contract, StrKey, xdr } from '@stellar/stellar-sdk';
 import { RPC_URL, latestLedger, parseExactStroops, readInvoice, registerInvoice } from '../src/contract.mjs';
+import { withInvoiceFeePayer } from '../x402/fee-payer.mjs';
 import { canonicalizeQuery, computePurchaseCommitment } from './purchase-commitment.mjs';
 
 export const INVOICE_PATH = '/.well-known/agentpay-guard/invoice';
@@ -65,9 +66,10 @@ export function createInvoiceDesk({ merchantKeypair, catalog, lifetimeLedgers = 
     return [pageKey(at), { at, sku, price, asset, amount }];
   }));
   const open = new Map();
-  let queue = Promise.resolve(), waiting = 0;
+  let waiting = 0;
 
-  async function register(request, item) {
+  async function register(request, item, turn) {
+    turn.maxTime = 0;
     const { vault, mandateId, amountBoundStroops, expiryLedger } = request;
     const key = JSON.stringify([vault, mandateId, amountBoundStroops, expiryLedger, pageKey(item.at)]);
     const now = await api.latestLedger();
@@ -91,9 +93,12 @@ export function createInvoiceDesk({ merchantKeypair, catalog, lifetimeLedgers = 
       version: 2, network: 'stellar:testnet', asset: item.asset, merchant, method: 'GET', ...item.at,
       sku: item.sku, bodyHash: '', amountBoundStroops, expiryLedger,
     });
+    // A custom registration may lose its reply without reporting the transaction's time bound.
+    const nonce = randomBytes(8).readBigUInt64BE();
+    turn.maxTime = undefined;
     const result = await api.registerInvoice({
-      contractId: vault, merchantKeypair, amount: item.price, purposeHashHex, expiryLedger: end,
-      nonce: randomBytes(8).readBigUInt64BE(), mandateId,
+      contractId: vault, merchantKeypair, amount: item.price, purposeHashHex, expiryLedger: end, nonce, mandateId,
+      onPending(maxTime) { turn.maxTime = maxTime; },
     });
     if (!result.ok) return refuse(result.error);
     const invoice = { ok: true, invoiceId: result.invoiceId, sku: item.sku, amountStroops: String(item.amount), expiryLedger: end };
@@ -113,10 +118,9 @@ export function createInvoiceDesk({ merchantKeypair, catalog, lifetimeLedgers = 
       if (item.amount > BigInt(request.amountBoundStroops)) return refuse('QuoteAmountExceeded');
       if (waiting >= MAX_WAITING) return refuse('Busy');
       waiting++;
-      // One at a time: every invoice uses the merchant account's next sequence number.
-      const result = queue.then(() => register(request, item));
-      queue = result.catch(() => {});
-      try { return await result; } finally { waiting--; }
+      try {
+        return await withInvoiceFeePayer('stellar:testnet', merchant, turn => register(request, item, turn));
+      } finally { waiting--; }
     },
   };
 }

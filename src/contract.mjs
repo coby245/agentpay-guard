@@ -210,16 +210,21 @@ export async function invokeContract({ contractId, method, args = [], signer }) 
   return submitContractCall(tx, sim, signer, method);
 }
 
-async function submitContractCall(tx, sim, signer, method) {
+async function submitContractCall(tx, sim, signer, method, onPending) {
   const prepared = StellarSdk.rpc.assembleTransaction(tx, sim).build();
   prepared.sign(signer);
+  onPending?.(Number(prepared.timeBounds.maxTime));
   const sent = await rpc.sendTransaction(prepared);
-  if (sent.status === 'ERROR') throw new Error(`${method} send failed: ${JSON.stringify(sent.errorResult || sent)}`);
+  if (sent.status === 'ERROR' || (method === 'register_invoice' && sent.status === 'TRY_AGAIN_LATER')) {
+    onPending?.(0);
+    throw new Error(`${method} send failed: ${JSON.stringify(sent.errorResult || sent)}`);
+  }
   let result = await rpc.getTransaction(sent.hash);
   for (let i = 0; i < 30 && result.status === 'NOT_FOUND'; i++) {
     await new Promise((r) => setTimeout(r, 2000));
     result = await rpc.getTransaction(sent.hash);
   }
+  if (result.status === 'SUCCESS' || result.status === 'FAILED') onPending?.(0);
   if (result.status !== 'SUCCESS') throw new Error(`${method} tx ${result.status} ${sent.hash}`);
   return { txHash: sent.hash, returnValue: result.returnValue };
 }
@@ -432,7 +437,8 @@ export async function readMandate(contractId, sourcePub, mandateIdHex) {
  * { ok:false, error } when the contract rejects at simulation
  * (e.g. MandateMismatch for an invented purpose — nothing submitted).
  */
-export async function registerInvoice({ contractId, merchantKeypair, amount, purposeHashHex, expiryLedger, nonce, mandateId }) {
+export async function registerInvoice({ contractId, merchantKeypair, amount, purposeHashHex, expiryLedger, nonce, mandateId, onPending }) {
+  onPending?.(0);
   const args = [
     addr(merchantKeypair.publicKey()), i128(amount), bytes32(purposeHashHex),
     StellarSdk.nativeToScVal(expiryLedger, { type: 'u32' }),
@@ -445,7 +451,7 @@ export async function registerInvoice({ contractId, merchantKeypair, amount, pur
   if (StellarSdk.rpc.Api.isSimulationError(sim)) {
     return { ok: false, blockedBy: 'soroban-contract', error: parseCheckAuthError(sim) || 'SimulationError' };
   }
-  const { txHash, returnValue } = await submitContractCall(tx, sim, merchantKeypair, 'register_invoice');
+  const { txHash, returnValue } = await submitContractCall(tx, sim, merchantKeypair, 'register_invoice', onPending);
   const id = StellarSdk.scValToNative(returnValue);
   return { ok: true, invoiceId: Buffer.from(id).toString('hex'), txHash };
 }

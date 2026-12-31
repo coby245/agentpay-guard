@@ -43,16 +43,11 @@ npm run judge
 
 ## What happens when two orders arrive at once?
 
-| Test | Result | What to check |
-| --- | --- | --- |
-| Same order, two buyer windows | One payment of 1.5 XLM | In [shop pilot order 2](docs/shop-pilot.md), the two processes shared one folder. A local file lock stopped the second process before signing. This test covers one device. |
-| Two distinct MPP invoices, one fee payer | Two payments of 1.5 XLM each | The shop queued the transactions in one process. Compare [ledger 6515634](https://stellar.expert/explorer/testnet/tx/06a80953a1bddc304ed11af77b5fe3027606c6e06bea1b304de8f1f2348d68e6) with [ledger 6515635](https://stellar.expert/explorer/testnet/tx/f36e0deb4a6101d5a1e0e85157ffc78cbc417270fed2f5544a9dea721febc04e). The source account is the same and its sequence increases by one. |
+**x402, December 29.** For [pilot order 2](docs/shop-pilot.md), two buyer windows shared a folder. The shop reported one invoice request. The Testnet ledger shows one payment of 1.5 XLM. This did not test simultaneous requests at the shop.
 
-Both tests used Stellar Testnet. The MPP pair was a separate development run on December 30. The ledger shows the transfers. The local test recorded the concurrent requests and both HTTP 200 responses.
+**MPP, December 30.** In a separate test with two different invoices, we saw two HTTP 200 responses locally. Testnet confirms two payments of 1.5 XLM each with the same fee payer in [ledger 6515634](https://stellar.expert/explorer/testnet/tx/06a80953a1bddc304ed11af77b5fe3027606c6e06bea1b304de8f1f2348d68e6) and [ledger 6515635](https://stellar.expert/explorer/testnet/tx/f36e0deb4a6101d5a1e0e85157ffc78cbc417270fed2f5544a9dea721febc04e). The ledger cannot show when the requests arrived.
 
-If a paid report fails to arrive, follow [shop pilot order 3](docs/shop-pilot.md) from payment to refund. The seller enabled refund mode before simulating a delivery failure. The seller signed the refund and the original vault received 1.5 XLM ten seconds after payment.
-
-Run `npm run shop:verify` to check all nine x402 pilot transactions. After setup, run `node --test test/mpp-fee-payer.test.mjs test/x402-facilitator-queue.test.mjs` to check local queue behavior with simulated RPC responses. A deployment with several processes sharing a fee payer needs coordination across processes.
+Run `npm run shop:verify` to check the nine x402 transactions, including the seller's refund for order 3. After setup, `node --test test/mpp-fee-payer.test.mjs test/x402-facilitator-queue.test.mjs` checks the queues with simulated RPC responses. Processes sharing a fee payer need separate coordination.
 
 ## What it costs
 

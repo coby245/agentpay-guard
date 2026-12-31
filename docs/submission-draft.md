@@ -18,6 +18,8 @@ Paste the project description below into DoraHacks.
 
 Your agent ordered the wrong product at the right price from the right shop. A spending cap lets that through. AgentPay Guard refuses it.
 
+The project owner confirmed that two outside sellers ran [x402 shops on Testnet](https://github.com/coby245/agentpay-guard/blob/main/docs/shop-pilot.md) and an outside buyer placed order 4. The four payments and one refund used test funds, and AgentPay Guard has no paying customers.
+
 [Try the live demo](https://coby245.github.io/agentpay-guard/)
 
 Click **Test the wrong order on Testnet** to see `#16`, choose **Try it yourself**, remove `-pro` from **Product SKU** (the product code) and simulate again to see `ACCEPT`.
@@ -35,7 +37,7 @@ AgentPay Guard is a Stellar vault for developers building agents that buy API ac
 
 The buyer sets a budget and expiry and approves a purchase description. It covers the merchant, asset, product, HTTP request and price limit. The vault stores its hash on-chain. The invoice sets the exact amount. By default, our x402 and MPP clients check the request and quoted price before signing. At registration, the vault checks the merchant and purchase hash against the buyer's approval. It checks the remaining budget at registration and again at payment. If the vault requires invoices, the agent needs an unused invoice that matches an active mandate.
 
-The vault holds the funds. We tested two HTTP payment protocols, x402 and MPP (Machine Payments Protocol). In both recorded Testnet payments, the agent signed with an unfunded key and a sponsor paid network fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid once.
+The vault holds the funds. In separate x402 and MPP (Machine Payments Protocol) tests on Testnet, an unfunded agent key signed and a sponsor paid the fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid once.
 
 ## What real AI models did
 
@@ -56,7 +58,7 @@ Open the demo. You can run it without a wallet or installation. [Live demo](http
 3. Click **Edit an order yourself**. Select **Approved 1.5 XLM** to clear `tier=pro`. Set the price to 25 XLM and click **Simulate blocked order (unsigned)**. Look for `MandateExceeded (#18)`.
 4. Scroll to **Fix an Order**. See how the vault answers when an agent picks the wrong item, the buyer switches to another item, or an order is cancelled before payment, after payment or by mistake.
 
-Each step in **Fix an Order** is a separate unsigned check against the Testnet vault. Switching items takes two steps from the buyer: withdraw the old approval and approve the new item. A paid order needs a refund from the merchant.
+Each step in **Fix an Order** is a separate unsigned check against the Testnet vault. The demo for switching items starts with a cancelled order. The buyer withdraws the old approval and approves the new item. A paid order needs a refund from the merchant.
 
 To run it from source, use Node.js 24.8 or newer:
 
@@ -103,7 +105,7 @@ If the buyer's job record includes a specification hash, [TrustLayer](https://gi
 
 [CounterSign](https://github.com/OlsOls4/countersign/blob/d2afa4a604920dd8fb84dbc0b2ffec98df85eb9d/contracts/countersign/src/lib.rs#L564-L606) verifies the supplier's post-quantum signature and checks the invoice ID against the buyer's approval, including its cap and expiry. [SoroFence](https://github.com/choewonwoo1817/sorofence/blob/eae31cb42d633dd4964562566de4b248854e4d52/contracts/orbitguard-policy/src/lib.rs#L1941-L1971) checks the intent hash the agent supplies and [records refusals on the ledger](https://github.com/choewonwoo1817/sorofence/blob/eae31cb42d633dd4964562566de4b248854e4d52/deploy/v6-onchain-benchmark.json#L77-L91), while our demo shows refusals in simulation. *(Both reviewed December 29, 2026)*
 
-Our approach has a cost. The buyer must approve each product in advance and the merchant must register invoices. This suits repeat purchases of known products more than open-ended browsing. Others do some things better. SegelAI and Mandate402 need no merchant registration. OrbitToll lets anyone return expired, unsettled funds without the merchant's help, while our refunds depend on the merchant. Orbit Allowance enforces a rolling spending window. Beaver402 has passkey ownership and reports a merchant setup by an independent developer.
+Our approach has a cost. The buyer must approve each product in advance and the merchant must register invoices. This suits repeat purchases of known products more than open-ended browsing. SegelAI and Mandate402 need no merchant registration. OrbitToll lets anyone return expired, unsettled funds without the merchant's help, while our refunds depend on the merchant. Orbit Allowance enforces a rolling spending window. Beaver402 has passkey ownership and reports a merchant setup by an independent developer.
 
 OpenZeppelin's Stellar smart-account framework includes a policy that caps transfers of a chosen token over a rolling window. [OpenZeppelin policies](https://docs.openzeppelin.com/stellar-contracts/accounts/policies)
 
@@ -113,8 +115,8 @@ SpendGuard applies daily and per-payment caps, a merchant allowlist and an emerg
 
 As of December 23, 2026, one external developer has self-reported a browser trial in [issue 1](https://github.com/coby245/agentpay-guard/issues/1). They reported passing all 31 checks and rated the wrong-product refusal 5 out of 5 for clarity. They wanted buyer approval before the agent requests a paid resource, but left no detailed critique. We have not independently verified the report. AI coding agents contributed to development and internal testing. The sample merchant serves demo data, and delivery still depends on the merchant. The contract has yet to receive an independent security audit.
 
-On December 29, two sellers from outside the team ran [x402 shops](https://github.com/coby245/agentpay-guard/blob/main/docs/shop-pilot.md) on Stellar Testnet. Our team placed three orders with the first seller, who refunded one after a simulated HTTP 503 error. In the fourth order, both the seller and the buyer were from outside the team. Each order was 1.5 XLM. Run `npm run shop:verify` to check all nine transactions.
+Our team placed orders 1 to 3 in the December 29 pilot. Each order cost 1.5 XLM on Testnet. The seller refunded order 3 after a simulated HTTP 503 error. Run `npm run shop:verify` to check all nine transactions.
 
-The first seller [wrote on GitHub](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875) that they built a small tool to integrate the shop, got the first order working in about 30 minutes and plan to use AgentPay Guard for their own API. They also said it takes some time to learn. We have not verified the setup time or their plans. The same person [reported problems on the demo page](https://github.com/coby245/agentpay-guard/issues/2), including "Ready to simulate" on blocked orders. Web v6.6.2 fixed that message.
+That seller [wrote on GitHub](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875) that they built a small tool to integrate the shop, got order 1 working in about 30 minutes and plan to use AgentPay Guard for their own API. They also said it takes some time to learn. We have not verified the setup time or their plans. The same person [reported problems on the demo page](https://github.com/coby245/agentpay-guard/issues/2), including "Ready to simulate" on blocked orders. Web v6.6.2 fixed that message.
 
 Other GitHub projects also use the name AgentPay Guard. This entry is `coby245/agentpay-guard`, with the Mainnet vault `CC3PEUCLIYAWQ7P7PPNLCW6ON6HMMWVSNNONALNNGPS76EHH6KYLEBD2`.
