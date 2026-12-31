@@ -31,14 +31,16 @@ test('switching items starts with a cancelled order', () => {
   assert.ok(/cancelled order.*withdraws.*approves the new item/i.test(draft));
 });
 
-for (const file of ['JUDGE.md', 'docs/shop-pilot.md']) {
-  test(file + ' distinguishes the shop report from proof of concurrent requests', () => {
-    const text = read(file);
-    assert.ok(/shop reported one invoice request/i.test(text));
-    assert.ok(/did not test simultaneous requests/i.test(text));
-    assert.ok(!/lock stopped.*before signing/i.test(text));
-  });
-}
+test('the shop pilot keeps its limit and JUDGE.md shows the later same-invoice test', () => {
+  const pilot = read('docs/shop-pilot.md');
+  assert.ok(pilot.includes('The shop reported one invoice request.'));
+  assert.ok(pilot.includes('This did not test simultaneous requests at the shop.'));
+  const evidence = JSON.parse(read('docs/evidence-same-invoice.json'));
+  const section = read('JUDGE.md').split('## What happens when two payments arrive at once?')[1].split('\n## ')[0];
+  for (const text of [evidence.paid.hash, evidence.refused.hash, String(evidence.ledger), 'Our team ran both buyers on one computer.']) {
+    assert.ok(section.includes(text));
+  }
+});
 
 for (const [file, limits] of [['README.md', '## Limits'], ['docs/submission-draft.md', '## Pilot and limits']]) {
   test(file + ' mentions the Testnet pilot up front and discloses its limits', () => {

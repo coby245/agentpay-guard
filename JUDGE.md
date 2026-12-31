@@ -41,19 +41,25 @@ npm run judge
 
 `judge` runs 31 checks (19 against Testnet, 12 local fault models), then checks the flagship Testnet run, the post-quantum owner and the Mainnet run. If Testnet is slow, a check can report INCONCLUSIVE. Run it again.
 
-## What happens when two orders arrive at once?
+## What happens when two payments arrive at once?
 
-**x402, December 29.** For [pilot order 2](docs/shop-pilot.md), two buyer windows shared a folder. The shop reported one invoice request. The Testnet ledger shows one payment of 1.5 XLM. This did not test simultaneous requests at the shop.
+**The same invoice is paid once.** On December 31, two separate buyer processes signed payments for one invoice. Our test shop held the first request until the second arrived, then sent each through a different fee payer. Both transactions reached Testnet ledger 6534674. [One paid 0.05 XLM](https://stellar.expert/explorer/testnet/tx/961c398e263c8ae0b4015b1ff7baa6f398acec52ab78ea5a25aeac5f67db1314). The vault [refused the other](https://stellar.expert/explorer/testnet/tx/4a8a847f79290a673f16634102fa487e1b14face4656c40266928a33b362f9c0) with `InvoiceAlreadyUsed (#10)`. The rule is in the contract, so it holds without a shared server or lock file.
 
-**MPP, December 30.** In a separate test with two different invoices, we saw two HTTP 200 responses locally. Testnet confirms two payments of 1.5 XLM each with the same fee payer in [ledger 6515634](https://stellar.expert/explorer/testnet/tx/06a80953a1bddc304ed11af77b5fe3027606c6e06bea1b304de8f1f2348d68e6) and [ledger 6515635](https://stellar.expert/explorer/testnet/tx/f36e0deb4a6101d5a1e0e85157ffc78cbc417270fed2f5544a9dea721febc04e). The ledger cannot show when the requests arrived.
+Our team ran both buyers on one computer. Run `npm run invoice:verify` to check both transactions without installing packages. [Recorded run](docs/evidence-same-invoice.json)
 
-Run `npm run shop:verify` to check the nine x402 transactions, including the seller's refund for order 3. After setup, `node --test test/mpp-fee-payer.test.mjs test/x402-facilitator-queue.test.mjs` checks the queues with simulated RPC responses. Processes sharing a fee payer need separate coordination.
+**Two different invoices are both paid.** In an MPP test on December 30, one fee payer sent two payments of 1.5 XLM in [ledger 6515634](https://stellar.expert/explorer/testnet/tx/06a80953a1bddc304ed11af77b5fe3027606c6e06bea1b304de8f1f2348d68e6) and [ledger 6515635](https://stellar.expert/explorer/testnet/tx/f36e0deb4a6101d5a1e0e85157ffc78cbc417270fed2f5544a9dea721febc04e). The shop queues payments that share a fee payer within one process. Several processes sharing a fee payer need separate coordination.
 
 ## What it costs
 
 Registering and paying the invoice cost **about 0.074 XLM** in network fees. That was **74% of the 0.1 XLM test order**. This version is a poor fit for very small orders.
 
-At unchanged rates, we calculate 0.0726417 + 0.0015773 = 0.074219 XLM per order, or 1% of a roughly 7.42 XLM order, excluding approval and setup fees.
+One approval can cover many orders, so its fee is shared. At the rates we measured, without setup fees or refunds:
+
+| Orders per approval | Fees per order (XLM) | Order size where fees are 1% | Order size where fees are 5% |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.1395 | 13.95 XLM | 2.79 XLM |
+| 10 | 0.0807 | 8.07 XLM | 1.61 XLM |
+| 100 | 0.0749 | 7.49 XLM | 1.50 XLM |
 
 We measured these fees in one Mainnet run on December 18, 2026. Network fees can change. Horizon reports `fee_charged` in stroops (10 million per XLM).
 

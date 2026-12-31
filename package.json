@@ -26,6 +26,7 @@
     "agent:live": "node scripts/live-agent/run.mjs",
     "agent:verify": "node scripts/live-agent/verify.mjs",
     "shop:verify": "node scripts/verify-shop-pilot.mjs",
+    "invoice:verify": "node scripts/verify-same-invoice.mjs",
     "verify:refund": "node scripts/verify-refund-testnet.mjs",
     "verify:flagship": "node scripts/verify-flagship-v64.mjs",
     "verify:drills": "node scripts/compare.mjs --capabilities --drills",

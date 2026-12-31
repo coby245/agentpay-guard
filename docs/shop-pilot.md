@@ -43,4 +43,4 @@ No one paid to use AgentPay Guard. The project owner confirmed that both sellers
 Refunds depend on the seller.
 
 For order 2, two buyer windows shared a folder. The shop reported one invoice request. The Testnet ledger shows one payment of 1.5 XLM. This did not test simultaneous requests at the shop.
-The [separate MPP test](../JUDGE.md#what-happens-when-two-orders-arrive-at-once) used two different invoices on December 30.
+A [later test by our team](../JUDGE.md#what-happens-when-two-payments-arrive-at-once) sent two payments for one invoice into the same Testnet ledger. The vault paid one and refused the other.

@@ -9,14 +9,14 @@ const WASM = '11843f097042ea78de56fba3d76a2b0386a3bdf4687e67fa37636184c0712aba';
 
 // Stellar addresses are base32 with a version byte and a two-byte checksum.
 // Horizon supplies the full addresses for comparison. We also need their raw keys.
-function rawKey(address) {
+export function rawKey(address) {
   assert.match(address, /^[GC][A-Z2-7]{55}$/);
   const bits = [...address].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
   return Buffer.from(bits.slice(8, -16).match(/.{8}/g).map(byte => parseInt(byte, 2)));
 }
 
 // Build the few XDR values we compare. Each number here is a big-endian 32-bit word.
-function xdr(...parts) {
+export function xdr(...parts) {
   return Buffer.concat(parts.map(part => {
     if (Buffer.isBuffer(part)) return part;
     const word = Buffer.alloc(4);
@@ -25,8 +25,8 @@ function xdr(...parts) {
   }));
 }
 
-const symbol = name => xdr(15, name.length, Buffer.from(name.padEnd(Math.ceil(name.length / 4) * 4, '\0')));
-const bytes32 = hex => xdr(13, 32, Buffer.from(hex, 'hex'));
+export const symbol = name => xdr(15, name.length, Buffer.from(name.padEnd(Math.ceil(name.length / 4) * 4, '\0')));
+export const bytes32 = hex => xdr(13, 32, Buffer.from(hex, 'hex'));
 
 function checkOperation(e, order, step, records) {
   const { hash, ledger, time } = order[step];

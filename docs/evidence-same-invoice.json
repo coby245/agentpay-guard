@@ -1,0 +1,27 @@
+{
+  "network": "stellar:testnet",
+  "recordedAt": "2026-12-31T06:03:52Z",
+  "setup": "Two buyer processes on one computer, each with its own folder, paid the same invoice with the same agent key. The test shop held the first signed request until the second arrived, 0.22 seconds later, and sent each through a different fee payer.",
+  "vault": "CDH7PNVQ5OOEBVMSKZNG5MATTPD3CGB5AK4TTOEYAOLRLY7XGEBBGEK6",
+  "shop": "GDAIRRFYYB3RMHHJONWUU45TEFLREOR5CTDP6LASKR5CBN3NYOTYZU3N",
+  "invoiceId": "135e97c87d33d787af9c253469a73fef2e0df0544fe3a474b95e5d69fea57ac8",
+  "amountXlm": "0.0500000",
+  "ledger": 6534674,
+  "registerTx": "54a52eee0a85ccdbdebd608cfacdc3fd01438eb937dfda15d5c750c000426c7d",
+  "paid": {
+    "hash": "961c398e263c8ae0b4015b1ff7baa6f398acec52ab78ea5a25aeac5f67db1314",
+    "feePayer": "GBE7Q7LXLVWITCFUIFD3SLN7OJVBIU4MYG4GRTWUNRRVSD2PSM4RU7UV",
+    "shopReply": 200
+  },
+  "refused": {
+    "hash": "4a8a847f79290a673f16634102fa487e1b14face4656c40266928a33b362f9c0",
+    "feePayer": "GDAIRRFYYB3RMHHJONWUU45TEFLREOR5CTDP6LASKR5CBN3NYOTYZU3N",
+    "shopReply": 402,
+    "contractError": "InvoiceAlreadyUsed (#10)",
+    "errorSource": "Soroban RPC diagnostic events, read on December 31, 2026"
+  },
+  "vaultBalanceXlm": {
+    "before": "0.5500000",
+    "after": "0.5000000"
+  }
+}
