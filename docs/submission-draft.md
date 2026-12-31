@@ -18,8 +18,6 @@ Paste the project description below into DoraHacks.
 
 Your agent ordered the wrong product at the right price from the right shop. A spending cap lets that through. AgentPay Guard refuses it.
 
-The project owner confirmed that two outside sellers ran [x402 shops on Testnet](https://github.com/coby245/agentpay-guard/blob/main/docs/shop-pilot.md) and an outside buyer placed order 4. The four payments and one refund used test funds, and AgentPay Guard has no paying customers.
-
 [Try the live demo](https://coby245.github.io/agentpay-guard/)
 
 Click **Test the wrong order on Testnet** to see `#16`, choose **Try it yourself**, remove `-pro` from **Product SKU** (the product code) and simulate again to see `ACCEPT`.
@@ -38,6 +36,8 @@ AgentPay Guard is a Stellar vault for developers building agents that buy API ac
 The buyer sets a budget and expiry and approves a purchase description. It covers the merchant, asset, product, HTTP request and price limit. The vault stores its hash on-chain. The invoice sets the exact amount. By default, our x402 and MPP clients check the request and quoted price before signing. At registration, the vault checks the merchant and purchase hash against the buyer's approval. It checks the remaining budget at registration and again at payment. If the vault requires invoices, the agent needs an unused invoice that matches an active mandate.
 
 The vault holds the funds. In separate x402 and MPP (Machine Payments Protocol) tests on Testnet, an unfunded agent key signed and a sponsor paid the fees. The buyer or issuing merchant can cancel an unpaid invoice. The issuing merchant can refund a paid invoice, and each invoice can be paid once.
+
+Two outside sellers ran [x402 shops on Testnet](https://github.com/coby245/agentpay-guard/blob/main/docs/shop-pilot.md), and an outside buyer placed one of the four orders.
 
 ## What real AI models did
 
@@ -115,7 +115,7 @@ SpendGuard applies daily and per-payment caps, a merchant allowlist and an emerg
 
 As of December 23, 2026, one external developer has self-reported a browser trial in [issue 1](https://github.com/coby245/agentpay-guard/issues/1). They reported passing all 31 checks and rated the wrong-product refusal 5 out of 5 for clarity. They wanted buyer approval before the agent requests a paid resource, but left no detailed critique. We have not independently verified the report. AI coding agents contributed to development and internal testing. The sample merchant serves demo data, and delivery still depends on the merchant. The contract has yet to receive an independent security audit.
 
-Our team placed orders 1 to 3 in the December 29 pilot. Each order cost 1.5 XLM on Testnet. The seller refunded order 3 after a simulated HTTP 503 error. Run `npm run shop:verify` to check all nine transactions.
+No one has paid to use AgentPay Guard. In the December 29 shop pilot, our team placed orders 1 to 3. The project owner confirmed that both sellers and the buyer in order 4 are not on the team. Each order cost 1.5 XLM on Testnet. The seller refunded order 3 after a simulated HTTP 503 error. Run `npm run shop:verify` to check all nine transactions.
 
 That seller [wrote on GitHub](https://github.com/coby245/agentpay-guard/issues/2#issuecomment-8180919875) that they built a small tool to integrate the shop, got order 1 working in about 30 minutes and plan to use AgentPay Guard for their own API. They also said it takes some time to learn. We have not verified the setup time or their plans. The same person [reported problems on the demo page](https://github.com/coby245/agentpay-guard/issues/2), including "Ready to simulate" on blocked orders. Web v6.6.2 fixed that message.
 

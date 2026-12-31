@@ -40,11 +40,13 @@ for (const file of ['JUDGE.md', 'docs/shop-pilot.md']) {
   });
 }
 
-for (const [file, table] of [['README.md', '| Model |'], ['docs/submission-draft.md', '| Recorded AI trial |']]) {
-  test(file + ' attributes the Testnet pilot and discloses its limits before the comparison', () => {
-    const intro = read(file).split(table)[0];
-    assert.ok(/project owner/i.test(intro) && intro.includes('shop-pilot.md'));
+for (const [file, limits] of [['README.md', '## Limits'], ['docs/submission-draft.md', '## Pilot and limits']]) {
+  test(file + ' mentions the Testnet pilot up front and discloses its limits', () => {
+    const [text, section] = read(file).split(limits);
+    const intro = text.split(/\n## .*AI models/)[0];
     assert.ok(/two outside sellers/i.test(intro) && /outside buyer/i.test(intro));
-    assert.ok(/Testnet/.test(intro) && /no paying customers|no one has paid/i.test(intro));
+    assert.ok(/Testnet/.test(intro) && intro.includes('shop-pilot.md'));
+    assert.ok(/no one has paid/i.test(section) && /project owner confirmed/i.test(section));
+    assert.match(section, /our team placed (three|orders 1 to 3)/i);
   });
 }

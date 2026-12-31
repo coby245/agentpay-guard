@@ -8,7 +8,7 @@ On December 18, 2026, the vault [paid 0.1 XLM](https://stellar.expert/explorer/p
 
 It is for developers whose agents buy API access or data.
 
-The project owner confirmed that two outside sellers ran [x402 shops on Testnet](docs/shop-pilot.md) and an outside buyer placed order 4. The four payments and one refund used test funds, and AgentPay Guard has no paying customers.
+Two outside sellers ran [x402 shops on Testnet](docs/shop-pilot.md), and an outside buyer placed one of the four orders.
 
 ## We let real AI models do the shopping
 
@@ -103,7 +103,7 @@ The contract is in Rust: [`contracts/allowance-guard/src/lib.rs`](contracts/allo
 
 - **The buyer approves each product in advance, and the shop must register invoices.** This suits repeat purchases of known products, not open-ended browsing.
 - **The vault compares hashes. It cannot see what was delivered.** A dishonest shop can register the approved hash and send something else. Refunds depend on the shop.
-- **Our team placed three of the four pilot orders.** One external developer [reported trying the demo in a browser](https://github.com/coby245/agentpay-guard/issues/1). We have not verified that report.
+- **No one has paid to use AgentPay Guard.** The shop pilot used test funds, and our team placed three of its four orders. The project owner confirmed that the sellers and the fourth buyer are not on the team. One external developer [reported trying the demo in a browser](https://github.com/coby245/agentpay-guard/issues/1). We have not verified that report.
 - **The contract has had no independent audit.** Do not keep large sums in it.
 
 Spending limits and pre-approved payments already exist on Stellar. SegelAI also checks a purchase hash, and Mandate402 Vault checks a purpose hash. [How we differ, with links to their code](docs/REFERENCE.md#prior-art)
